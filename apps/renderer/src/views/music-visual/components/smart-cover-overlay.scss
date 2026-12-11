@@ -1,0 +1,235 @@
+.smart-cover {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  transition:
+    top 320ms var(--ease-out),
+    right 320ms var(--ease-out),
+    bottom 320ms var(--ease-out),
+    left 320ms var(--ease-out),
+    transform 240ms var(--ease-out);
+
+  /* ==================== 7 方位构图锚点 ==================== */
+  &--top-left {
+    top: 10%;
+    left: 6%;
+    transform-origin: left top;
+    transform: scale(var(--cover-scale, 1));
+  }
+
+  &--top-right {
+    top: 10%;
+    right: 6%;
+    transform-origin: right top;
+    transform: scale(var(--cover-scale, 1));
+  }
+
+  &--center-top {
+    top: 10%;
+    left: 50%;
+    transform-origin: center top;
+    transform: translateX(-50%) scale(var(--cover-scale, 1));
+  }
+
+  &--center-left {
+    top: 46%;
+    left: 6%;
+    transform-origin: left center;
+    transform: translateY(-50%) scale(var(--cover-scale, 1));
+  }
+
+  &--bottom-left {
+    bottom: 22%;
+    left: 6%;
+    transform-origin: left bottom;
+    transform: scale(var(--cover-scale, 1));
+  }
+
+  &--bottom-right {
+    bottom: 22%;
+    right: 6%;
+    transform-origin: right bottom;
+    transform: scale(var(--cover-scale, 1));
+  }
+
+  &--center {
+    top: 44%;
+    left: 50%;
+    transform-origin: center center;
+    transform: translate(-50%, -50%) scale(var(--cover-scale, 1));
+  }
+
+  /* ==================== 形态 1：3D 悬浮卡 ==================== */
+  &__floating {
+    position: relative;
+    width: clamp(92px, 18%, 148px);
+    min-width: 104px;
+    aspect-ratio: 1 / 1;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid rgb(255 255 255 / 26%);
+    box-shadow:
+      0 20px 44px -14px rgb(0 0 0 / 82%),
+      0 0 0 1px rgb(0 0 0 / 30%);
+    transform: perspective(640px) rotateY(-8deg) rotateX(4deg);
+    transition: transform 600ms var(--ease-out);
+  }
+
+  &--orbit &__floating {
+    animation: cover-orbit-sway 5.2s ease-in-out infinite;
+  }
+
+  &__floating-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  &__floating-sheen {
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(135deg, rgb(255 255 255 / 22%) 0%, transparent 45%, rgb(0 0 0 / 18%) 100%);
+  }
+
+  /* ==================== 形态 2：黑胶封套 ==================== */
+  &__sleeve-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    padding-right: 40px;
+  }
+
+  &__sleeve-card {
+    position: relative;
+    z-index: 2;
+    width: 104px;
+    height: 104px;
+    border-radius: 7px;
+    overflow: hidden;
+    border: 1px solid rgb(255 255 255 / 22%);
+    box-shadow: 0 18px 36px -12px rgb(0 0 0 / 84%);
+  }
+
+  &__sleeve-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  &__vinyl-disc {
+    position: absolute;
+    right: 0;
+    z-index: 1;
+    width: 96px;
+    height: 96px;
+    border-radius: 50%;
+    background-image: repeating-radial-gradient(circle at center, #141416 0 2.5px, #26262a 2.5px 4px);
+    border: 1px solid rgb(255 255 255 / 14%);
+    box-shadow: 0 12px 28px -10px rgb(0 0 0 / 85%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    &--spinning {
+      animation: cover-vinyl-spin 11s linear infinite;
+    }
+  }
+
+  &__vinyl-label {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background-color: var(--cover-accent, #2dd4bf);
+    border: 3px solid #121214;
+    position: relative;
+
+    &::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background-color: #0b0b0c;
+      transform: translate(-50%, -50%);
+    }
+  }
+
+  /* ==================== 形态 3：电影徽标 ==================== */
+  &__badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 240px;
+    padding: 7px 12px 7px 7px;
+    border-radius: 11px;
+    background-color: rgb(14 14 16 / 76%);
+    border: 1px solid rgb(255 255 255 / 16%);
+    box-shadow: 0 14px 32px -12px rgb(0 0 0 / 80%);
+  }
+
+  &__badge-img {
+    width: 40px;
+    height: 40px;
+    border-radius: 7px;
+    object-fit: cover;
+    border: 1px solid rgb(255 255 255 / 16%);
+    flex-shrink: 0;
+  }
+
+  &__badge-copy {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 2px;
+  }
+
+  &__badge-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__badge-sub {
+    font-size: 11px;
+    color: rgb(255 255 255 / 66%);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.smart-cover-pop-enter-active,
+.smart-cover-pop-leave-active {
+  transition: opacity 220ms ease;
+}
+
+.smart-cover-pop-enter-from,
+.smart-cover-pop-leave-to {
+  opacity: 0;
+}
+
+@keyframes cover-vinyl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes cover-orbit-sway {
+  0%,
+  100% {
+    transform: perspective(640px) rotateY(-10deg) rotateX(4deg);
+  }
+  50% {
+    transform: perspective(640px) rotateY(10deg) rotateX(-2deg);
+  }
+}

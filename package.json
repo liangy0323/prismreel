@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "prismreel",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open-source, local-first motion video studio powered by Electron, Rsbuild, Vue 3, WebGL and a local-first BYOK director.",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "package": "node scripts/package.mjs",
+    "typecheck": "pnpm --filter @prismreel/shared build && pnpm --filter @prismreel/preload typecheck && pnpm --filter @prismreel/renderer typecheck && pnpm --filter @prismreel/main typecheck",
+    "test": "pnpm --filter @prismreel/shared build && pnpm --filter @prismreel/shared test && pnpm --filter @prismreel/renderer test && pnpm --filter @prismreel/main test",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write \"**/*.{ts,tsx,vue,json,md,css,scss}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,vue,json,md,css,scss}\"",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*.{ts,vue}": [
+      "eslint --fix"
+    ],
+    "*.{ts,vue,json,md,css,scss}": [
+      "prettier --write"
+    ]
+  },
+  "devDependencies": {
+    "@commitlint/cli": "catalog:",
+    "@commitlint/config-conventional": "catalog:",
+    "@eslint/js": "catalog:",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "eslint-config-prettier": "catalog:",
+    "eslint-plugin-vue": "catalog:",
+    "globals": "catalog:",
+    "husky": "catalog:",
+    "lint-staged": "catalog:",
+    "prettier": "catalog:",
+    "typescript": "catalog:",
+    "typescript-eslint": "catalog:"
+  },
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=24.0.0",
+    "pnpm": ">=12.0.0"
+  }
+}

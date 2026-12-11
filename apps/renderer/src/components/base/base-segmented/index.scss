@@ -1,0 +1,109 @@
+.base-segmented {
+  &--track {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    min-width: 0;
+    padding: 3px;
+    border-radius: var(--radius-md);
+    background-color: var(--bg-subtle);
+    border: 1px solid var(--border-subtle);
+    gap: 2px;
+  }
+
+  &--tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(112px, 100%), 1fr));
+    width: 100%;
+    min-width: 0;
+    gap: 8px;
+  }
+
+  &__option {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    gap: 5px;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      background-color var(--duration-fast) ease,
+      border-color var(--duration-fast) ease,
+      color var(--duration-fast) ease;
+
+    &:hover:not(&--disabled):not(&--active) {
+      background-color: var(--bg-nav-hover);
+      color: var(--text-primary);
+    }
+
+    &--active {
+      background-color: var(--bg-active);
+      color: var(--text-primary);
+      font-weight: 600;
+
+      .base-segmented__icon {
+        color: var(--color-primary);
+      }
+    }
+
+    &--disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+  }
+
+  &--sm &__option {
+    min-height: 28px;
+    padding: 4px 8px;
+    font-size: 12.5px;
+  }
+
+  &--md &__option {
+    min-height: 34px;
+    padding: 6px 12px;
+    font-size: 13px;
+  }
+
+  &--tiles &__option {
+    justify-content: flex-start;
+    padding: 10px 12px;
+    border: 1px solid var(--border-subtle);
+    background-color: var(--bg-subtle);
+
+    &.base-segmented__option--active {
+      background-color: var(--color-primary-soft);
+      border-color: var(--color-primary-border);
+      color: var(--text-primary);
+    }
+  }
+
+  &__icon {
+    flex-shrink: 0;
+    transition: color var(--duration-fast) ease;
+  }
+
+  &__label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    overflow: hidden;
+
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  &__description {
+    font-size: 11.5px;
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+}

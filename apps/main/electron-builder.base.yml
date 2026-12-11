@@ -1,0 +1,55 @@
+appId: com.prismreel.app
+productName: PrismReel
+icon: '../../assets/prismreel.png'
+
+files:
+  - dist/**/*
+  - package.json
+
+extraResources:
+  - from: '../../assets/prismreel.png'
+    to: 'prismreel.png'
+  - from: '../../packages/preload/dist'
+    to: 'preload'
+    filter:
+      - '**/*'
+  - from: '../../apps/renderer/dist'
+    to: 'renderer'
+    filter:
+      - '**/*'
+
+asar: true
+asarUnpack:
+  - '**/ffmpeg-static/**'
+
+win:
+  artifactName: '${productName}-${version}-win-${arch}.${ext}'
+  target:
+    - nsis
+    - zip
+
+nsis:
+  artifactName: '${productName}-${version}-win-${arch}-setup.${ext}'
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+
+mac:
+  category: public.app-category.video
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  identity: '-'
+  artifactName: '${productName}-${version}-mac-${arch}.${ext}'
+  target:
+    - dmg
+    - zip
+
+dmg:
+  sign: false
+
+linux:
+  artifactName: '${productName}-${version}-linux-${arch}.${ext}'
+  target:
+    - AppImage
+    - deb

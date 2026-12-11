@@ -1,0 +1,157 @@
+.director-markdown {
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.66;
+  overflow-wrap: anywhere;
+  user-select: text;
+
+  > :first-child {
+    margin-top: 0;
+  }
+
+  > :last-child {
+    margin-bottom: 0;
+  }
+
+  p,
+  ul,
+  ol,
+  blockquote,
+  pre {
+    margin: 0.45em 0;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    margin: 0.85em 0 0.3em;
+    font-size: 13.5px;
+    line-height: 1.4;
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  strong {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  ul,
+  ol {
+    padding-inline-start: 1.35em;
+    color: var(--text-secondary);
+  }
+
+  ul {
+    list-style: disc;
+  }
+
+  ol {
+    list-style: decimal;
+  }
+
+  li + li {
+    margin-top: 3px;
+  }
+
+  blockquote {
+    margin-inline: 0;
+    padding-inline-start: 10px;
+    border-inline-start: 2px solid var(--border-strong);
+    color: var(--text-secondary);
+  }
+
+  code {
+    padding: 1px 5px;
+    border-radius: var(--radius-xs);
+    background-color: var(--bg-subtle);
+    border: 1px solid var(--border-subtle);
+    font-size: 12px;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  pre code {
+    padding: 0;
+    background: transparent;
+    border: 0;
+  }
+
+  a[data-copy-url] {
+    color: var(--color-primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
+
+  &__code,
+  &__table-wrap {
+    max-width: 100%;
+    margin: 8px 0;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+
+  &__code {
+    background-color: var(--bg-subtle);
+  }
+
+  &__code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 10px;
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
+  &__copy {
+    color: var(--text-secondary);
+    background: transparent;
+    border: 0;
+    padding: 2px 6px;
+    font: inherit;
+    cursor: pointer;
+    transition: color var(--duration-fast) ease;
+
+    &:hover,
+    &.copied {
+      color: var(--color-primary);
+    }
+  }
+
+  pre {
+    margin: 0;
+    padding: 10px;
+    overflow-x: auto;
+  }
+
+  &__table-wrap {
+    overflow-x: auto;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+
+  th,
+  td {
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--border-subtle);
+    text-align: start;
+  }
+
+  th {
+    background-color: var(--bg-subtle);
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+}

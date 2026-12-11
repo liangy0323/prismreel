@@ -1,0 +1,241 @@
+import type { AgentServerMessage, LlmFinishReason, LlmTokenUsage } from '@prismreel/shared';
+
+import type { ResolvedModelCredentials } from './database';
+
+/**
+ * 主进程发往 AI 导演 UtilityProcess 的父端口控制消息
+ */
+export type AgentMainToWorkerMessage =
+  | {
+      /**
+       * 随消息转移渲染端直连端口，供导演进程接收请求。
+       */
+      type: 'init-port';
+    }
+  | {
+      /**
+       * 返回导演进程此前向主进程请求的模型凭据。
+       */
+      type: 'credentials-resolved';
+      /**
+       * 原凭据查询编号，用来唤醒对应的等待请求。
+       */
+      lookupId: string;
+      /**
+       * 临时解密的模型凭据。未找到配置或无法解密时为空。
+       */
+      credentials: ResolvedModelCredentials | null;
+    };
+
+/**
+ * AI 导演 UtilityProcess 发回主进程的父端口内部请求消息（仅内存传递，严禁回传渲染端）
+ */
+export interface AgentWorkerToMainMessage {
+  /**
+   * 请求主进程从本地配置解析模型凭据。
+   */
+  type: 'resolve-credentials';
+  /**
+   * 凭据查询编号，与主进程的应答配对。
+   */
+  lookupId: string;
+  /**
+   * 指定模型配置编号。为空时解析默认模型。
+   */
+  modelId: string | null;
+}
+
+/**
+ * Electron 启动 UtilityProcess 时注入的进程对象，普通 Node 进程不提供父端口。
+ */
+export interface AgentWorkerProcess {
+  /**
+   * 接收与回复主进程内部消息的父端口，仅在 UtilityProcess 环境中存在。
+   */
+  parentPort?: AgentParentPort;
+}
+
+/**
+ * 导演工作进程使用的父端口接口，用于接收直连端口及按需向主进程索取解密凭据。
+ */
+export interface AgentParentPort {
+  /**
+   * 监听主进程消息，接收直连端口与凭据解析结果。
+   */
+  on(event: 'message', listener: (message: AgentParentMessageEvent) => void): void;
+
+  /**
+   * 向主进程发送内部请求消息（如按模型 ID 索取解密凭据）。
+   */
+  postMessage(message: AgentWorkerToMainMessage): void;
+}
+
+/**
+ * 父端口收到的消息事件。
+ */
+export interface AgentParentMessageEvent {
+  /**
+   * 主进程发送的结构化消息载荷。
+   */
+  data?: AgentMainToWorkerMessage;
+
+  /**
+   * 主进程移交的端口列表，首个端口用于与渲染进程直连。
+   */
+  ports?: AgentMessagePort[];
+}
+
+/**
+ * 导演工作进程与渲染进程直连的端口接口，方向与消息内容由共享契约约束。
+ */
+export interface AgentMessagePort {
+  /**
+   * 启动端口的消息队列，使已排队的渲染端请求可被接收。
+   */
+  start(): void;
+
+  /**
+   * 将导演响应发送至渲染端，包括流式文本和结束状态。
+   */
+  postMessage(message: AgentServerMessage): void;
+
+  /**
+   * 订阅渲染端请求，接收心跳、取消和工坊请求。
+   */
+  on(event: 'message', listener: (message: AgentMessageEvent) => void): void;
+
+  /**
+   * 直连端口关闭时通知工作进程清理请求。
+   */
+  on(event: 'close', listener: () => void): void;
+
+  /**
+   * 关闭当前直连端口并释放监听句柄，在渲染端重新建立连接时调用。
+   */
+  close?(): void;
+}
+
+/**
+ * 直连端口收到的消息事件。工坊校验自己的请求载荷。
+ */
+export interface AgentMessageEvent {
+  /**
+   * 渲染端通过 MessagePort 传给导演的请求。
+   */
+  data: unknown;
+}
+/**
+ * 导演工作进程向场景处理器提供的凭据与取消能力。
+ */
+export interface AgentStudioContext {
+  /**
+   * 通过私有父端口获取凭据。不存在或等待超时时返回空值。
+   */
+  requestModelCredentials: (modelId: string | null, signal?: AbortSignal) => Promise<ResolvedModelCredentials | null>;
+  /**
+   * 为当前请求分配取消控制器，供通用消息分发取消请求。
+   */
+  startRequest: (requestId: string) => AbortController;
+  /**
+   * 请求结束时移除仍属于当前控制器的记录。
+   */
+  finishRequest: (requestId: string, controller: AbortController) => void;
+  /**
+   * 判断当前请求是否仍拥有该编号，避免旧请求覆盖重入的新请求。
+   */
+  isCurrentRequest: (requestId: string, controller: AbortController) => boolean;
+}
+
+/**
+ * 工坊自行校验请求并返回是否已接管，通用工作进程负责连接和取消。
+ */
+export type StudioAgentHandler = (port: AgentMessagePort, message: unknown, context: AgentStudioContext) => boolean;
+
+/**
+ * 原生 SSE 客户端发送给模型的一条上下文消息。
+ */
+export interface LlmChatMessage {
+  /**
+   * 系统约束、用户输入或历史助手回复。
+   */
+  role: 'system' | 'user' | 'assistant';
+  /**
+   * 发送给供应商的文本。
+   */
+  content: string;
+}
+
+/**
+ * 单次供应商调用的采样、超时和重试配置。
+ */
+export interface LlmStreamOptions {
+  /**
+   * 模型采样温度。
+   */
+  temperature?: number;
+  /**
+   * 最多生成的 Token 数。
+   */
+  maxTokens?: number;
+  /**
+   * 从发起请求到首包的超时毫秒数。
+   */
+  firstByteTimeoutMs?: number;
+  /**
+   * 收到首包后的空闲超时毫秒数。
+   */
+  idleTimeoutMs?: number;
+  /**
+   * 首个输出分片前允许的重试次数，上限为 1。
+   */
+  maxRetries?: number;
+}
+
+/**
+ * 供应商原始输出拆离后的正文与思考增量回调。
+ */
+export interface LlmStreamCallbacks {
+  /**
+   * 接收正文分片。
+   */
+  onTextDelta: (chunk: string) => void;
+  /**
+   * 接收供应商独立字段或内联标签中的思考分片。
+   */
+  onReasoningDelta?: (chunk: string) => void;
+}
+
+/**
+ * 一次完整的供应商调用结果。
+ */
+export interface LlmStreamResult {
+  /**
+   * 合并后的正文。
+   */
+  text: string;
+  /**
+   * 合并后的思考内容。
+   */
+  reasoning: string;
+  /**
+   * 统一化的结束原因。
+   */
+  finishReason: LlmFinishReason;
+  /**
+   * 供应商提供的用量统计。
+   */
+  usage?: LlmTokenUsage;
+}
+
+/**
+ * 任务处理器可通过同一网关执行模型调用，由编排器绑定凭据与取消信号。
+ */
+export type StreamLlm = (
+  credentials: ResolvedModelCredentials,
+  messages: readonly LlmChatMessage[],
+  callbacks: LlmStreamCallbacks,
+  signal: AbortSignal,
+  options?: LlmStreamOptions
+) => Promise<LlmStreamResult>;
+
+export type * from './studio-director';

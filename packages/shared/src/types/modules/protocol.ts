@@ -1,0 +1,269 @@
+import type { PORT_BRIDGE_TAG } from '../../constants/modules/ipc';
+import type { DirectorErrorCode, DirectorProgressStage } from './director';
+import type {
+  StudioReflectRequest,
+  StudioTaskRequest,
+  StudioTaskResult,
+  StudioTurnRequest,
+  StudioTurnResult,
+} from './studio-protocol';
+export type {
+  AgentChatHistoryTurn,
+  StudioReflectRequest,
+  StudioTaskRequest,
+  StudioTaskResult,
+  StudioTurnRequest,
+  StudioTurnResult,
+} from './studio-protocol';
+
+/**
+ * Preload 通过 window.postMessage 向渲染主世界移交 MessagePort 时的载荷格式
+ */
+export interface PortBridgeWindowMessage {
+  /**
+   * 协议识别标记，用于过滤非本应用派发的 window message
+   */
+  tag: typeof PORT_BRIDGE_TAG;
+
+  /**
+   * 对应的 IPC 端口通道名（如 export:port 或 agent:port）
+   */
+  channel: string;
+}
+
+/**
+ * 渲染进程经导出 MessagePort 发送给主进程的消息协议
+ */
+export type ExportRendererMessage =
+  | {
+      /**
+       * 单帧原始 RGBA 二进制像素数据（经 MessagePort 原生二进制通道投递，禁止 Base64/JSON 编码）
+       */
+      type: 'frame';
+      /**
+       * 帧序号（从 0 递增）
+       */
+      seq: number;
+      /**
+       * RGBA 原始像素缓冲区
+       */
+      buffer: ArrayBuffer;
+    }
+  | {
+      /**
+       * 通知主进程全部帧已渲染并发送完毕
+       */
+      type: 'finish';
+    }
+  | {
+      /**
+       * 通知主进程主动中止当前导出任务
+       */
+      type: 'cancel';
+    };
+
+/**
+ * 主进程经导出 MessagePort 回传给渲染进程的背压与进度消息协议
+ */
+export type ExportMainMessage =
+  | {
+      /**
+       * FFmpeg 子进程就绪并下发初始背压信用窗口大小
+       */
+      type: 'ready';
+      /**
+       * 允许同时在途传输的最大帧数
+       */
+      initialCredits: number;
+    }
+  | {
+      /**
+       * 确认指定帧已写入编码管道，归还 1 个背压信用额度
+       */
+      type: 'ack';
+      /**
+       * 已确认写入的帧序号
+       */
+      seq: number;
+      /**
+       * 累计完成写入的帧总数
+       */
+      encodedFrames: number;
+    }
+  | {
+      /**
+       * 全部原始帧已送入 FFmpeg，正在进行音视频封装与 faststart 索引写入
+       */
+      type: 'finalizing';
+    }
+  | {
+      /**
+       * 视频合成导出完成
+       */
+      type: 'done';
+      /**
+       * 成片输出路径
+       */
+      outputPath: string;
+      /**
+       * 总耗时（毫秒）
+       */
+      durationMs: number;
+      /**
+       * 输出 MP4 文件体积（字节）
+       */
+      fileSizeBytes: number;
+    }
+  | {
+      /**
+       * 导出过程中发生不可恢复错误
+       */
+      type: 'error';
+      /**
+       * 可读错误描述
+       */
+      message: string;
+    };
+
+/**
+ * 渲染进程经直连端口发送的通用导演消息。
+ */
+export type AgentClientMessage =
+  | {
+      /**
+       * 连通性探针。
+       */
+      type: 'ping';
+      /**
+       * 客户端发送时间戳。
+       */
+      timestamp: number;
+    }
+  | {
+      /**
+       * 中止当前请求。
+       */
+      type: 'cancel';
+      /**
+       * 要中止的请求编号。
+       */
+      requestId: string;
+    }
+  | StudioTurnRequest
+  | StudioReflectRequest
+  | StudioTaskRequest;
+
+/**
+ * 导演进程经直连端口推送的通用消息。
+ */
+export type AgentServerMessage =
+  | {
+      /**
+       * 心跳响应。
+       */
+      type: 'pong';
+      /**
+       * 工作进程生成响应的时间戳。
+       */
+      timestamp: number;
+      /**
+       * 工作进程版本。
+       */
+      agentVersion: string;
+      /**
+       * 可通过通用协议访问的工坊编号。
+       */
+      registeredStudios: string[];
+    }
+  | {
+      /**
+       * 阶段进度更新。
+       */
+      type: 'status';
+      /**
+       * 发起本次输出的请求编号。
+       */
+      requestId: string;
+      /**
+       * 当前阶段标识。
+       */
+      stage?: DirectorProgressStage;
+      /**
+       * 可展示的进度文本。
+       */
+      message: string;
+      /**
+       * 本轮使用的模型配置显示名。
+       */
+      modelName?: string;
+      /**
+       * 反思回合的尝试次数。
+       */
+      attempt?: number;
+    }
+  | {
+      /**
+       * 模型思考文本增量。
+       */
+      type: 'reasoning-delta';
+      /**
+       * 关联的请求编号。
+       */
+      requestId: string;
+      /**
+       * 当前文本分片。
+       */
+      chunk: string;
+    }
+  | {
+      /**
+       * 可展示的正文增量。
+       */
+      type: 'text-delta';
+      /**
+       * 关联的请求编号。
+       */
+      requestId: string;
+      /**
+       * 当前文本分片。
+       */
+      chunk: string;
+    }
+  | StudioTurnResult
+  | StudioTaskResult
+  | {
+      /**
+       * 当前请求已正常完成或被取消。
+       */
+      type: 'done';
+      /**
+       * 关联的请求编号。
+       */
+      requestId: string;
+      /**
+       * 本轮因取消提前结束时为真。
+       */
+      aborted?: boolean;
+    }
+  | {
+      /**
+       * 当前请求失败。
+       */
+      type: 'error';
+      /**
+       * 载荷足以识别请求时回传原编号。
+       */
+      requestId?: string;
+      /**
+       * 可供宿主分类处理的错误码。
+       */
+      code: DirectorErrorCode;
+      /**
+       * 可展示的错误说明。
+       */
+      message: string;
+      /**
+       * 调用方可考虑重新发起请求时为真。
+       */
+      retryable?: boolean;
+    };
