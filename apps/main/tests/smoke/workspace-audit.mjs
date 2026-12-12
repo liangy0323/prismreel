@@ -42,6 +42,25 @@ export async function auditWorkspace({ waitFor, getVisible, click, clickText }) 
     await inspectLayout('.music-studio .prompt-composer__textarea');
     await clickText('.app-sidebar__recent-item', '3D 复古黑胶唱片机');
     await inspectLayout('.project-editor__stage-bar', '.stage-timeline', '.project-editor__export-btn');
+    for (const selector of ['.director-sidebar__tabs', '.project-editor__ratio-seg']) {
+      const group = await getVisible(selector);
+      const active = group.querySelector('[aria-checked="true"]');
+      const background = getComputedStyle(group).backgroundColor;
+      const selected = getComputedStyle(active).backgroundColor;
+      if (selected === background || selected === 'rgba(0, 0, 0, 0)')
+        throw new Error('激活项与轨道无法区分 ' + selector);
+      if (mode === 'dark') {
+        const luminance = (color) => {
+          const [r, g, b] = color.match(/\d+/g).map((value) => {
+            const channel = Number(value) / 255;
+            return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        if ((luminance(selected) + 0.05) / (luminance(background) + 0.05) < 1.5)
+          throw new Error('暗色分段控件亮度差不足 ' + selector);
+      }
+    }
     const composer = await getVisible('.director-sidebar textarea');
     key(composer, 'Space', ' ');
     await getVisible('[aria-label="播放预览"]');
@@ -52,7 +71,7 @@ export async function auditWorkspace({ waitFor, getVisible, click, clickText }) 
     if (!key(document.body, 'Space', ' ')) throw new Error('弹窗后台快捷键未隔离');
     key(document.body, 'Escape', 'Escape');
     await waitFor(() => !document.querySelector('.export-dialog')?.getClientRects().length, 'Esc 关闭导出');
-    await clickText('.director-sidebar [role="radio"]', '精调');
+    await clickText('.director-sidebar [role="radio"]', '手动调整');
     for (const tab of ['声场', '封面', '歌词', '画面']) {
       await clickText('.controls-panel [role="tab"]', tab);
       await inspectLayout('.controls-panel [role="tab"]', '.stage-timeline', '.project-editor__stage-bar');
@@ -65,11 +84,11 @@ export async function auditWorkspace({ waitFor, getVisible, click, clickText }) 
   await clickText('.app-sidebar__recent-item', '烟雨江南');
   await waitFor(
     () =>
-      document.querySelector('.app-titlebar__label')?.textContent.includes('烟雨江南') &&
+      document.querySelector('.project-title__name')?.textContent.includes('烟雨江南') &&
       document.querySelector('.project-editor__engine-background')?.dataset.rendered === 'true',
     '重新进入江南舞台'
   );
-  await clickText('.director-sidebar [role="radio"]', '精调');
+  await clickText('.director-sidebar [role="radio"]', '手动调整');
   await clickText('.controls-panel [role="tab"]', '画面');
   const canvas = await getVisible('.project-editor__engine-background');
   const image = document.createElement('canvas');

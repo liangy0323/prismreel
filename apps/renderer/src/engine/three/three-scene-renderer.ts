@@ -24,6 +24,34 @@ const environmentLights: Record<Custom3DEnvPreset, readonly [string, string, str
   'soft-dusk': ['#ffd4c8', '#afbbff', '#473e67'],
 };
 
+/**
+ * 剔除近乎单色的试绘。以各通道均值为基准，避免单个角落的亮点干扰判断。
+ */
+export const hasVisibleScene = (pixels: Uint8Array): boolean => {
+  const count = pixels.length / 4;
+  if (!count) return false;
+  let r = 0,
+    g = 0,
+    b = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    r += pixels[i]!;
+    g += pixels[i + 1]!;
+    b += pixels[i + 2]!;
+  }
+  r /= count;
+  g /= count;
+  b /= count;
+  let contrast = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (
+      Math.max(Math.abs(pixels[i]! - r), Math.abs(pixels[i + 1]! - g), Math.abs(pixels[i + 2]! - b)) > 8 &&
+      ++contrast >= count * 0.002
+    )
+      return true;
+  }
+  return false;
+};
+
 const quietAudio: ShaderAudioSample = { bass: 0, mid: 0, high: 0, beat: 0, pan: 0 };
 
 /**
@@ -285,7 +313,7 @@ export class ThreeSceneRenderer {
     );
     object.frustumCulled = false;
     const drift = spec.drift ?? 0.27;
-    const burst = spec.beatBurst ?? 0.5;
+    const burst = spec.beatBurst ?? 0;
     this.updates.push((time, audio, intensity) => {
       const width = spread + burst * audio.beat * intensity;
       for (let i = 0; i < seed.length; i += 3) {
@@ -421,16 +449,30 @@ export class ThreeSceneRenderer {
   }
 
   /**
-   * 编译 3D 舞台并进行首帧健康检查，错误反馈给宿主反思。
+   * 按目标画幅试绘静音和强拍，仅在提交前读取小尺寸像素，播放和导出不执行读回。
    */
   public compileScene(
     scene: MusicVisualScene,
     meta?: Pick<ForegroundOverlayContext, 'trackTitle' | 'artist'>
   ): ShaderCompileResult {
     try {
-      this.renderFrameSync(scene, 0, quietAudio, 320, 180, meta);
+      const width = scene.aspectRatio === '9:16' ? 180 : 320;
+      const height = scene.aspectRatio === '16:9' ? 180 : 320;
+      const pixels = new Uint8Array(width * height * 4);
       const gl = this.renderer.getContext();
-      if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error('3D 舞台试渲染遇到 WebGL 错误。');
+      for (const time of [0, 1.5]) {
+        const audio = time ? { bass: 0.8, mid: 0.6, high: 0.4, beat: 1, pan: 0.3 } : quietAudio;
+        this.renderFrameSync(scene, time, audio, width, height, meta);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error('3D 舞台试渲染遇到 WebGL 错误。');
+        if (!hasVisibleScene(pixels)) {
+          throw new Error(
+            scene.aspectRatio +
+              (time ? ' 强拍' : ' 静音首帧') +
+              '接近纯色。请把 lookAt 对准主体、调整相机距离与主体尺寸，并拉开主光和背景亮度。'
+          );
+        }
+      }
       return { ok: true };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : '3D 舞台无法完成试渲染。' };

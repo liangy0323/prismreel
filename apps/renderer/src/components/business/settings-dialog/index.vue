@@ -9,11 +9,13 @@
         <base-scrollbar>
           <nav class="settings-dialog__nav">
             <span class="settings-dialog__nav-group">工作台</span>
-            <div
+            <button
+              type="button"
               v-for="item in navItems"
               :key="item.id"
               class="settings-dialog__nav-item"
               :class="{ 'settings-dialog__nav-item--active': activeSection === item.id }"
+              :aria-current="activeSection === item.id ? 'page' : undefined"
               @click="handleSelectSection(item.id)"
             >
               <base-icon :icon="item.icon" :size="16" class="settings-dialog__nav-icon" aria-hidden="true" />
@@ -26,7 +28,7 @@
                 class="settings-dialog__nav-dot"
                 aria-label="发现可用更新"
               />
-            </div>
+            </button>
           </nav>
         </base-scrollbar>
       </aside>

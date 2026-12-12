@@ -167,8 +167,8 @@ onScopeDispose(() => clearTimeout(closeTimer));
     background-color: var(--bg-surface-elevated);
     box-shadow: var(--shadow-popover);
     color: var(--text-primary);
-    font-size: 12.5px;
-    line-height: 1.4;
+    font-size: var(--font-size-md);
+    line-height: var(--line-height-compact);
     overflow-wrap: anywhere;
   }
 }

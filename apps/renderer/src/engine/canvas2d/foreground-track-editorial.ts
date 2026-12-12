@@ -65,7 +65,7 @@ export const drawTrackEditorial = (
     subW = Math.min(maxTextWidth, ctx.measureText(subText).width);
   }
 
-  // 1. 曲目可读区域柔和局部衬底（无边框羽化椭圆，按背景亮度与强拍动态托底）
+  // 1. 曲目可读区域柔和局部衬底（无边框羽化椭圆，按背景亮度与转场托底）
   const scrimCenterY = subText ? titleY + unit * 0.032 : titleY + unit * 0.008;
   const scrimRx = Math.min(w * 0.48, Math.max(unit * 0.3, Math.max(titleW, subW) * 0.72 + unit * 0.14));
   const scrimRy = unit * (subText ? (isPortrait ? 0.132 : 0.118) : isPortrait ? 0.098 : 0.09);

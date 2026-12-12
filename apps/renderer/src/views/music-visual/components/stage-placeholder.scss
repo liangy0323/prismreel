@@ -8,7 +8,7 @@
   justify-content: center;
   gap: 14px;
   overflow: hidden;
-  background: radial-gradient(ellipse at 50% 44%, rgb(57 151 154 / 12%), transparent 59%);
+  background: radial-gradient(ellipse at 50% 44%, var(--stage-placeholder-glow), transparent 59%);
   color: var(--stage-placeholder-text);
   text-align: center;
 
@@ -25,7 +25,7 @@
 
   &__caption {
     max-width: 88%;
-    font-size: 13px;
+    font-size: var(--font-size-md);
     line-height: 1.5;
     font-weight: 500;
     text-wrap: balance;
@@ -37,7 +37,7 @@
     flex: none;
     border-radius: var(--radius-pill);
     overflow: hidden;
-    background: rgb(255 255 255 / 12%);
+    background: var(--stage-edge);
 
     &::after {
       content: '';
@@ -52,13 +52,13 @@
   &__choose {
     padding: 6px 14px;
     border-radius: var(--radius-sm);
-    background: rgb(255 255 255 / 9%);
-    border: 1px solid rgb(255 255 255 / 15%);
-    font-size: 12px;
+    background: var(--stage-control);
+    border: 1px solid var(--stage-edge);
+    font-size: var(--font-size-sm);
 
     &:hover,
     &:focus-visible {
-      background: rgb(255 255 255 / 18%);
+      background: var(--stage-control-hover);
     }
   }
 

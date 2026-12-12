@@ -1,8 +1,124 @@
-import type { AudioTrimRange, ExportAudioOptions, ExportStartOptions } from '@prismreel/shared';
+import type {
+  AspectRatio,
+  AudioTrimRange,
+  ExportAudioOptions,
+  ExportResolutionPreset,
+  ExportStartOptions,
+} from '@prismreel/shared';
 import type { AnalyzedAudioTrack } from './engine-audio';
 import type { ExportProgressSnapshot, ExportRunResult, MusicStageParams } from './editor';
 import type { ForegroundOverlayContext } from './engine-rendering';
 import type { ResolveImage } from './studio';
+
+/**
+ * 全局后台导出任务的运行状态。
+ */
+export type ExportTaskStatus = 'queued' | 'exporting' | 'done' | 'error';
+
+/**
+ * 全局导出队列中的单条任务视图模型（供右下角任务悬浮面板展示）。
+ */
+export interface ExportTaskItem {
+  /**
+   * 队列内唯一任务编号
+   */
+  id: string;
+  /**
+   * 所属工程标识
+   */
+  projectId: string;
+  /**
+   * 展示在任务列表中的作品或音轨标题
+   */
+  title: string;
+  /**
+   * 导出目标画幅
+   */
+  aspectRatio: AspectRatio;
+  /**
+   * 导出分辨率档位
+   */
+  resolution: ExportResolutionPreset;
+  /**
+   * 导出帧率
+   */
+  fps: 30 | 60;
+  /**
+   * 当前任务状态
+   */
+  status: ExportTaskStatus;
+  /**
+   * 入队时间戳
+   */
+  createdAt: number;
+  /**
+   * 最近一次进度快照
+   */
+  progress: ExportProgressSnapshot | null;
+  /**
+   * 导出成功后的成片结果
+   */
+  result: ExportRunResult | null;
+  /**
+   * 导出失败时的可读原因
+   */
+  errorMessage: string;
+}
+
+/**
+ * 向全局后台导出队列提交任务时的元信息。
+ */
+export interface ExportTaskMeta {
+  /**
+   * 所属工程标识
+   */
+  projectId: string;
+  /**
+   * 展示标题
+   */
+  title: string;
+  /**
+   * 画面比例
+   */
+  aspectRatio: AspectRatio;
+  /**
+   * 分辨率档位
+   */
+  resolution: ExportResolutionPreset;
+  /**
+   * 输出帧率
+   */
+  fps: 30 | 60;
+}
+
+/**
+ * 提交导出任务到全局队列后的即时回执。
+ */
+export type ExportEnqueueResult =
+  | {
+      /**
+       * 任务已成功入队
+       */
+      ok: true;
+      /**
+       * 分配的任务编号
+       */
+      taskId: string;
+      /**
+       * 当前在待完成队列中的位置（0 表示立刻开始编码，>= 1 表示正在排队）
+       */
+      position: number;
+    }
+  | {
+      /**
+       * 因校验未通过或队列已满被拒绝
+       */
+      ok: false;
+      /**
+       * 拒绝原因说明
+       */
+      reason: string;
+    };
 
 /**
  * 在导出完成前保留的结果与取消入口。
@@ -54,9 +170,17 @@ export interface Mp4ExportOptions {
  */
 export interface ExportSnapshot {
   /**
-   * 解析分镜图片素材
+   * 所属工程标识，供后台任务脱离制作页后独立读取工程内图片素材
    */
-  resolveImage: ResolveImage;
+  projectId: string;
+  /**
+   * 展示在全局导出任务面板中的作品标题
+   */
+  projectTitle: string;
+  /**
+   * 非桌面环境兜底用的图片解析回调
+   */
+  resolveImage?: ResolveImage;
   /**
    * 当前舞台参数
    */

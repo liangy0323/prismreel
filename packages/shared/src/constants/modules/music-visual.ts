@@ -2,6 +2,7 @@ import type {
   AudioTrimRange,
   MusicAudioFxPreset,
   MusicFlagshipShaderId,
+  MusicForegroundLayer,
   MusicAudioFxPresetMeta,
   MusicBackgroundImageFitMode,
   MusicCoverAnchor,
@@ -24,6 +25,37 @@ import type {
   MusicVisualShaderId,
   MusicVisualStoryboard,
 } from '../../types/modules/music-visual';
+
+/**
+ * 导演可单独调整的画面前景，其中水印仅指用户输入的频道文字。
+ */
+export const MUSIC_FOREGROUND_LAYERS = [
+  'progress',
+  'title',
+  'cover',
+  'lyrics',
+  'watermark',
+  'spatialRail',
+  'spectrum',
+] as const;
+
+/**
+ * 前景面板的独立开关。封面和歌词分别沿用 cover.enabled 与 lyricStyle。
+ */
+export const MUSIC_FOREGROUND_SWITCHES = ['progress', 'title', 'watermark', 'spatialRail'] as const;
+
+/**
+ * 制作台与导演回执共用的图层名称，区分成片进度条与播放器时间轴。
+ */
+export const MUSIC_FOREGROUND_LABELS: Readonly<Record<MusicForegroundLayer, string>> = {
+  progress: '进度条与时间码',
+  title: '曲名与歌手',
+  cover: '封面',
+  lyrics: '歌词',
+  watermark: '频道水印',
+  spatialRail: '8D 声场光轨（L/R 游标）',
+  spectrum: '实时频谱波形',
+};
 
 /**
  * 音乐视效支持的音频拖拽与上传格式过滤规则
@@ -73,25 +105,25 @@ export const MUSIC_VISUAL_ARCHIVED_SHADER_IDS = [
 export const MUSIC_BACKGROUND_IMAGE_FIT_MODES: readonly MusicBackgroundImageFitMode[] = ['cover', 'contain'] as const;
 
 /**
- * 内置图片背景默认构图与动效参数（开启温和压暗与柔和推拉，兼顾原图呈现与白字歌词清晰度）
+ * 内置图片背景默认构图与动效参数（完整保留原图，轻微压暗以衬托歌词）
  */
 export const DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS: Omit<
   MusicVisualBackgroundImage,
   'assetId' | 'fileName' | 'width' | 'height'
 > = {
-  fitMode: 'cover',
+  fitMode: 'contain',
   focalX: 0.5,
   focalY: 0.5,
   zoom: 1,
-  dim: 0.24,
+  dim: 0.16,
   blur: 0,
-  drift: 0.22,
-  beatZoom: 0.28,
-  panParallax: 0.3,
+  drift: 0,
+  beatZoom: 0,
+  panParallax: 0,
 };
 
 /**
- * 创作大厅和精调面板共用的六个舞台，不在这里展示已退下的旧场景。
+ * 创作大厅和手动调整面板共用的六个舞台，不在这里展示已退下的旧场景。
  */
 export const MUSIC_VISUAL_FLAGSHIP_SHADER_IDS = [
   'vinyl-turntable-3d',
@@ -314,7 +346,7 @@ export const MUSIC_AUDIO_FX_PRESETS: readonly MusicAudioFxPresetMeta[] = [
 export const MUSIC_POST_FX_PRESET_IDS: readonly MusicPostFxPreset[] = ['clean', 'cinema', 'live-punch'] as const;
 
 /**
- * 电影后期与虚拟镜头预设目录（同时驱动「AI 增强」控制面板与渲染内核默认值）
+ * 电影后期预设目录（同时驱动「AI 增强」控制面板与渲染内核默认值）
  */
 export const MUSIC_POST_FX_PRESETS: readonly MusicPostFxPresetMeta[] = [
   {
@@ -324,30 +356,24 @@ export const MUSIC_POST_FX_PRESETS: readonly MusicPostFxPresetMeta[] = [
     defaults: {
       bloom: 0,
       grain: 0,
-      chromaticOnBeat: 0,
-      cameraPunch: 0,
     },
   },
   {
     id: 'cinema',
     label: '电影胶片',
-    subtitle: '柔光泛光 · 35mm 颗粒 · 柔和推拉',
+    subtitle: '柔光泛光 · 35mm 颗粒',
     defaults: {
       bloom: 0.44,
       grain: 0.28,
-      chromaticOnBeat: 0.24,
-      cameraPunch: 0.4,
     },
   },
   {
     id: 'live-punch',
     label: '高能现场',
-    subtitle: '强泛光 · 强拍色散 · 镜头脉冲爆发',
+    subtitle: '强泛光 · 浓郁胶片颗粒',
     defaults: {
       bloom: 0.78,
       grain: 0.34,
-      chromaticOnBeat: 0.68,
-      cameraPunch: 0.78,
     },
   },
 ] as const;
@@ -359,8 +385,6 @@ export const DEFAULT_MUSIC_POST_FX: MusicPostFxConfig = {
   preset: 'cinema',
   bloom: 0.44,
   grain: 0.28,
-  chromaticOnBeat: 0.24,
-  cameraPunch: 0.4,
 };
 
 /**

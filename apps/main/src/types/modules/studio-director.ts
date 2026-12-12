@@ -7,9 +7,34 @@ import type {
   DirectorProgressStage,
   DirectorToolDescriptor,
   DirectorTurnOptions,
+  StudioTurnResult,
 } from '@prismreel/shared';
 
 import type { LlmChatMessage, LlmStreamCallbacks, LlmStreamOptions, LlmStreamResult } from './agent';
+import type { ResolvedModelCredentials } from './database';
+
+/**
+ * 单个制作台端口的工具会话。重连、切工程或主动清空时丢弃协议历史。
+ */
+export interface DirectorToolChannel {
+  /**
+   * 在本轮凭据及取消范围内运行模型，工具往返经同一个端口完成。
+   */
+  run: (
+    request: StudioTurnRequest,
+    credentials: ResolvedModelCredentials,
+    signal: AbortSignal,
+    send: SendDirectorEvent
+  ) => Promise<StudioTurnResult>;
+  /**
+   * 接收等待中的调用结果，拒绝不匹配的编号与错误结构。
+   */
+  receive: (requestId: string, results: unknown) => void;
+  /**
+   * 端口断开时无条件清理，指定编号时只关闭匹配的会话。
+   */
+  close: (toolSessionId?: string) => void;
+}
 
 /**
  * 工坊需拦截的围栏及其展示含义。
@@ -127,7 +152,7 @@ export interface StudioDirectorDefinition {
    */
   configureTurn?: (
     context: Readonly<Record<string, unknown>>
-  ) => Pick<StudioDirectorDefinition, 'tools' | 'instructions'>;
+  ) => Pick<StudioDirectorDefinition, 'tools' | 'instructions' | 'artifactFences'>;
   /**
    * 按工具名索引的说明与参数约定。
    */

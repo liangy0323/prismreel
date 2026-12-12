@@ -1,4 +1,15 @@
+import type { MUSIC_FOREGROUND_LAYERS, MUSIC_FOREGROUND_SWITCHES } from '../../constants/modules/music-visual';
 import type { AspectRatio, Custom3DCameraPatch, Custom3DSceneSpec, ThemePalette } from './scene';
+
+/**
+ * 导演支持控制的全部前景图层。
+ */
+export type MusicForegroundLayer = (typeof MUSIC_FOREGROUND_LAYERS)[number];
+
+/**
+ * false 表示隐藏图层，其余情况沿用原有显示条件。水印仅控制用户输入的频道文字。
+ */
+export type MusicForegroundVisibility = Partial<Record<(typeof MUSIC_FOREGROUND_SWITCHES)[number], boolean>>;
 
 /**
  * 使用独立按需渲染器的旗舰舞台标识。
@@ -104,9 +115,19 @@ export interface MusicVisualBackgroundImage {
   focalY: number;
 
   /**
-   * 静态构图缩放倍率（1.0 ~ 2.2）
+   * 静态构图缩放倍率（0.25 ~ 3）
    */
   zoom: number;
+
+  /**
+   * 自定义光效层的混合权重，旧工程未指定时不叠加。
+   */
+  overlayOpacity?: number;
+
+  /**
+   * 图片光效混合模式。缺省沿用旧工程的普通混合，滤色仅增加亮度。
+   */
+  overlayBlendMode?: 'normal' | 'screen';
 
   /**
    * 暗场压暗强度（0 ~ 0.85），保障前景白色主标题与歌词可读性
@@ -424,11 +445,11 @@ export interface MusicVisualAudioMeta {
 }
 
 /**
- * WebGL2 电影级后期与虚拟镜头档位
+ * WebGL2 电影级后期档位
  *
  * - `clean`：纯净原画（跳过离屏后期 Pass，零额外开销）
- * - `cinema`：电影胶片（柔光 HDR Bloom + 确定性 35mm 颗粒 + 柔和镜头呼吸与 8D 视差）
- * - `live-punch`：高能现场（强化泛光、强拍 RGB 色散与底鼓镜头推拉爆发）
+ * - `cinema`：电影胶片（柔光 HDR Bloom + 确定性 35mm 颗粒）
+ * - `live-punch`：高能现场（强化泛光与胶片颗粒）
  */
 export type MusicPostFxPreset = 'clean' | 'cinema' | 'live-punch';
 
@@ -442,7 +463,7 @@ export type MusicPostFxPreset = 'clean' | 'cinema' | 'live-punch';
 export type MusicTransitionStyle = 'crossfade' | 'beat-flash' | 'zoom-cut';
 
 /**
- * WebGL2 电影级后期与虚拟镜头参数配置
+ * WebGL2 电影级后期参数配置
  */
 export interface MusicPostFxConfig {
   /**
@@ -459,16 +480,6 @@ export interface MusicPostFxConfig {
    * 确定性 24fps 35mm 电影胶片颗粒强度（0~1）
    */
   grain: number;
-
-  /**
-   * 底鼓强拍径向 RGB 色散脉冲强度（0~1）
-   */
-  chromaticOnBeat: number;
-
-  /**
-   * 强拍虚拟镜头微推进与 8D 视差强度（0~1）
-   */
-  cameraPunch: number;
 }
 
 /**
@@ -1008,6 +1019,11 @@ export interface MusicVisualScene {
   foregroundMode: MusicVisualForegroundMode;
 
   /**
+   * 预览与离线合成共用的前景显隐设置。
+   */
+  foreground?: MusicForegroundVisibility;
+
+  /**
    * 单语歌词显示模式
    */
   lyricStyle: MusicVisualLyricStyle;
@@ -1038,7 +1054,7 @@ export interface MusicVisualScene {
   moodPrompt: string;
 
   /**
-   * 可选 WebGL2 电影级后期与虚拟镜头配置（v2.2 增量字段，缺省时按电影胶片默认值兜底）
+   * 可选 WebGL2 电影级后期配置（v2.2 增量字段，缺省时按电影胶片默认值兜底）
    */
   postFx?: MusicPostFxConfig;
 

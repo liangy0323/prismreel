@@ -10,14 +10,18 @@ import type {
 
 import { isNonBlankString, isPlainRecord } from './modules/director-values';
 import { studioRegistry } from './modules/studio-registry';
+import { createToolChannel } from './modules/tool-channel';
+import { createToolSession } from './modules/tool-session';
 import { createTurnOrchestrator } from './modules/turn-orchestrator';
 import { musicVisualDirector } from './studios/music-visual';
+import { musicToolStudio } from './studios/music-visual/tool-studio';
 
 /**
  * 私有父端口负责工作进程启动与内存中的模型凭据中转。
  */
 const parentPort = (process as unknown as AgentWorkerProcess).parentPort;
-const orchestrator = createTurnOrchestrator({ registry: studioRegistry });
+const toolChannel = createToolChannel(musicVisualDirector.studioId, () => createToolSession(musicToolStudio));
+const orchestrator = createTurnOrchestrator({ registry: studioRegistry, toolChannel });
 const studioHandlers = new Map<string, StudioAgentHandler>();
 const activeAbortControllers = new Map<string, AbortController>();
 const pendingCredentialLookups = new Map<string, (credentials: ResolvedModelCredentials | null) => void>();
@@ -103,6 +107,12 @@ const handleClientMessage = async (port: AgentMessagePort, message: unknown): Pr
     case 'cancel':
       if (isNonBlankString(message.requestId)) activeAbortControllers.get(message.requestId)?.abort();
       return;
+    case 'tool-call-result':
+      if (isNonBlankString(message.requestId)) toolChannel.receive(message.requestId, message.results);
+      return;
+    case 'close-tool-session':
+      if (isNonBlankString(message.toolSessionId)) toolChannel.close(message.toolSessionId);
+      return;
     case 'studio-turn':
       return orchestrator.handleStudioTurn(port, message, studioContext);
     case 'studio-reflect':
@@ -125,6 +135,7 @@ const disconnect = (): void => {
   const controllers = [...activeAbortControllers.values()];
   activeAbortControllers.clear();
   for (const controller of controllers) controller.abort();
+  toolChannel.close();
   for (const finish of [...pendingCredentialLookups.values()]) finish(null);
   try {
     previous?.close?.();

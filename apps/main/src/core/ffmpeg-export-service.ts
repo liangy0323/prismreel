@@ -250,20 +250,17 @@ export const pickExportSavePath = async (
 };
 
 /**
- * 仅允许在系统文件管理器中定位本应用最近一次成功导出的 MP4 成片路径（防任意路径滥用）
+ * 仅允许在系统文件管理器中定位本应用近期成功导出的 MP4 成片路径（防任意路径滥用）
  */
 export const revealExportedFile = (targetPath: string): boolean => {
-  const lastExportedFilePath = exportSessionManager.getLastExportedFilePath();
-  if (!targetPath || !lastExportedFilePath) {
+  if (!targetPath || !exportSessionManager.isRecentExportedFilePath(targetPath)) {
     return false;
   }
-  if (normalize(targetPath) !== normalize(lastExportedFilePath)) {
+  const normalized = normalize(targetPath);
+  if (!existsSync(normalized)) {
     return false;
   }
-  if (!existsSync(lastExportedFilePath)) {
-    return false;
-  }
-  shell.showItemInFolder(lastExportedFilePath);
+  shell.showItemInFolder(normalized);
   return true;
 };
 

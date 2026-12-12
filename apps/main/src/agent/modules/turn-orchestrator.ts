@@ -19,6 +19,7 @@ import { isStudioRequest } from './studio-request';
 import type {
   AgentMessagePort,
   AgentStudioContext,
+  DirectorToolChannel,
   LlmStreamOptions,
   LlmStreamResult,
   ReportDirectorStage,
@@ -67,8 +68,14 @@ const waitForResult = <T>(signal: AbortSignal, work: () => T | Promise<T>): Prom
 export const createTurnOrchestrator = ({
   registry = studioRegistry,
   streamLlm = streamLlmCompletion,
+  toolChannel,
   now = Date.now,
-}: { registry?: StudioDirectorRegistry; streamLlm?: StreamLlm; now?: () => number } = {}): TurnOrchestrator => {
+}: {
+  registry?: StudioDirectorRegistry;
+  streamLlm?: StreamLlm;
+  toolChannel?: DirectorToolChannel;
+  now?: () => number;
+} = {}): TurnOrchestrator => {
   const runTurn = async (
     request: StudioTurnRequest | StudioReflectRequest,
     definition: StudioDirectorDefinition,
@@ -78,6 +85,11 @@ export const createTurnOrchestrator = ({
     status: ReportDirectorStage,
     startedAt: number
   ): Promise<StudioTurnResult> => {
+    if (request.type === 'studio-turn' && request.toolSessionId) {
+      if (!toolChannel) throw new LlmStreamError('本工坊还未启用原生工具。', 'TOOLS_UNSUPPORTED');
+      status('thinking', '正在构思舞台。');
+      return toolChannel.run(request, credentials, signal, send);
+    }
     const studio = { ...definition, ...definition.configureTurn?.(request.context ?? {}) };
     const reflecting = request.type === 'studio-reflect';
     status(reflecting ? 'reflecting' : 'thinking', reflecting ? '正在修正宿主拒绝的内容。' : '正在构思本轮回复。');
@@ -86,8 +98,9 @@ export const createTurnOrchestrator = ({
     const blocks: DirectorArtifactBlock[] = [];
     let prose = '';
     let streamingProse = false;
+    // 始终拦截工坊的全部代码围栏，避免模型返回本轮未要求的代码时将其显示为聊天正文。
     const reader = createDirectorFenceReader(
-      [{ name: DIRECTOR_ACTIONS_FENCE, stage: 'planning-actions' }, ...(studio.artifactFences ?? [])],
+      [{ name: DIRECTOR_ACTIONS_FENCE, stage: 'planning-actions' }, ...(definition.artifactFences ?? [])],
       {
         prose: (chunk) => {
           prose += chunk;

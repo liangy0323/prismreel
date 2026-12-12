@@ -8,3 +8,4 @@ export * from './modules/scene';
 export * from './modules/music-visual';
 export * from './modules/music-project';
 export * from './modules/music-assets';
+export * from './modules/music-edit';

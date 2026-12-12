@@ -1131,13 +1131,10 @@ export class PrismWaveSceneRenderer implements FlagshipRenderer {
 
     // 4. 美术馆从容全景雕塑机位（上下充足呼吸留白 + 竖屏/方屏自适应 + 8D 空间平滑视差）
     const safeAspect = Math.max(0.45, aspect);
-    const portraitScale = safeAspect < 1.35 ? 1 + (1.35 - safeAspect) * 0.88 : 1;
-    const punch = state.postFx.enabled ? state.postFx.cameraPunch : 0;
-    const beatPush = 1 - (audio.beat * 0.02 + audio.bass * 0.009) * punch * scaledIntensity;
-    const distScale = portraitScale * beatPush;
+    const distScale = safeAspect < 1.35 ? 1 + (1.35 - safeAspect) * 0.88 : 1;
 
-    const swayX = audio.pan * 0.72 + Math.sin(t * 0.32) * 0.12 * (0.4 + punch);
-    const swayY = Math.cos(t * 0.26) * 0.07 * (0.4 + punch);
+    const swayX = audio.pan * 0.72 + Math.sin(t * 0.32) * 0.12 * 0.4;
+    const swayY = Math.cos(t * 0.26) * 0.07 * 0.4;
 
     this.camera.aspect = safeAspect;
     this.camera.position.set(swayX * distScale, (0.32 + swayY) * distScale, 9.45 * distScale);
@@ -1239,20 +1236,7 @@ void main() {
   vec2 px = 1.0 / max(uRes, vec2(1.0));
   vec2 centered = uv - 0.5;
   float radial = length(centered);
-  float beatClamped = clamp(uBeat, 0.0, 1.2);
-  float bassClamped = clamp(uBass, 0.0, 1.2);
-
-  float caAmt = (0.0006 + pow(clamp(uBeat, 0.0, 1.0), 1.55) * 0.0065) * uChromatic;
-  vec3 col;
-  if (caAmt > 0.00012) {
-    vec2 dir = centered * (radial * 1.5) * caAmt;
-    float r = sampleStage(uv + dir).r;
-    float g = sampleStage(uv).g;
-    float b = sampleStage(uv - dir).b;
-    col = vec3(r, g, b);
-  } else {
-    col = sampleStage(uv);
-  }
+  vec3 col = sampleStage(uv);
 
   if (uBloom > 0.001) {
     vec2 r1 = px * 3.0;
@@ -1267,12 +1251,12 @@ void main() {
     glow += extractHighlight(sampleStage(uv + vec2( 0.0,  r2.y))) * 0.72;
     glow += extractHighlight(sampleStage(uv + vec2( 0.0, -r2.y))) * 0.72;
     glow /= 6.88;
-    col += glow * uBloom * (0.5 + beatClamped * 0.24);
+    col += glow * uBloom * 0.5;
   }
 
-  float fxPresence = clamp(uBloom * 0.5 + uGrain * 0.5 + uCameraPunch * 0.4, 0.0, 1.0);
+  float fxPresence = clamp(uBloom * 0.5 + uGrain * 0.5, 0.0, 1.0);
   if (fxPresence > 0.001) {
-    float vig = smoothstep(1.08, 0.28, radial * (1.1 - bassClamped * 0.04));
+    float vig = smoothstep(1.08, 0.28, radial * 1.1);
     col *= mix(1.0, 0.85 + 0.15 * vig, fxPresence);
   }
   if (abs(uVignetteExtra) > 0.005) {

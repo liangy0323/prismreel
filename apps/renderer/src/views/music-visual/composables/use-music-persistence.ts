@@ -13,8 +13,11 @@ export const useMusicPersistence = (
 ): MusicPersistenceController => {
   const projects = useMusicProjects();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const saving = ref(false);
+  const saveError = ref('');
   let baseline = '';
   let queued = 0;
+  let revision = 0;
   const snapshot = () => {
     const patch = read();
     return toIpcPayload({ ...patch, stage: patch.stage ? persistentStage(patch.stage) : undefined });
@@ -22,17 +25,29 @@ export const useMusicPersistence = (
   const fingerprint = () => JSON.stringify(snapshot());
   const flush = async (force = false) => {
     clearTimeout(timer);
-    const pending = wait();
-    if (pending) await pending;
-    const data = snapshot(),
-      key = JSON.stringify(data);
-    if (!force && key === baseline) return;
-    queued++;
+    const request = ++revision;
+    saving.value = true;
+    saveError.value = '';
     try {
-      await projects.save(id, data);
-      baseline = key;
+      const pending = wait();
+      if (pending) await pending;
+      const data = snapshot();
+      const key = JSON.stringify(data);
+      // 写入中撤销到旧值时仍需排队覆盖，不能拿旧基线跳过。
+      if (!force && !queued && key === baseline) return;
+      queued++;
+      try {
+        await projects.save(id, data);
+        baseline = key;
+      } finally {
+        queued--;
+      }
+    } catch (error) {
+      if (request === revision)
+        saveError.value = error instanceof Error && error.message ? error.message : '无法保存本地工程。';
+      throw error;
     } finally {
-      queued--;
+      if (request === revision) saving.value = false;
     }
   };
   const beforeUnload = (event: BeforeUnloadEvent) => {
@@ -43,14 +58,19 @@ export const useMusicPersistence = (
     if (api && !api.flushBeforeUnload(id, data)) {
       event.preventDefault();
       event.returnValue = true;
-      projects.report(new Error('保存未完成，请重试。'));
+      saveError.value = '保存未完成，请重试。';
+      saving.value = false;
+      projects.report(new Error(saveError.value));
     }
   };
   const start = () => {
     baseline = fingerprint();
     watch(fingerprint, (key) => {
       clearTimeout(timer);
-      if (key !== baseline || queued) timer = setTimeout(() => void flush().catch(projects.report), 180);
+      revision++;
+      saving.value = key !== baseline || queued > 0;
+      saveError.value = '';
+      if (saving.value) timer = setTimeout(() => void flush().catch(projects.report), 180);
     });
     window.addEventListener('beforeunload', beforeUnload);
   };
@@ -58,5 +78,5 @@ export const useMusicPersistence = (
     window.removeEventListener('beforeunload', beforeUnload);
     clearTimeout(timer);
   });
-  return { flush, start };
+  return { flush, start, saving, saveError };
 };

@@ -48,116 +48,6 @@ export interface PbrTextureBundle {
 export type FlagshipConstructor = new (canvas: HTMLCanvasElement, preserveDrawingBuffer?: boolean) => FlagshipRenderer;
 
 /**
- * 江南场景一次生成并上传至 GPU 的三层画布。
- */
-export interface JiangnanPaintLayers {
-  /**
-   * 远山与镇落
-   */
-  farTown: HTMLCanvasElement;
-  /**
-   * 石桥、船只与临水建筑
-   */
-  mainScene: HTMLCanvasElement;
-  /**
-   * 随风摆动的前景柳枝
-   */
-  willow: HTMLCanvasElement;
-}
-
-/**
- * 江南灯火位置和光色，供画层与水面倒影共同使用。
- */
-export interface LanternLightPoint {
-  /**
-   * WebGL 纹理归一化坐标 x ∈ [0, 1]
-   */
-  x: number;
-  /**
-   * WebGL 纹理归一化坐标 y ∈ [0, 1]（自底向上）
-   */
-  y: number;
-  /**
-   * 光晕半径（相对画布高度）
-   */
-  radius: number;
-  /**
-   * 暖光强度权重
-   */
-  intensity: number;
-  /**
-   * RGB 暖色基调（0~1）
-   */
-  color: readonly [number, number, number];
-}
-
-/**
- * 江南着色器链接后缓存的采样器与参数位置。
- */
-export interface JiangnanSceneUniforms {
-  /**
-   * 远景纹理
-   */
-  uTexFar: WebGLUniformLocation | null;
-  /**
-   * 建筑与桥面纹理
-   */
-  uTexMain: WebGLUniformLocation | null;
-  /**
-   * 垂柳纹理
-   */
-  uTexWillow: WebGLUniformLocation | null;
-  /**
-   * 画面像素尺寸
-   */
-  uRes: WebGLUniformLocation | null;
-  /**
-   * 场景时间
-   */
-  uTime: WebGLUniformLocation | null;
-  /**
-   * 低频能量
-   */
-  uBass: WebGLUniformLocation | null;
-  /**
-   * 中频能量
-   */
-  uMid: WebGLUniformLocation | null;
-  /**
-   * 高频能量
-   */
-  uHigh: WebGLUniformLocation | null;
-  /**
-   * 节拍强度
-   */
-  uBeat: WebGLUniformLocation | null;
-  /**
-   * 声像偏移
-   */
-  uPan: WebGLUniformLocation | null;
-  /**
-   * 曝光亮度
-   */
-  uBright: WebGLUniformLocation | null;
-  /**
-   * 暗部底色
-   */
-  uC0: WebGLUniformLocation | null;
-  /**
-   * 远雾主色
-   */
-  uC1: WebGLUniformLocation | null;
-  /**
-   * 暖灯颜色
-   */
-  uC2: WebGLUniformLocation | null;
-  /**
-   * 雨丝高光偏色
-   */
-  uAccentDelta: WebGLUniformLocation | null;
-}
-
-/**
  * 棱镜声浪环的变形参数及可复用顶点缓存。
  */
 export interface WaveRingSpec {
@@ -276,35 +166,9 @@ export interface FlagshipRenderParams {
    */
   palette: EnginePalette;
   /**
-   * 宿主统一合成的后期参数
+   * 宿主是否会合成泛光或颗粒，供场景预留高光余量。
    */
-  postFx: EnginePostFx;
-}
-
-/**
- * 电影后期渲染参数
- */
-export interface EnginePostFx {
-  /**
-   * 是否应用电影后期
-   */
-  enabled: boolean;
-  /**
-   * 高光辉光强度
-   */
-  bloom: number;
-  /**
-   * 胶片颗粒强度
-   */
-  grain: number;
-  /**
-   * 强拍色散强度
-   */
-  chromaticOnBeat: number;
-  /**
-   * 强拍推进幅度
-   */
-  cameraPunch: number;
+  postFxEnabled: boolean;
 }
 
 /**

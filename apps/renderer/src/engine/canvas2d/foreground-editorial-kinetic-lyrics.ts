@@ -1,5 +1,5 @@
 import type { MusicVisualScene } from '@prismreel/shared';
-import type { EngineAudioFrame, ForegroundOverlayContext, LyricTimelineState, TextLegibilityProfile } from '@/types';
+import type { ForegroundOverlayContext, LyricTimelineState, TextLegibilityProfile } from '@/types';
 import { splitEditorialPhrases } from '../lyrics/lrc-parser';
 import {
   SERIF_FONT_STACK,
@@ -13,14 +13,13 @@ import { drawLiquidGlowText } from './foreground-liquid-glow-text';
 
 /**
  * 绘制 AE 级「杂志潮流爆发排版（editorial-kinetic）」：
- * 上层细体节奏铺垫 + 编号微标 + 核心爆发衬线大字（强拍张力放大与流光扫色）+ 柔和下句预告 + 局部护航衬底
+ * 上层细体节奏铺垫 + 编号微标 + 核心爆发衬线大字（流光扫色）+ 柔和下句预告 + 局部护航衬底
  */
 export const drawEditorialKineticLyrics = (
   ctx: CanvasRenderingContext2D,
   scene: MusicVisualScene,
   overlay: ForegroundOverlayContext,
   timeline: LyricTimelineState,
-  audio: EngineAudioFrame,
   centerX: number,
   w: number,
   h: number,
@@ -114,7 +113,6 @@ export const drawEditorialKineticLyrics = (
       leadFontSize,
       leadSweep,
       accent,
-      audio,
       entryAlpha * 0.92,
       legibility
     );
@@ -138,13 +136,11 @@ export const drawEditorialKineticLyrics = (
   ctx.restore();
 
   // 2. 主层：超大高对比衬线爆发大字（按实际宽度自适配字号，杜绝横压畸变与越界）
-  const dropTension = 1 + audio.beat * 0.048 * Math.min(1.3, 0.6 + scene.intensity * 0.4);
   const kineticSkew = (1 - entry) * (isEven ? -0.1 : 0.1);
   const heroY = baseY + (hasLead ? unit * 0.008 : 0) + entryLiftY;
 
   ctx.save();
   ctx.translate(anchorX + entrySlideX, heroY);
-  ctx.scale(dropTension, dropTension);
   if (Math.abs(kineticSkew) > 0.002) {
     ctx.transform(1, 0, kineticSkew, 1, 0, 0);
   }
@@ -161,12 +157,11 @@ export const drawEditorialKineticLyrics = (
     heroFontSize,
     heroSweep,
     accent,
-    audio,
     entryAlpha,
     legibility
   );
 
-  // 核心大字下方潮流强调横杠（随流光进度与鼓点伸展）
+  // 核心大字下方潮流强调横杠（随流光进度伸展）
   const barY = heroFontSize * 0.72;
   const barTotalW = Math.min(maxLineW * 0.75, Math.max(unit * 0.16, heroDrawnW * 0.64));
   ctx.fillStyle = `rgba(255, 255, 255, ${(0.16 * entryAlpha).toFixed(3)})`;

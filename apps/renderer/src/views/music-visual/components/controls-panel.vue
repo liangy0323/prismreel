@@ -1,21 +1,21 @@
 <template>
   <div class="controls-panel">
     <!-- 顶部四分类极简切签：画面 / 封面 / 声场 / 歌词（清晰唯一归属） -->
-    <nav class="controls-panel__subnav" role="tablist" aria-label="精调参数分类">
-      <div
+    <nav class="controls-panel__subnav" role="tablist" @keydown="handleChoiceKeydown" aria-label="手动调整参数分类">
+      <button
+        type="button"
         v-for="tab in sectionTabs"
         :key="tab.id"
         role="tab"
-        tabindex="0"
+        :tabindex="props.activeSection === tab.id ? 0 : -1"
         class="controls-panel__subtab"
         :class="{ 'controls-panel__subtab--active': props.activeSection === tab.id }"
         :aria-selected="props.activeSection === tab.id"
         @click="emits('update:activeSection', tab.id)"
-        @keydown.enter.prevent="emits('update:activeSection', tab.id)"
       >
         <span>{{ tab.label }}</span>
         <span v-if="tab.hasBadge" class="controls-panel__subdot" aria-hidden="true" />
-      </div>
+      </button>
     </nav>
 
     <base-scrollbar class="controls-panel__scroll">
@@ -81,6 +81,7 @@
 </template>
 
 <script setup lang="ts">
+import { handleChoiceKeydown } from '@/utils';
 import type {
   EditorControlSection,
   MusicAudioFxPreset,
@@ -157,7 +158,7 @@ interface Props {
 
 interface Emits {
   /**
-   * 切换精调分组
+   * 切换手动调整分组
    */
   'update:activeSection': [section: EditorControlSection];
   /**
@@ -193,7 +194,7 @@ interface Emits {
    */
   'reset-palette': [];
   /**
-   * 还原全部精调参数
+   * 还原全部手动调整参数
    */
   'reset-all': [];
   /**

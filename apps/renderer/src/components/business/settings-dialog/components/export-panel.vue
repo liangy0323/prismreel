@@ -59,9 +59,17 @@
         </div>
       </div>
 
+      <div v-if="isDesktop" class="export-panel__row">
+        <div class="export-panel__row-meta">
+          <span class="export-panel__row-label">本机视频编码器</span>
+          <span class="export-panel__row-desc" role="status">{{ encoderLabel }}</span>
+        </div>
+        <span v-if="encoder" class="export-panel__tag">{{ encoder.isHardware ? '硬件加速' : '软件编码' }}</span>
+      </div>
+
       <div class="export-panel__row export-panel__row--last">
         <div class="export-panel__row-meta">
-          <span class="export-panel__row-label">智能 VBR 控码编码</span>
+          <span class="export-panel__row-label">智能可变码率</span>
           <span class="export-panel__row-desc">
             默认开启 2 秒 GOP 与平台友好峰值控码（高清档 30fps 约 8 Mbps，2 分钟成片约 120
             MB），兼顾肉眼无损画质与平台快速直传。
@@ -74,6 +82,7 @@
 </template>
 
 <script setup lang="ts">
+import type { ExportCapabilities } from '@prismreel/shared';
 import { toast } from '@/composables';
 import { useSettingsStore } from '@/stores';
 import { getElectronApi } from '@/utils';
@@ -84,7 +93,10 @@ const {
   isCustomExportDirectory: isCustom,
   isPickingDirectory: isPicking,
 } = storeToRefs(store);
-const isDesktop = Boolean(getElectronApi());
+const exportApi = getElectronApi()?.export;
+const isDesktop = Boolean(exportApi);
+const encoder = shallowRef<ExportCapabilities['preferredEncoder']>();
+const encoderLabel = ref('正在检测本机编码能力…');
 
 const handlePickDirectory = async (): Promise<void> => {
   try {
@@ -107,6 +119,17 @@ const handleOpenDirectory = async (): Promise<void> => {
     toast.error('无法打开导出目录。');
   }
 };
+
+onMounted(async () => {
+  if (!exportApi) return;
+  try {
+    const { preferredEncoder } = await exportApi.getCapabilities();
+    encoder.value = preferredEncoder;
+    encoderLabel.value = preferredEncoder.label;
+  } catch {
+    encoderLabel.value = '暂时无法检测编码器，导出时将再次尝试。';
+  }
+});
 </script>
 
 <style lang="scss" src="./export-panel.scss" scoped></style>

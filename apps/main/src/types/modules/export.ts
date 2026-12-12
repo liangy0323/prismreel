@@ -371,6 +371,10 @@ export interface ExportSessionManager {
    */
   getLastExportedFilePath: () => string | null;
   /**
+   * 检查路径是否属于本次运行近期成功导出的成片白名单
+   */
+  isRecentExportedFilePath: (targetPath: string) => boolean;
+  /**
    * 检查是否有正在处理的导出任务
    */
   hasActiveExport: () => boolean;

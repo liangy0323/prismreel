@@ -1,5 +1,5 @@
 <template>
-  <aside class="director-sidebar" aria-label="AI 导演与精调工作区">
+  <aside class="director-sidebar" aria-label="AI 导演与手动调整工作区">
     <!-- 顶部双段切换 + 固定单收起钮（Tab 宽度永远恒定不抖动） -->
     <header class="director-sidebar__header">
       <base-segmented
@@ -39,8 +39,9 @@
             {{ turnCount > 0 ? `导演对话 · ${turnCount} 轮` : '导演对话' }}
           </span>
           <div class="director-sidebar__session-actions">
-            <button
-              type="button"
+            <base-button
+              size="xs"
+              variant="ghost"
               class="director-sidebar__session-btn"
               :disabled="props.isGenerating"
               v-if="canRegenerate"
@@ -48,17 +49,18 @@
             >
               <base-icon icon="RotateCcw" :size="12" aria-hidden="true" />
               <span>重新生成</span>
-            </button>
-            <button
+            </base-button>
+            <base-button
               v-if="props.messages.length > 0"
-              type="button"
+              size="xs"
+              variant="ghost"
               class="director-sidebar__session-btn director-sidebar__session-btn--danger"
               :disabled="props.isGenerating"
               @click="emits('clear-history')"
             >
               <base-icon icon="Trash2" :size="12" aria-hidden="true" />
               <span>清空</span>
-            </button>
+            </base-button>
           </div>
         </div>
       </div>
@@ -68,18 +70,16 @@
           <div v-if="props.messages.length === 0 && !props.isGenerating" class="director-sidebar__empty-guide">
             <p class="director-sidebar__guide-title">向 AI 导演下达创作或精修指令</p>
             <div class="director-sidebar__chips">
-              <div
+              <button
+                type="button"
                 v-for="chip in starterChips"
                 :key="chip.label"
-                role="button"
-                tabindex="0"
                 class="director-sidebar__chip"
                 @click="handleQuickPrompt(chip.prompt)"
-                @keydown.enter.prevent="handleQuickPrompt(chip.prompt)"
               >
                 <span>{{ chip.label }}</span>
                 <base-icon icon="ArrowUp" :size="12" class="director-sidebar__chip-icon" aria-hidden="true" />
-              </div>
+              </button>
             </div>
           </div>
 
@@ -99,6 +99,10 @@
 
               <strong v-if="msg.id === MUSIC_INSPIRATION_NOTE_ID">灵感模板说明</strong>
               <director-message-markdown :content="msg.content" />
+              <details v-if="msg.designNote" class="director-sidebar__design-note">
+                <summary>模型创作说明</summary>
+                <director-message-markdown :content="msg.designNote" />
+              </details>
 
               <div
                 v-if="msg.snapshot"
@@ -151,6 +155,7 @@
 
       <div class="director-sidebar__composer">
         <prompt-composer
+          image-roles
           ref="composer"
           v-model="promptDraft"
           allow-attachment-only
@@ -170,7 +175,7 @@
       </div>
     </template>
 
-    <!-- Tab 2：唯一手动精调中枢（吸顶四分类：画面 / 封面 / 声场 / 歌词） -->
+    <!-- Tab 2：唯一手动调整中枢（吸顶四分类：画面 / 封面 / 声场 / 歌词） -->
     <controls-panel
       v-show="props.activeTab !== 'director'"
       :active-section="props.activeControlSection"
@@ -249,12 +254,12 @@ interface Props {
   session: WorkspaceSession;
 
   /**
-   * 当前左侧面板激活 Tab（AI 导演 / 精调）
+   * 当前左侧面板激活 Tab（AI 导演 / 手动调整）
    */
   activeTab: 'director' | 'controls';
 
   /**
-   * 当前精调面板四分类子页
+   * 当前手动调整面板四分类子页
    */
   activeControlSection: EditorControlSection;
 
@@ -353,11 +358,11 @@ interface Props {
 
 interface Emits {
   /**
-   * 切换导演与精调面板
+   * 切换导演与手动调整面板
    */
   'update:activeTab': [tab: 'director' | 'controls'];
   /**
-   * 切换当前精调分组
+   * 切换当前手动调整分组
    */
   'update:activeControlSection': [section: EditorControlSection];
   /**
@@ -502,7 +507,7 @@ const promptDraft = ref('');
 
 const tabOptions: readonly SegmentedOption<'director' | 'controls'>[] = [
   { value: 'director', label: 'AI 导演', icon: 'Sparkles' },
-  { value: 'controls', label: '精调', icon: 'SlidersHorizontal' },
+  { value: 'controls', label: '手动调整', icon: 'SlidersHorizontal' },
 ];
 
 const starterChips: readonly { label: string; prompt: string }[] = [

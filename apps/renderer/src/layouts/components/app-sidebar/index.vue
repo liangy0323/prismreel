@@ -1,12 +1,13 @@
 <template>
   <aside class="app-sidebar" :class="{ 'app-sidebar--collapsed': props.isCollapsed }" aria-label="工作台导航">
     <div class="app-sidebar__head">
-      <div class="app-sidebar__brand" title="返回创作大厅" @click="handleSelectCreate">
+      <button type="button" class="app-sidebar__brand" title="返回创作大厅" @click="handleSelectCreate">
         <img :src="prismreelLogo" alt="PrismReel" class="app-sidebar__logo" />
         <span v-if="!props.isCollapsed" class="app-sidebar__brand-name">PrismReel</span>
-      </div>
+      </button>
 
-      <div
+      <button
+        type="button"
         class="app-sidebar__fold-btn"
         :title="props.isCollapsed ? '展开侧栏' : '收起侧栏'"
         :aria-label="props.isCollapsed ? '展开侧栏' : '收起侧栏'"
@@ -14,21 +15,23 @@
       >
         <panel-left-open v-if="props.isCollapsed" :size="17" :stroke-width="1.75" />
         <panel-left-close v-else :size="17" :stroke-width="1.75" />
-      </div>
+      </button>
     </div>
 
     <div class="app-sidebar__primary-wrap">
-      <div
+      <button
+        type="button"
         class="app-sidebar__primary-item"
         :class="{ 'app-sidebar__primary-item--active': isCreateActive }"
         :title="props.isCollapsed ? '创作' : undefined"
+        :aria-current="isCreateActive ? 'page' : undefined"
         @click="handleSelectCreate"
       >
         <span class="app-sidebar__icon">
           <compass :size="18" :stroke-width="1.85" />
         </span>
         <span v-if="!props.isCollapsed" class="app-sidebar__label">创作</span>
-      </div>
+      </button>
     </div>
 
     <nav class="app-sidebar__nav">
@@ -43,6 +46,7 @@
             'app-sidebar__item--active': isStudioActive(studio.id),
             'app-sidebar__item--soon': !studio.isReady,
           }"
+          :aria-current="isStudioActive(studio.id) ? 'page' : undefined"
           :disabled="!studio.isReady"
           :title="props.isCollapsed ? studio.label : studio.tooltip"
           @click="handleSelectStudio(studio)"
@@ -64,16 +68,20 @@
         <div
           v-for="project in props.recentProjectList"
           :key="project.id"
-          class="app-sidebar__recent-item"
-          :class="{ 'app-sidebar__recent-item--active': isProjectActive(project.id) }"
-          @click="handleSelectProject(project.id)"
-          tabindex="0"
-          @keydown.enter.self.prevent="handleSelectProject(project.id)"
+          class="app-sidebar__recent-row"
           :data-open="menu?.id === project.id"
           @contextmenu.prevent="openMenu($event, project.id)"
         >
-          <span class="app-sidebar__recent-title">{{ project.title }}</span>
-          <span class="app-sidebar__recent-meta u-tabular">{{ project.aspectRatio }}</span>
+          <button
+            type="button"
+            class="app-sidebar__recent-item"
+            :aria-current="isProjectActive(project.id) ? 'page' : undefined"
+            :class="{ 'app-sidebar__recent-item--active': isProjectActive(project.id) }"
+            @click="handleSelectProject(project.id)"
+          >
+            <span class="app-sidebar__recent-title">{{ project.title }}</span>
+            <span class="app-sidebar__recent-meta u-tabular">{{ project.aspectRatio }}</span>
+          </button>
           <button
             class="app-sidebar__more"
             type="button"
@@ -96,7 +104,8 @@
       </div></teleport
     >
     <div class="app-sidebar__footer">
-      <div
+      <button
+        type="button"
         class="app-sidebar__foot-item"
         :class="{ 'app-sidebar__foot-item--active': props.isSettingsOpen }"
         :title="props.hasUnreadUpdate ? '设置（有可用新版本）' : '设置'"
@@ -107,7 +116,7 @@
         </span>
         <span v-if="!props.isCollapsed" class="app-sidebar__label">设置</span>
         <span v-if="props.hasUnreadUpdate" class="app-sidebar__update-dot" aria-label="发现新版本" />
-      </div>
+      </button>
     </div>
   </aside>
 </template>

@@ -1,5 +1,5 @@
 import type { MusicVisualScene } from '@prismreel/shared';
-import type { EngineAudioFrame, ForegroundOverlayContext, TextLegibilityProfile } from '@/types';
+import type { ForegroundOverlayContext, TextLegibilityProfile } from '@/types';
 import { resolveLyricTimelineState } from '../lyrics/lrc-parser';
 import {
   SERIF_FONT_STACK,
@@ -19,7 +19,6 @@ export const drawLyrics = (
   scene: MusicVisualScene,
   overlay: ForegroundOverlayContext,
   timeSec: number,
-  audio: EngineAudioFrame,
   centerX: number,
   w: number,
   h: number,
@@ -67,20 +66,7 @@ export const drawLyrics = (
   }
 
   if (scene.lyricStyle === 'editorial-kinetic') {
-    drawEditorialKineticLyrics(
-      ctx,
-      scene,
-      overlay,
-      timeline,
-      audio,
-      centerX,
-      w,
-      h,
-      unit,
-      accent,
-      isPortrait,
-      legibility
-    );
+    drawEditorialKineticLyrics(ctx, scene, overlay, timeline, centerX, w, h, unit, accent, isPortrait, legibility);
     ctx.restore();
     return;
   }
@@ -115,7 +101,6 @@ export const drawLyrics = (
         fitSize,
         timeline.lineProgress,
         accent,
-        audio,
         entryAlpha,
         legibility
       );
@@ -162,8 +147,7 @@ export const drawLyrics = (
     const depth = Math.min(1, absDelta);
     const isFocused = absDelta < 0.34;
     const alpha = Math.max(0, (1 - depth * 0.68) * (1 - Math.max(0, absDelta - 1) * 1.8));
-    const beatPulse = isFocused ? 1 + audio.beat * 0.022 : 1;
-    const scale = (1 - depth * 0.17) * beatPulse;
+    const scale = 1 - depth * 0.17;
     const lineText = overlay.lyrics[i]!.text;
     const fitSize = resolveFitFontSize(
       ctx,
@@ -182,7 +166,7 @@ export const drawLyrics = (
     if (isFocused) {
       ctx.font = `600 ${fitSize}px ${SERIF_FONT_STACK}`;
       const sweep = i === timeline.activeIndex ? timeline.lineProgress : delta < 0 ? 1 : 0;
-      drawLiquidGlowText(ctx, lineText, 0, 0, maxLineW, fitSize, sweep, accent, audio, alpha, legibility);
+      drawLiquidGlowText(ctx, lineText, 0, 0, maxLineW, fitSize, sweep, accent, alpha, legibility);
     } else {
       // 上下非活跃句叠加真实光学景深离焦虚化（随距离平滑递进，上限 3.4px 保性能）
       const blurPx = Math.min(3.4, Math.max(0, (absDelta - 0.3) * 2.15));

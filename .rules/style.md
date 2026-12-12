@@ -10,8 +10,10 @@
 
 - 深浅色变量统一维护在 `apps/renderer/src/assets/styles/modules/theme.scss`，由根节点 `data-theme` 和 `color-scheme` 应用，组件复用同一套样式。
 - 组件使用 `--color-primary` 表示品牌图形与选中态。默认棱镜青在深色下为 `#2dd4bf`，浅色下为 `#0d8a7e`，键盘焦点通过 `--focus-ring-color` 引用该强调色。
-- 语义变量沿用 `--body-bg-color`、`--page-bg-color`、`--header-bg-color`、`--text-color` 等约定。Electron 的窗口底色与 `--body-bg-color` 同步，由渲染端主题单测核对两处值。
+- 语义变量沿用 `--body-bg-color`、`--page-bg-color`、`--header-bg-color`、`--text-color` 等约定。Electron 的窗口底色与 `--bg-canvas` 同步，由渲染端主题单测核对两处值。
 - 主进程保存桌面外观偏好，默认浅色。创建窗口前应用偏好，切换时同步更新窗口和渲染端。主题变量供工作台使用，场景色板由渲染契约定义。
+- 常规字号使用 `--font-size-xs/sm/md/base/lg/xl` 六档（11、12、13、14、16、20px），主视觉标题允许独立尺寸。正文和紧凑说明分别使用 `--line-height-body`、`--line-height-compact`。
+- 轨道式分段选择器统一使用 `--segmented-track`、`--segmented-active`、`--segmented-edge`。在两种主题下检查悬浮、激活和键盘焦点。
 
 ---
 

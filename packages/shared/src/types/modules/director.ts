@@ -63,6 +63,47 @@ export interface DirectorToolCall {
 }
 
 /**
+ * 原生工具调用编号仅关联一次请求与回包，不能当作素材编号。
+ */
+export interface DirectorSessionCall extends Pick<DirectorToolCall, 'tool' | 'args'> {
+  /**
+   * 由供应商或适配器分配的调用编号。
+   */
+  callId: string;
+}
+
+/**
+ * 仅回传本次执行的事实和可修正错误，不传工程快照或本地文件地址。
+ */
+export interface DirectorToolResult {
+  /**
+   * 原调用编号。
+   */
+  callId: string;
+  /**
+   * 草稿中本次操作是否成功。
+   */
+  ok: boolean;
+  /**
+   * 执行结果摘要。
+   */
+  summary: string;
+  /**
+   * 可供下一次调用使用的观测值。
+   */
+  data?: Record<string, unknown>;
+  /**
+   * 本次错误或修正建议。
+   */
+  error?: string;
+}
+
+/**
+ * 宿主按顺序试改本轮草稿，返回与请求一一对应的执行结果。
+ */
+export type ExecuteDirectorTools = (calls: DirectorSessionCall[]) => Promise<DirectorToolResult[]>;
+
+/**
  * 宿主产生的工具执行记录。
  */
 export interface DirectorActionTraceItem {
@@ -186,6 +227,7 @@ export type DirectorErrorCode =
   | 'UNKNOWN_STUDIO'
   | 'UNKNOWN_TASK'
   | 'INVALID_REQUEST'
+  | 'TOOLS_UNSUPPORTED'
   | 'AUTH_ERROR'
   | 'RATE_LIMIT'
   | 'TIMEOUT'

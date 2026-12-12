@@ -12,6 +12,7 @@
 
       <!-- 纯净通用 AI 导演主指令台：仅模型选择、选文件与发送 -->
       <prompt-composer
+        image-roles
         v-model="promptText"
         :accept="MUSIC_PREVIEW_ACCEPT"
         file-picker-label="选择文件"
@@ -22,7 +23,8 @@
 
       <!-- 轻量快捷创作意图 -->
       <div class="music-studio__suggestions" aria-label="快捷创作提示">
-        <div
+        <button
+          type="button"
           v-for="prompt in MUSIC_STUDIO_QUICK_PROMPTS"
           :key="prompt"
           class="music-studio__chip"
@@ -30,7 +32,7 @@
         >
           <base-icon icon="Sparkles" :size="14" class="music-studio__chip-icon" aria-hidden="true" />
           <span>{{ prompt }}</span>
-        </div>
+        </button>
       </div>
     </div>
 

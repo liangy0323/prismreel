@@ -53,7 +53,20 @@ export const isStudioRequest = (value: unknown): value is StudioRequest => {
     return isNonBlankString(value.taskType) && (value.payload === undefined || isPlainRecord(value.payload));
   }
   if (value.context !== undefined && !isPlainRecord(value.context)) return false;
-  if (value.type === 'studio-turn') return isNonBlankString(value.prompt) && Array.isArray(value.history);
+  if (value.type === 'studio-turn')
+    return (
+      isNonBlankString(value.prompt) &&
+      Array.isArray(value.history) &&
+      (value.toolSessionId === undefined ||
+        (isNonBlankString(value.toolSessionId) &&
+          value.toolSessionId.length <= 128 &&
+          value.history.every(
+            (item: unknown) =>
+              isPlainRecord(item) &&
+              (item.role === 'user' || item.role === 'assistant') &&
+              typeof item.content === 'string'
+          )))
+    );
   if (
     value.type !== 'studio-reflect' ||
     !isNonBlankString(value.originalPrompt) ||

@@ -38,6 +38,7 @@
     </router-view>
   </app-shell>
 
+  <export-task-dock :avoid-timeline="route.name === 'music-editor'" />
   <settings-dialog />
   <base-toast />
   <base-confirm />
@@ -45,13 +46,21 @@
 
 <script setup lang="ts">
 import { stripLocalPathsFromText } from '@prismreel/shared';
+import ExportTaskDock from '@/components/business/export-task-dock/index.vue';
 import SettingsDialog from '@/components/business/settings-dialog/index.vue';
 import { INSPIRATION_DEMO_LIST, STUDIO_CARD_LIST, STUDIO_NAV_LIST } from '@/data/showcase';
 import { useMusicProjects } from '@/stores/modules/music-projects';
-import { confirmDialog } from '@/composables';
+import { confirmDialog, initWindowCloseGuard, useBusyWindowGuard } from '@/composables';
 import AppShell from '@/layouts/index.vue';
 
-import { useLayoutStore, useModelStore, useSettingsStore, useThemeStore, useUpdateStore } from '@/stores';
+import {
+  useExportTasksStore,
+  useLayoutStore,
+  useModelStore,
+  useSettingsStore,
+  useThemeStore,
+  useUpdateStore,
+} from '@/stores';
 import type { ActiveViewTarget, AspectRatio, ComposerSubmitPayload, MusicSessionDraft } from '@/types';
 
 const StudioAurora = defineAsyncComponent(() => import('@/views/music-studio/aurora/index.vue'));
@@ -62,6 +71,7 @@ const settings = useSettingsStore();
 const model = useModelStore();
 const theme = useThemeStore();
 const update = useUpdateStore();
+const exportTasks = useExportTasksStore();
 const projects = useMusicProjects();
 const { sessions } = storeToRefs(projects);
 const { isSidebarCollapsed } = storeToRefs(layout);
@@ -136,7 +146,11 @@ const handleCreateSession = async (payload: ComposerSubmitPayload & { aspectRati
     projects.report(error);
   }
 };
+useBusyWindowGuard('global-export', () => (exportTasks.hasActiveTasks ? 'export' : null));
+
+let disposeCloseGuard: (() => void) | undefined;
 onMounted(async () => {
+  disposeCloseGuard = initWindowCloseGuard();
   try {
     await projects.init();
     if (route.name === 'music-editor') {
@@ -152,5 +166,8 @@ onMounted(async () => {
   void loadModels().catch(() => {});
   void loadExportDirectory().catch(() => {});
 });
-onBeforeUnmount(disposeUpdateBridge);
+onBeforeUnmount(() => {
+  disposeCloseGuard?.();
+  disposeUpdateBridge();
+});
 </script>

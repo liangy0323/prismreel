@@ -1,11 +1,7 @@
 <template>
   <div class="controls-lyrics">
-    <label><input type="checkbox" v-model="allowOnline" /> 导入时允许通过 LRCLIB 查询缺失歌词（仅发送曲目信息）</label>
     <input ref="lrcInputRef" type="file" accept=".lrc,.txt,text/plain" hidden @change="handleLrcFileChange" />
 
-    <base-button v-if="!props.lyrics.length" variant="ghost" size="sm" @click="emits('auto-match-lyrics')"
-      >自动匹配歌词 · 本地未找到时查询 LRCLIB</base-button
-    >
     <section class="controls-lyrics__section" aria-label="曲目文案信息">
       <span class="controls-lyrics__title">曲目与文案</span>
 
@@ -59,7 +55,7 @@
         layout="tiles"
         size="sm"
         class="controls-lyrics__style-grid"
-        @update:model-value="patchParams('lyricStyle', $event)"
+        @update:model-value="setLyricStyle"
       />
 
       <base-slider
@@ -96,6 +92,14 @@
           <base-button variant="ghost" size="xs" @click="handleTriggerLrcPick">导入 .lrc</base-button>
         </div>
       </div>
+
+      <label class="controls-lyrics__switch-row">
+        <span class="controls-lyrics__switch-copy">
+          <span class="controls-lyrics__switch-title">导入时自动联网匹配歌词</span>
+          <span class="controls-lyrics__switch-desc">本地无内嵌或同名 .lrc 时查询 LRCLIB（仅发送曲目信息）</span>
+        </span>
+        <base-switch v-model="allowOnline" aria-label="导入时自动联网匹配歌词" />
+      </label>
 
       <div class="controls-lyrics__offset-row">
         <span class="controls-lyrics__label">时间偏移</span>
@@ -163,7 +167,7 @@ interface Emits {
 const props = defineProps<Props>();
 const emits = defineEmits<Emits>();
 
-const allowOnline = ref(localStorage.getItem('prismreel.lyrics.online') === 'true');
+const allowOnline = ref(localStorage.getItem('prismreel.lyrics.online') !== 'false');
 watch(allowOnline, (value) => localStorage.setItem('prismreel.lyrics.online', String(value)));
 const lrcInputRef = useTemplateRef<HTMLInputElement>('lrcInputRef');
 const rawLrcText = ref('');
@@ -182,6 +186,15 @@ const patchParams = <K extends keyof MusicStageParams>(key: K, value: MusicStage
     ...props.params,
     [key]: value,
     ...(key === 'artist' ? { manualArtist: true } : key === 'trackTitle' ? { manualTrackTitle: true } : {}),
+  });
+};
+
+const setLyricStyle = (style: MusicLyricStyle): void => {
+  const { lyricStyle, lastLyricStyle } = props.params;
+  emits('update:params', {
+    ...props.params,
+    lyricStyle: style,
+    lastLyricStyle: style === 'hidden' && lyricStyle !== 'hidden' ? lyricStyle : lastLyricStyle,
   });
 };
 
@@ -243,7 +256,7 @@ const handleLrcFileChange = async (event: Event): Promise<void> => {
     rawLrcText.value = formatLyricsToLrc(parsed);
     emits('update:lyrics', parsed);
     if (props.params.lyricStyle === 'hidden') {
-      patchParams('lyricStyle', 'focus-depth');
+      setLyricStyle(props.params.lastLyricStyle ?? 'focus-depth');
     }
   } catch {
     toast.error('无法读取本地歌词文件。');

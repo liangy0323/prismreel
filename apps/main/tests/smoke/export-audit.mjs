@@ -47,6 +47,7 @@ if (!process.versions.electron) {
       entryPoints: [join(root, 'apps/renderer/tests/smoke/export-audit.ts')],
       outfile: join(work, 'audit.js'),
       bundle: true,
+      loader: { '.webp': 'dataurl' },
       format: 'iife',
       globalName: 'exportAudit',
       platform: 'browser',

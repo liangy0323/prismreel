@@ -2,8 +2,10 @@ import type { LlmFinishReason, LlmTokenUsage } from '@prismreel/shared';
 
 import { isPlainRecord } from './director-values';
 import type {
-  LlmChatMessage,
-  LlmStreamOptions,
+  ChatCallReader,
+  ChatFunctionCall,
+  ChatStreamOptions,
+  ChatWireMessage,
   ModelEvent,
   ModelRequest,
   ResolvedModelCredentials,
@@ -15,8 +17,8 @@ import type {
  */
 export const buildLlmRequest = (
   credentials: ResolvedModelCredentials,
-  messages: readonly LlmChatMessage[],
-  options: LlmStreamOptions
+  messages: readonly ChatWireMessage[],
+  options: ChatStreamOptions
 ): ModelRequest => {
   const endpoint = new URL(credentials.baseUrl);
   if ((endpoint.protocol !== 'http:' && endpoint.protocol !== 'https:') || endpoint.username || endpoint.password) {
@@ -80,6 +82,9 @@ export const buildLlmRequest = (
         body.options = { temperature: options.temperature, num_predict: options.maxTokens };
       }
     } else {
+      if (options.tools?.length) {
+        body.tools = options.tools.map((definition) => ({ type: 'function', function: definition }));
+      }
       const isOfficialOpenAi = credentials.provider === 'openai' && endpoint.origin === 'https://api.openai.com';
       if (options.temperature !== undefined) body.temperature = options.temperature;
       if (options.maxTokens !== undefined) {
@@ -97,6 +102,77 @@ const record = (value: unknown): Record<string, unknown> => (isPlainRecord(value
 const string = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
 const tokens = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+
+/**
+ * 按工具索引收集交错的 Chat 分片。只请求一个候选，拒绝混入别的候选和无编号的调用。
+ * 在完成帧之前不解析 JSON 参数或触发宿主操作。
+ */
+export const createChatCallReader = (): ChatCallReader => {
+  const calls = new Map<number, ChatFunctionCall>();
+  let reasoningContent: string | undefined;
+  let size = 0;
+  let ended = false;
+  const append = (value: unknown): string => {
+    if (value === undefined || value === null) return '';
+    if (typeof value !== 'string') throw new SyntaxError('工具分片必须是文本。');
+    size += value.length;
+    if (size > 256_000) throw new SyntaxError('工具响应超限。');
+    return value;
+  };
+  return {
+    push(raw: unknown): boolean {
+      const choices = record(raw).choices;
+      if (!Array.isArray(choices) || !choices.length) return false;
+      const choice = record(choices[0]);
+      if (choices.length > 1 || (choice.index ?? 0) !== 0) throw new SyntaxError('模型返回了多个候选。');
+      const message = record(choice.delta ?? choice.message);
+      if (typeof message.content === 'string') append(message.content);
+      if (typeof message.reasoning_content === 'string') {
+        reasoningContent = (reasoningContent ?? '') + append(message.reasoning_content);
+      }
+      const parts = message.tool_calls ?? [];
+      if (!Array.isArray(parts) || (ended && parts.length)) throw new SyntaxError('工具响应顺序无效。');
+      for (const [position, part] of parts.entries()) {
+        const fragment = record(part);
+        const index = tokens(fragment.index ?? position);
+        if (index === undefined || index >= 12 || (fragment.type && fragment.type !== 'function')) {
+          throw new SyntaxError('工具调用类型或索引无效。');
+        }
+        const fn = record(fragment.function);
+        const call: ChatFunctionCall = calls.get(index) ?? {
+          id: '',
+          type: 'function',
+          function: { name: '', arguments: '' },
+        };
+        // 某些兼容网关在参数增量上重复携带完整编号与名称，参数本身始终按原样追加。
+        const id = append(fragment.id);
+        const name = append(fn.name);
+        if (id !== call.id) call.id += id;
+        if (name !== call.function.name) call.function.name += name;
+        call.function.arguments += append(fn.arguments);
+        calls.set(index, call);
+      }
+      if (choice.finish_reason) {
+        ended = true;
+        if (choice.finish_reason === 'tool_calls' && !calls.size) throw new SyntaxError('模型未提供工具调用。');
+      }
+      return parts.length > 0;
+    },
+    finish() {
+      const ordered: ChatFunctionCall[] = [];
+      const ids = new Set<string>();
+      for (let index = 0; index < calls.size; index++) {
+        const call = calls.get(index);
+        if (!call?.id.trim() || ids.has(call.id) || call.id.length > 256 || !call.function.name.trim()) {
+          throw new SyntaxError('工具编号或名称无效。');
+        }
+        ordered.push(call);
+        ids.add(call.id);
+      }
+      return { calls: ordered, reasoningContent };
+    },
+  };
+};
 
 const usage = (prompt: unknown, completion: unknown, total?: unknown): LlmTokenUsage | undefined => {
   const promptTokens = tokens(prompt);

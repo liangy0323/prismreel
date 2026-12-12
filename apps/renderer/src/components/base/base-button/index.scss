@@ -27,20 +27,20 @@
   &--xs {
     height: 26px;
     padding: 0 8px;
-    font-size: 12px;
+    font-size: var(--font-size-sm);
     border-radius: var(--radius-xs);
   }
 
   &--sm {
     height: 32px;
     padding: 0 12px;
-    font-size: 13px;
+    font-size: var(--font-size-md);
   }
 
   &--md {
     height: 36px;
     padding: 0 16px;
-    font-size: 13.5px;
+    font-size: var(--font-size-md);
   }
 
   /* ==================== 语义变体 ==================== */

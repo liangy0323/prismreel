@@ -1,7 +1,6 @@
 import { MUSIC_VISUAL_FLAGSHIPS } from '@prismreel/shared';
 import type { MusicVisualScene } from '@prismreel/shared';
 import type { EngineAudioFrame, ForegroundOverlayContext, ShaderTransitionSpec } from '@/types';
-import { computeCameraTransform, resolvePostFxConfig } from '../webgl/post-fx';
 import { computeTextLegibilityProtection } from './foreground-utils';
 import { drawChannelWatermark } from './foreground-channel-watermark';
 import { drawSpatialPanRail } from './foreground-spatial-pan-rail';
@@ -87,27 +86,17 @@ export class ForegroundCanvasRenderer {
     // 竖屏启用抖音安全区时自动微左避让右侧 14% 交互图标栏，其余画幅居中构图
     const centerX = isPortrait && scene.safeAreaPreset === 'douyin' ? w * 0.455 : w * 0.5;
     const accent = scene.palette.accent || scene.palette.c2 || '#6ee7b7';
+    const visibility = scene.foreground;
     const hasVisibleLyrics = scene.lyricStyle !== 'hidden' && overlay.lyrics.length > 0;
-    const legibility = computeTextLegibilityProtection(scene, audio, transition);
+    const cover = scene.cover?.enabled ? (overlay.coverImage ?? null) : null;
+    const legibility = computeTextLegibilityProtection(scene, transition);
 
-    drawChannelWatermark(ctx, overlay.channelWatermark, w, h, unit, isPortrait);
-
-    if (overlay.enable8D) {
-      drawSpatialPanRail(ctx, centerX, h, unit, audio, accent, isPortrait);
+    if (visibility?.watermark !== false) {
+      drawChannelWatermark(ctx, overlay.channelWatermark, w, h, unit, isPortrait);
     }
 
-    // 虚拟电影镜头前景 3D 分层视差：与背景反向微移 + 强拍微呼吸，同时保持角标与底轨稳固锚定
-    const postFx = resolvePostFxConfig(scene.postFx);
-    const camera = computeCameraTransform(timeSec, audio, postFx);
-    const parallaxScale = unit / 720;
-    const hasFgParallax =
-      Math.abs(camera.fgShiftX) > 0.01 || Math.abs(camera.fgShiftY) > 0.01 || Math.abs(camera.fgScale - 1) > 0.0002;
-
-    if (hasFgParallax) {
-      ctx.save();
-      ctx.translate(w * 0.5 + camera.fgShiftX * parallaxScale, h * 0.5 + camera.fgShiftY * parallaxScale);
-      ctx.scale(camera.fgScale, camera.fgScale);
-      ctx.translate(-w * 0.5, -h * 0.5);
+    if (visibility?.spatialRail !== false && overlay.enable8D) {
+      drawSpatialPanRail(ctx, centerX, h, unit, audio, accent, isPortrait);
     }
 
     const titleY = drawForegroundSubject(
@@ -123,15 +112,15 @@ export class ForegroundCanvasRenderer {
       isPortrait,
       isSquare,
       hasVisibleLyrics,
-      scene.cover?.enabled ? (overlay.coverImage ?? null) : null
+      cover
     );
 
-    if (scene.cover?.enabled && overlay.coverImage) {
+    if (cover) {
       drawSmartCover(ctx, scene, overlay, timeSec, audio, w, h, unit, accent, isPortrait);
     }
 
     const compactTitle = Object.hasOwn(MUSIC_VISUAL_FLAGSHIPS, scene.shaderId);
-    if (overlay.trackTitle.trim())
+    if (visibility?.title !== false && overlay.trackTitle.trim())
       drawTrackEditorial(
         ctx,
         scene,
@@ -146,14 +135,12 @@ export class ForegroundCanvasRenderer {
       );
 
     if (hasVisibleLyrics) {
-      drawLyrics(ctx, scene, overlay, timeSec, audio, centerX, w, h, unit, accent, isPortrait, legibility);
+      drawLyrics(ctx, scene, overlay, timeSec, centerX, w, h, unit, accent, isPortrait, legibility);
     }
 
-    if (hasFgParallax) {
-      ctx.restore();
+    if (visibility?.progress !== false) {
+      drawProgressTrack(ctx, timeSec, audio, centerX, w, h, unit, accent, isPortrait, overlay.effectiveRate);
     }
-
-    drawProgressTrack(ctx, timeSec, audio, centerX, w, h, unit, accent, isPortrait, overlay.effectiveRate);
 
     ctx.restore();
     return true;

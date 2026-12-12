@@ -90,6 +90,10 @@ export interface CompiledShaderProgram {
    */
   fragmentSource: string;
   /**
+   * 滤色增益。普通程序不含此字段，纯黑等常量输出可能被驱动优化为 null。
+   */
+  uScreenGain?: WebGLUniformLocation | null;
+  /**
    * 画面像素尺寸
    */
   uRes: WebGLUniformLocation | null;
@@ -184,18 +188,6 @@ export interface CompiledPostFxProgram {
    */
   uTime: WebGLUniformLocation | null;
   /**
-   * 低频能量
-   */
-  uBass: WebGLUniformLocation | null;
-  /**
-   * 节拍强度
-   */
-  uBeat: WebGLUniformLocation | null;
-  /**
-   * 声像偏移
-   */
-  uPan: WebGLUniformLocation | null;
-  /**
    * 转场混合比例
    */
   uMix: WebGLUniformLocation | null;
@@ -219,14 +211,6 @@ export interface CompiledPostFxProgram {
    * 额外暗角强度
    */
   uVignetteExtra: WebGLUniformLocation | null;
-  /**
-   * 强拍色散强度
-   */
-  uChromatic: WebGLUniformLocation | null;
-  /**
-   * 强拍镜头推进量
-   */
-  uCameraPunch: WebGLUniformLocation | null;
 }
 
 /**
@@ -264,41 +248,6 @@ export interface ShaderCompileResult {
    * 失败时返回的 GLSL 编译器诊断信息
    */
   error?: string;
-}
-
-/**
- * 虚拟电影镜头与 8D 分层 3D 视差计算结果（供背景 WebGL2 与前景 Canvas 2D 共享）
- */
-export interface VirtualCameraTransform {
-  /**
-   * 背景缩放倍率（强拍微推拉，克制在 1.0 ~ 1.04）
-   */
-  bgScale: number;
-
-  /**
-   * 背景水平归一化偏移（UV 空间）
-   */
-  bgOffsetX: number;
-
-  /**
-   * 背景垂直归一化偏移（UV 空间）
-   */
-  bgOffsetY: number;
-
-  /**
-   * 前景逻辑像素水平视差偏移（与背景反向微动，营造立体纵深层次）
-   */
-  fgShiftX: number;
-
-  /**
-   * 前景逻辑像素垂直呼吸微移
-   */
-  fgShiftY: number;
-
-  /**
-   * 前景强拍微幅缩放倍率
-   */
-  fgScale: number;
 }
 
 /**

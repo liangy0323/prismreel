@@ -302,36 +302,6 @@ export interface OfflineAudioRenderOptions {
 }
 
 /**
- * 确定性合成音频采样参数
- */
-export interface SyntheticAudioOptions {
-  /**
-   * 是否开启 8D 环绕左右方位扫动
-   */
-  enable8D: boolean;
-
-  /**
-   * 8D 环绕旋转频率（Hz），缺省 0.16Hz
-   */
-  panSpeedHz?: number;
-
-  /**
-   * 音频或预览总时长（秒）
-   */
-  durationSec?: number;
-
-  /**
-   * 可选裁剪区间配置
-   */
-  trim?: AudioTrimRange | null;
-
-  /**
-   * 是否处于播放动态态；静态停留时保留克制饱满的氛围采样
-   */
-  animated?: boolean;
-}
-
-/**
  * 实时多声场更新入参
  */
 export interface UpdateAudioFxInput {

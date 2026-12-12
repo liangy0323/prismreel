@@ -8,12 +8,13 @@
       </span>
     </div>
 
-    <div class="controls-audio__grid" role="radiogroup" aria-label="空间声场选择">
-      <div
+    <div class="controls-audio__grid" role="radiogroup" @keydown="handleChoiceKeydown" aria-label="空间声场选择">
+      <button
+        type="button"
         v-for="item in AUDIO_FX_PRESETS"
         :key="item.id"
         role="radio"
-        tabindex="0"
+        :tabindex="props.fxPreset === item.id ? 0 : -1"
         class="controls-audio__card"
         :class="{
           'controls-audio__card--active': props.fxPreset === item.id,
@@ -21,14 +22,13 @@
         }"
         :aria-checked="props.fxPreset === item.id"
         @click="emits('select-fx-preset', item.id)"
-        @keydown.enter.prevent="emits('select-fx-preset', item.id)"
       >
-        <div class="controls-audio__card-top">
+        <span class="controls-audio__card-top">
           <span class="controls-audio__card-name">{{ item.label }}</span>
           <span class="controls-audio__card-tag">{{ item.shortLabel }}</span>
-        </div>
+        </span>
         <span class="controls-audio__card-desc">{{ item.subtitle }}</span>
-      </div>
+      </button>
     </div>
 
     <div v-if="props.fxPreset !== 'off'" class="controls-audio__sliders">
@@ -61,6 +61,7 @@
 </template>
 
 <script setup lang="ts">
+import { handleChoiceKeydown } from '@/utils';
 import type { MusicAudioFxPreset } from '@/types';
 
 import { AUDIO_FX_PRESETS } from '../data/preview';

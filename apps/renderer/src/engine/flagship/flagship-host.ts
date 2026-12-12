@@ -4,8 +4,6 @@ import { isPostFxActive, resolvePostFxConfig } from '../webgl/post-fx';
 import { isFlagshipSceneId, loadFlagshipRenderer } from './flagship-loader';
 import type { FlagshipRenderer, FlagshipSceneId, RenderAudioFrame } from '@/types';
 
-const cleanOutput = { enabled: false, bloom: 0, grain: 0, chromaticOnBeat: 0, cameraPunch: 0 };
-
 /**
  * 一个纹理槽位最多持有一套独立渲染器，上下文随场景退出释放。
  */
@@ -73,7 +71,7 @@ export class FlagshipSceneHost {
         exposure: scene.exposure ?? 0,
         vignette: scene.vignette ?? 36,
         palette: scene.palette,
-        postFx: isPostFxActive(fx) ? { ...cleanOutput, enabled: true, cameraPunch: fx.cameraPunch } : cleanOutput,
+        postFxEnabled: isPostFxActive(fx),
       },
       width,
       height

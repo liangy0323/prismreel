@@ -1,262 +1,304 @@
-import { trainCabin } from './train-cabin';
-import { summerField, summerMountains, summerSky, summerVillage } from './train-landscape';
-import type { FlagshipRenderer, FlagshipRenderParams, RenderAudioFrame } from '@/types';
+import * as THREE from 'three';
+import { MUSIC_VISUAL_FLAGSHIPS } from '@prismreel/shared';
+import cabinUrl from '../../assets/images/train-cabin.webp';
+import valleyUrl from '../../assets/images/train-valley.webp';
+import treeUrl from '../../assets/images/train-camphor.webp';
+import type { FlagshipConstructor, FlagshipRenderer, FlagshipRenderParams, RenderAudioFrame } from '@/types';
+import {
+  createFlock,
+  createVerge,
+  setTrainView,
+  GROVE_LENGTH,
+  trackOffset,
+  createTelegraph,
+  nearestCanopy,
+  ROADSIDE,
+  TRAIN_SPEED,
+  POLE_GAP,
+} from './train-landscape';
+import {
+  FRAME_VERTEX,
+  VALLEY_FRAGMENT,
+  PADDY_VERTEX,
+  PADDY_FRAGMENT,
+  FLOCK_VERTEX,
+  FLOCK_FRAGMENT,
+  VERGE_VERTEX,
+  VERGE_FRAGMENT,
+  CAMPHOR_VERTEX,
+  CAMPHOR_FRAGMENT,
+} from './train-exterior';
+import {
+  createCurtain,
+  createDust,
+  CABIN_FRAGMENT,
+  CURTAIN_FRAGMENT,
+  CURTAIN_VERTEX,
+  DUST_FRAGMENT,
+  DUST_VERTEX,
+} from './train-cabin';
 
 /**
- * 窗外的远山、村落、稻田与近草分别按绝对时间平移，窗框和桌面留在车厢坐标系。
- * 仅在画幅或相应颜色变化时重画静态层，避免实时播放期间反复绘制云簇和树冠。
+ * 等待车厢、远景与透明树冠解码后再交给宿主，首帧和导出共用相同素材。
  */
-export class SummerTrainRenderer implements FlagshipRenderer {
+export const loadSummerTrainRenderer = async (): Promise<FlagshipConstructor> => {
+  const load = async (url: string) => {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return image;
+  };
+  const [cabin, valley, tree] = await Promise.all([load(cabinUrl), load(valleyUrl), load(treeUrl)]);
+  return class extends SummerTrainRenderer {
+    public constructor(canvas: HTMLCanvasElement, preserveDrawingBuffer = true) {
+      super(canvas, cabin, valley, tree, preserveDrawingBuffer);
+    }
+  };
+};
+
+const defaults = MUSIC_VISUAL_FLAGSHIPS['summer-train'].palette;
+// 保留负向色差，Three.js 的 Color.sub 会把负分量截断为零。
+const negativeReference = {
+  bg: new THREE.Color(defaults.bg).convertLinearToSRGB().multiplyScalar(-1),
+  c1: new THREE.Color(defaults.c1).convertLinearToSRGB().multiplyScalar(-1),
+  c2: new THREE.Color(defaults.c2).convertLinearToSRGB().multiplyScalar(-1),
+  accent: new THREE.Color(defaults.accent).convertLinearToSRGB().multiplyScalar(-1),
+};
+
+/**
+ * 车内固定机位。所有景物共用同一里程，地面和轨旁实物经过透视投影，车厢在最前方遮挡窗外。
+ */
+class SummerTrainRenderer implements FlagshipRenderer {
   public readonly sceneId = 'summer-train';
-  private readonly ctx: CanvasRenderingContext2D;
-  private readonly mountains = summerMountains();
-  private readonly village = summerVillage();
-  private readonly grass = summerField('', true);
-  private sky?: HTMLCanvasElement;
-  private field?: HTMLCanvasElement;
-  private cabin?: HTMLCanvasElement;
-  private skyBlue = '';
-  private meadow = '';
-  private shade = '';
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(50, 1, 0.15, 290);
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly poles = new THREE.Mesh(
+    createTelegraph(),
+    new THREE.ShaderMaterial({
+      vertexColors: true,
+      side: THREE.DoubleSide,
+      transparent: true,
+      forceSinglePass: true,
+      vertexShader: `varying vec3 shade;
+    void main(){
+      shade=color;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    }`,
+      fragmentShader: `varying vec3 shade;
+    uniform float gain;
+    void main(){
+      float n=fract(sin(dot(floor(gl_FragCoord.xy),vec2(.63,.94)))*831.32);
+      gl_FragColor=vec4((shade*(.92+.11*n)+vec3(.04,.057,.059))*gain,.94);
+    }`,
+      uniforms: { gain: { value: 1 } },
+    })
+  );
+  private readonly trees: THREE.Group[] = [];
+  private readonly uniforms = {
+    cabin: { value: new THREE.Texture() },
+    valley: { value: new THREE.Texture() },
+    tree: { value: new THREE.Texture() },
+    seconds: { value: 0 },
+    travel: { value: 0 },
+    speed: { value: 1 },
+    gain: { value: 1 },
+    crop: { value: new THREE.Vector2() },
+    canopy: { value: new THREE.Vector3() },
+    shadows: { value: ROADSIDE.map(() => new THREE.Vector4()) },
+    pointScale: { value: 1 },
+    atmosphere: { value: 1 },
+    sunTint: { value: new THREE.Color() },
+    shadowTint: { value: new THREE.Color() },
+    skyTint: { value: new THREE.Color() },
+    leafTint: { value: new THREE.Color() },
+  };
   private disposed = false;
-  public constructor(private readonly canvas: HTMLCanvasElement) {
-    const ctx = canvas.getContext('2d', { alpha: false });
-    if (!ctx) throw new Error('无法创建列车画布');
-    this.ctx = ctx;
+
+  public constructor(
+    private readonly canvas: HTMLCanvasElement,
+    cabin: HTMLImageElement,
+    valley: HTMLImageElement,
+    tree: HTMLImageElement,
+    preserveDrawingBuffer: boolean
+  ) {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      preserveDrawingBuffer,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    try {
+      const u = this.uniforms;
+      for (const [key, image] of [
+        ['cabin', cabin],
+        ['valley', valley],
+        ['tree', tree],
+      ] as const) {
+        const tex = u[key].value;
+        tex.image = image;
+        tex.flipY = false;
+        tex.needsUpdate = true;
+      }
+      this.addLayer(new THREE.PlaneGeometry(2, 2), FRAME_VERTEX, VALLEY_FRAGMENT, -1);
+      this.addLayer(createFlock(), FLOCK_VERTEX, FLOCK_FRAGMENT, 0);
+      const paddy = this.addLayer(new THREE.PlaneGeometry(340, 190), PADDY_VERTEX, PADDY_FRAGMENT, 1);
+      paddy.rotation.x = -Math.PI / 2;
+      paddy.position.set(0, 0.9, -96);
+      for (const [index, [, distance, height, width]] of ROADSIDE.entries()) {
+        const group = new THREE.Group();
+        const order = 2 + (120 - distance) * 0.01;
+        const plant = (w: number, h: number, offset: number, bush: boolean, flip: boolean) => {
+          const treeMesh = this.addLayer(
+            new THREE.PlaneGeometry(w, h),
+            CAMPHOR_VERTEX,
+            CAMPHOR_FRAGMENT,
+            order + (bush ? 0.001 : 0)
+          );
+          treeMesh.material.uniforms.span = { value: TRAIN_SPEED / (104 * w * 6) };
+          treeMesh.material.uniforms.haze = { value: 0.035 + distance * 0.0013 };
+          treeMesh.material.uniforms.bush = { value: bush ? 1 : 0 };
+          treeMesh.position.set(offset, h * 0.5 + 0.7, bush ? 0.19 : 0);
+          treeMesh.frustumCulled = true;
+          if (flip) treeMesh.scale.x = -1;
+          group.add(treeMesh);
+        };
+        plant(width, height, 0, false, index % 3 === 1);
+        plant(width * 0.54, height * 0.18, -width * 0.14, true, false);
+        plant(width * 0.42, height * 0.14, width * 0.19, true, true);
+        group.position.z = -distance;
+        this.trees.push(group);
+        this.scene.add(group);
+      }
+      this.poles.material.uniforms.gain = u.gain;
+      this.poles.position.z = -14.6;
+      this.poles.renderOrder = 2 + (120 - 14.6) * 0.01;
+      this.scene.add(this.poles);
+      this.addLayer(createVerge(), VERGE_VERTEX, VERGE_FRAGMENT, 4);
+      this.addLayer(new THREE.PlaneGeometry(2, 2), FRAME_VERTEX, CABIN_FRAGMENT, 5);
+      for (const right of [false, true]) this.addLayer(createCurtain(right), CURTAIN_VERTEX, CURTAIN_FRAGMENT, 6);
+      const dust = new THREE.Points(
+        createDust(),
+        new THREE.ShaderMaterial({
+          uniforms: u,
+          vertexShader: DUST_VERTEX,
+          fragmentShader: DUST_FRAGMENT,
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      dust.frustumCulled = false;
+      dust.renderOrder = 7;
+      this.scene.add(dust);
+    } catch (error) {
+      this.dispose();
+      throw error;
+    }
   }
 
   public get isSupported(): boolean {
-    return !this.disposed && !this.ctx.isContextLost();
+    return !this.disposed && !this.renderer.getContext().isContextLost();
   }
 
-  private scroll(layer: HTMLCanvasElement, w: number, y: number, offset: number): void {
-    const step = layer.width;
-    const start = -(((offset % step) + step) % step);
-    for (let x = start; x < w; x += step) this.ctx.drawImage(layer, x, y, step + 0.5, layer.height);
+  private addLayer(geometry: THREE.BufferGeometry, vertexShader: string, fragmentShader: string, order: number) {
+    const mesh = new THREE.Mesh(
+      geometry,
+      new THREE.ShaderMaterial({
+        uniforms: { ...this.uniforms },
+        vertexShader,
+        fragmentShader,
+        transparent: true,
+        side: THREE.DoubleSide,
+        forceSinglePass: true,
+        depthTest: false,
+        depthWrite: false,
+      })
+    );
+    mesh.frustumCulled = false;
+    mesh.renderOrder = order;
+    this.scene.add(mesh);
+    return mesh;
   }
 
-  private wires(t: number, w: number): void {
-    const c = this.ctx,
-      span = 1970;
-    c.strokeStyle = '#1d3c55ad';
-    c.lineWidth = 2;
-    for (let x = 566 - ((t * 414) % span); x < w + span; x += span) {
-      for (const y of [82, 101, 163]) {
-        c.beginPath();
-        c.moveTo(x - span, y);
-        c.quadraticCurveTo(x - span * 0.5, y + 94, x, y);
-        c.stroke();
-      }
-      if (x < -65 || x > w + 65) continue;
-      c.fillStyle = '#334c58';
-      c.fillRect(x - 7, 54, 15, 597);
-      c.fillStyle = '#a3aea1';
-      c.fillRect(x + 4, 54, 4, 597);
-      for (const y of [91, 166]) {
-        c.fillStyle = '#2b4956';
-        c.fillRect(x - 52, y, 104, 7);
-        for (const dx of [-44, -24, 20, 41]) {
-          c.fillRect(x + dx, y - 16, 4, 16);
-          c.fillStyle = '#486a77';
-          c.fillRect(x + dx - 3, y - 16, 10, 8);
-          c.fillStyle = '#e4e7cd';
-          c.fillRect(x + dx - 3, y - 16, 10, 2);
-          c.fillStyle = '#263d4b';
-        }
-        c.beginPath();
-        c.moveTo(x - 43, y);
-        c.lineTo(x, y + 48);
-        c.lineTo(x + 42, y);
-        c.stroke();
-      }
-      c.fillRect(x - 9, 276, 20, 36);
-      c.fillStyle = '#fecc59';
-      c.fillRect(x - 9, 291, 20, 6);
-    }
-  }
-
-  private curtain(t: number, w: number, energy: number): void {
-    const c = this.ctx;
-    c.save();
-    c.translate(w * 0.065 + 3, 0);
-    c.scale(Math.min(0.83, w / 1760), 1);
-    for (let i = 6; i >= 0; i--) {
-      const phase = t * 1.44 - i * 0.48,
-        corner = 92 + i * 28 + Math.sin(phase) * (29 + energy * 10);
-      const x = 38 + i * 37;
-      const path = new Path2D();
-      path.moveTo(x, 0);
-      path.bezierCurveTo(x + 7, 178, x * 0.41, 319, x * 0.428, 429);
-      path.bezierCurveTo(x * 0.4, 504, corner - 61, 500 + 45 * Math.sin(phase), corner, 597 + 27 * Math.sin(phase));
-      path.quadraticCurveTo(corner - 60, 656, 32 + i * 15, 626);
-      path.lineTo(0, 656);
-      path.lineTo(0, 0);
-      path.closePath();
-      const g = c.createLinearGradient(x * 0.15, 0, x, 0);
-      g.addColorStop(0, '#32475f');
-      g.addColorStop(0.48, '#f8e9cf');
-      g.addColorStop(0.82, '#9eabb6');
-      g.addColorStop(1, '#fff7de');
-      c.globalAlpha = 0.82;
-      c.fillStyle = g;
-      c.fill(path);
-      c.strokeStyle = '#fffbe7';
-      c.lineWidth = 2;
-      c.stroke(path);
-      c.globalAlpha = 0.52;
-      c.strokeStyle = '#f8d482';
-      c.save();
-      c.translate(-6, 0);
-      c.stroke(path);
-      c.restore();
-    }
-    c.globalAlpha = 1;
-    c.fillStyle = '#a24833';
-    c.fillRect(0, 410, 121, 24);
-    c.fillStyle = '#ffd181';
-    c.fillRect(0, 413, 111, 4);
-    c.fillRect(115, 410, 5, 25);
-    c.restore();
-  }
-
+  /**
+   * 由绝对播放时间计算位置，音乐不干预机位、车速和室内光照。
+   */
   public renderAt(
     timeSec: number,
-    audio: RenderAudioFrame,
+    _audio: RenderAudioFrame,
     state: FlagshipRenderParams,
     width: number,
     height: number
   ): void {
     if (!this.isSupported) return;
-    if (this.canvas.width !== width || this.canvas.height !== height) {
-      this.canvas.width = width;
-      this.canvas.height = height;
+    const w = Math.max(2, Math.round(width)),
+      h = Math.max(2, Math.round(height));
+    const u = this.uniforms;
+    const firstFrame = u.crop.value.x === 0;
+    if (this.canvas.width !== w || this.canvas.height !== h || firstFrame) {
+      this.renderer.setSize(w, h, false);
+      setTrainView(this.camera, u.crop.value, w / h);
+      u.pointScale.value = h / 580;
     }
-    const w = Math.ceil((900 * width) / height),
-      c = this.ctx,
-      t = timeSec * state.speed;
-    const { bg, c1, c2, accent } = state.palette;
-    if (!this.sky || this.skyBlue !== c1) {
-      this.sky = summerSky(c1);
-      this.skyBlue = c1;
-    }
-    if (!this.field || this.meadow !== c2) {
-      this.field = summerField(c2, false);
-      this.meadow = c2;
-    }
-    if (!this.cabin || this.shade !== bg || this.cabin.width !== w) {
-      this.cabin = trainCabin(w, bg);
-      this.shade = bg;
-    }
-    const beat = audio.beat * state.intensity,
-      energy = audio.mid * state.intensity;
-    c.save();
-    c.scale(width / w, height / 900);
-    c.translate(w / 2, 450);
-    c.scale(1.018, 1.018);
-    c.translate(-w / 2, -450 + Math.sin(t * 9) * 1.2 + beat * 2);
-    c.save();
-    c.translate(0, Math.sin(t * 7.26) * 1.4 + audio.bass * state.intensity * 3);
-    c.drawImage(this.sky, (w - this.sky.width) * 0.5 + Math.max(0, 980 - w) * 0.39 + 65 * Math.sin(t * 0.046), 0);
-    c.strokeStyle = '#234d67';
-    c.lineWidth = 2;
-    for (let i = 0; i < 5; i++) {
-      const x = w * 0.66 + i * 31 - 53 * Math.sin(t * 0.18 + i * 0.61),
-        y = 262 - 10 * i + 11 * Math.sin(t * 0.73 + i);
-      const flap = Math.sin(t * 6 + i) * 4 - 2;
-      c.beginPath();
-      c.moveTo(x - 10, y + flap);
-      c.quadraticCurveTo(x - 3, y - 4, x, y + 1);
-      c.quadraticCurveTo(x + 2, y - 4, x + 9, y + flap);
-      c.stroke();
-    }
-    this.scroll(this.mountains, w, 0, t * 9);
-    this.scroll(this.village, w, 404, t * 46);
-    this.scroll(this.field, w, 518, t * 189);
-    this.scroll(this.grass, w, 557, t * 684);
-    this.wires(t, w);
-    c.restore();
-    c.fillStyle = '#fffad41c';
-    for (const [x, span] of [
-      [0.23, 0.11],
-      [0.36, 0.018],
-      [0.81, 0.064],
-    ] as const) {
-      c.beginPath();
-      c.moveTo(w * x, 0);
-      c.lineTo(w * (x + span), 0);
-      c.lineTo(w * (x + span) - 195, 680);
-      c.lineTo(w * x - 195, 680);
-      c.fill();
-    }
-    this.curtain(t, w, energy);
-    c.drawImage(this.cabin, 0, 0);
-    // 车窗外的投影掠过桌面，鼓点带动车体，旋律和泛音点亮浮尘。
-    const sx = ((((566 - t * 414 + 120) % 1970) + 1970) % 1970) - 120;
-    c.fillStyle = '#35244841';
-    c.beginPath();
-    c.moveTo(sx, 658);
-    c.lineTo(sx + 32, 658);
-    c.lineTo(sx - 78, 900);
-    c.lineTo(sx - 126, 900);
-    c.fill();
-    const light = c.createRadialGradient(w * 0.64, 660, 0, w * 0.64, 660, 405);
-    light.addColorStop(0, accent);
-    light.addColorStop(1, accent + '00');
-    c.globalCompositeOperation = 'screen';
-    c.globalAlpha = 0.18 + energy * 0.16;
-    c.fillStyle = light;
-    c.fillRect(0, 210, w, 690);
-    c.fillStyle = '#fff7c7';
-    for (let i = 0; i < 57; i++) {
-      const x = ((i * 327.6) % w) + 17 * Math.sin(t * 0.75 + i),
-        y = 853 - ((i * 83 + t * (11 + (i % 16))) % 564);
-      c.globalAlpha = Math.min(
-        1,
-        (0.31 + 0.24 * Math.cos(i + t * 1.5) + audio.high * state.intensity * 0.42) *
-          Math.sin(((853 - y) / 564) * Math.PI)
-      );
-      c.beginPath();
-      c.arc(x, y, 0.7 + (i % 4) * 0.64, 0, 7);
-      c.fill();
-    }
-    // 为统一的辉光阶段预留纸面及白云高光，关闭后期时还原原画亮度。
-    if (state.postFx.enabled) {
-      c.globalCompositeOperation = 'source-over';
-      c.fillStyle = '#101b3b';
-      c.globalAlpha = 0.147;
-      c.fillRect(0, 0, w, 900);
-    }
-    if (state.exposure !== 0) {
-      c.globalCompositeOperation = 'source-over';
-      c.globalAlpha = Math.min(0.84, Math.abs(state.exposure) * 0.013);
-      c.fillStyle = state.exposure > 0 ? '#fffbe7' : '#061125';
-      c.fillRect(0, 0, w, 900);
-    }
-    c.restore();
+    const t = timeSec * state.speed;
+    const distance = t * TRAIN_SPEED;
+    u.seconds.value = t;
+    u.travel.value = distance;
+    u.speed.value = state.speed;
+    u.atmosphere.value = Math.min(1.5, state.intensity);
+    u.gain.value = 2 ** (state.exposure * 0.024) * (state.postFxEnabled ? 0.964 : 1);
+    u.skyTint.value.set(state.palette.c1).convertLinearToSRGB().add(negativeReference.c1);
+    u.leafTint.value.set(state.palette.c2).convertLinearToSRGB().add(negativeReference.c2);
+    u.sunTint.value.set(state.palette.accent).convertLinearToSRGB().add(negativeReference.accent);
+    u.shadowTint.value.set(state.palette.bg).convertLinearToSRGB().add(negativeReference.bg);
+    nearestCanopy(distance, u.canopy.value);
+    this.poles.position.x = trackOffset(distance, POLE_GAP, 14);
+    this.trees.forEach((tree, i) => {
+      const [start, z, height, width] = ROADSIDE[i]!;
+      tree.position.x = trackOffset(distance, GROVE_LENGTH, start);
+      u.shadows.value[i]!.set(tree.position.x + height * 0.39, z - height * 0.22, width * 0.63, height * 0.48);
+    });
+    // 首次预热多重采样缓冲，避免首帧与回跳时的亚像素舍入差异。
+    if (firstFrame) this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, this.camera);
   }
 
   public captureFrame(
-    t: number,
+    timeSec: number,
     audio: RenderAudioFrame,
     state: FlagshipRenderParams,
     width: number,
     height: number,
     mime = 'image/jpeg',
-    quality = 0.92
+    quality = 0.94
   ): string | null {
     if (!this.isSupported) return null;
-    this.renderAt(t, audio, state, width, height);
-    return this.canvas.toDataURL(mime, quality);
+    const { width: w, height: h } = this.canvas;
+    try {
+      this.renderAt(timeSec, audio, state, width, height);
+      return this.canvas.toDataURL(mime, quality);
+    } finally {
+      if (w && h && (w !== width || h !== height)) this.renderAt(timeSec, audio, state, w, h);
+    }
   }
 
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const layer of [this.sky, this.mountains, this.village, this.field, this.grass, this.cabin, this.canvas]) {
-      if (layer) {
-        layer.width = 0;
-        layer.height = 0;
+    this.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
+        obj.geometry.dispose();
+        obj.material.dispose();
       }
-    }
+    });
+    this.scene.clear();
+    this.trees.length = 0;
+    this.uniforms.cabin.value.dispose();
+    this.uniforms.valley.value.dispose();
+    this.uniforms.tree.value.dispose();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
   }
 }

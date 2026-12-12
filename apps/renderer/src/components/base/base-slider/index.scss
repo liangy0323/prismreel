@@ -12,7 +12,7 @@
   }
 
   &__label {
-    font-size: 13px;
+    font-size: var(--font-size-md);
     font-weight: 500;
     color: var(--text-primary);
   }
@@ -24,7 +24,7 @@
   }
 
   &__value {
-    font-size: 12.5px;
+    font-size: var(--font-size-md);
     color: var(--text-secondary);
   }
 

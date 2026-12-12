@@ -56,10 +56,11 @@ export const applySectionPatchToScene = (
   const baseImage = baseScene.backgroundImage;
   const camera = patch.backgroundImagePatch;
   const image = storyboard?.imageAssets?.find((item) => item.assetId === camera?.assetId) ?? baseImage;
-  const keepImage = storyboard?.mode === 'image-cinema' && Boolean(image);
+  const keepImage = (baseScene.shaderId === 'image-backdrop' || storyboard?.mode === 'image-cinema') && Boolean(image);
   const customSource =
     (patch.customShaderKey && storyboard?.customShaders?.[patch.customShaderKey]) ||
     (baseScene.shaderId === 'custom' ? baseScene.customFragmentShader : undefined);
+  const overlay = keepImage && image?.overlayOpacity ? baseScene.customFragmentShader : undefined;
   const requestedShader: MusicVisualShaderId = keepImage ? 'image-backdrop' : (patch.shaderId ?? baseScene.shaderId);
   const threeScene = storyboard?.custom3dScene ?? baseScene.custom3dScene;
   const nextShaderId =
@@ -86,7 +87,9 @@ export const applySectionPatchToScene = (
     postFx: nextPostFx,
   };
 
-  if (nextShaderId === 'custom' && customSource) {
+  if (overlay) {
+    merged.customFragmentShader = overlay;
+  } else if (nextShaderId === 'custom' && customSource) {
     merged.customFragmentShader = customSource;
   } else {
     delete merged.customFragmentShader;
@@ -99,7 +102,8 @@ export const applySectionPatchToScene = (
     delete merged.camera3dPatch;
   }
   if (nextShaderId === 'image-backdrop' && image) {
-    merged.backgroundImage = { ...image, ...camera, assetId: image.assetId };
+    // 单图舞台的构图由用户控制，多图分镜仍可分别设置镜头。
+    merged.backgroundImage = camera?.assetId ? { ...image, ...camera, assetId: image.assetId } : image;
   }
 
   return merged;
@@ -139,7 +143,6 @@ export const buildRuleBasedStoryboard = (
 
   const sections: MusicStoryboardSection[] = detectedSections.map((seg) => {
     let patch: MusicStoryboardSectionPatch;
-    let transition: MusicStoryboardSection['transition'];
     let transitionSec: number;
 
     switch (seg.kind) {
@@ -153,7 +156,6 @@ export const buildRuleBasedStoryboard = (
           speed: 0.78,
           postFxPreset: 'cinema',
         };
-        transition = 'crossfade';
         transitionSec = 0.7;
         break;
       case 'pre-chorus':
@@ -166,7 +168,6 @@ export const buildRuleBasedStoryboard = (
           speed: 1.12,
           postFxPreset: 'cinema',
         };
-        transition = 'zoom-cut';
         transitionSec = 0.65;
         break;
       case 'chorus':
@@ -179,7 +180,6 @@ export const buildRuleBasedStoryboard = (
           speed: 1.28,
           postFxPreset: 'live-punch',
         };
-        transition = 'beat-flash';
         transitionSec = 0.6;
         break;
       case 'bridge':
@@ -192,7 +192,6 @@ export const buildRuleBasedStoryboard = (
           speed: 0.84,
           postFxPreset: 'cinema',
         };
-        transition = 'crossfade';
         transitionSec = 0.85;
         break;
       case 'outro':
@@ -205,7 +204,6 @@ export const buildRuleBasedStoryboard = (
           speed: 0.72,
           postFxPreset: 'cinema',
         };
-        transition = 'crossfade';
         transitionSec = 0.9;
         break;
       default:
@@ -218,7 +216,6 @@ export const buildRuleBasedStoryboard = (
           speed: 0.96,
           postFxPreset: 'cinema',
         };
-        transition = 'crossfade';
         transitionSec = 0.75;
         break;
     }
@@ -227,25 +224,10 @@ export const buildRuleBasedStoryboard = (
       patch.shaderId = keepImage ? 'image-backdrop' : keepThree ? 'custom-3d' : 'custom';
       delete patch.palette;
     }
-    if (keepImage) {
-      const quiet = seg.kind === 'intro' || seg.kind === 'outro';
-      const chorus = seg.kind === 'chorus';
-      patch.backgroundImagePatch = {
-        fitMode: quiet ? 'contain' : 'cover',
-        zoom: quiet ? 1.02 : chorus ? 1.25 : 1.12,
-        dim: quiet ? 0.32 : 0.22,
-        blur: quiet ? 0.24 : 0,
-        drift: quiet ? 0.18 : 0.36,
-        beatZoom: chorus ? 0.55 : 0.14,
-        panParallax: quiet ? 0.08 : 0.18,
-      };
-    }
-
     if (keepThree) {
       patch.foregroundMode = baseScene.foregroundMode;
       const chorus = seg.kind === 'chorus';
       patch.camera3dPatch = {
-        motion: { orbitSpeed: chorus ? 0.17 : 0.07, beatZoom: chorus ? 0.15 : 0.04 },
         lightIntensity: chorus ? 1.2 : 0.9,
       };
     }
@@ -257,7 +239,7 @@ export const buildRuleBasedStoryboard = (
       startSec: seg.startSec,
       endSec: seg.endSec,
       avgEnergy: seg.avgEnergy,
-      transition,
+      transition: 'crossfade',
       transitionSec,
       scenePatch: patch,
     };
@@ -265,7 +247,7 @@ export const buildRuleBasedStoryboard = (
 
   return {
     enabled: sections.length > 0,
-    summary: `已依据能量曲线与鼓点自动编排 ${sections.length} 段整曲 MV 分镜，副歌 Drop 自动触发强拍闪切与杂志大字爆发`,
+    summary: `已依据能量曲线与鼓点自动编排 ${sections.length} 段整曲 MV 分镜，段落间使用柔和叠化`,
     advisor: 'energy-director',
     mode: keepImage ? 'image-cinema' : keepThree ? 'song-custom-3d' : keepCustom ? 'song-custom' : 'preset-mix',
     sections,

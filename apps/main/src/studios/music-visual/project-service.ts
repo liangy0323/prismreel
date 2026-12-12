@@ -21,6 +21,7 @@ import {
   checkText,
   checkTrace,
   checkTrim,
+  restoreStagePostFx,
 } from './project-validator';
 import type {
   AssetOwners,
@@ -29,6 +30,15 @@ import type {
   MusicProjectSummaryRow,
   MusicTemplateRow,
 } from '@/types';
+
+/**
+ * 历史版本展示与重复写入校验使用相同的场景参数，避免旧后期字段造成对话编号冲突。
+ */
+const readMessageBody = (json: string): MusicProjectMessage => {
+  const message: MusicProjectMessage = JSON.parse(json);
+  if (message.snapshot) message.snapshot = restoreStagePostFx(message.snapshot);
+  return message;
+};
 
 const summary = (row: MusicProjectSummaryRow): MusicProjectSummary => ({
   id: row.id,
@@ -87,7 +97,7 @@ export class MusicProjectService {
     if (!row) return null;
     return {
       ...summary(row),
-      stage: row.scene_json && JSON.parse(row.scene_json),
+      stage: row.scene_json ? restoreStagePostFx(JSON.parse(row.scene_json)) : null,
       activeVersionId: row.active_version_id,
       audioId: row.audio_id,
       lyrics: JSON.parse(row.lyrics_json),
@@ -175,7 +185,7 @@ export class MusicProjectService {
       .prepare('SELECT message_json,action_trace_json FROM music_director_messages WHERE project_id=? ORDER BY rowid')
       .all(checkId(projectId)) as unknown as MusicDirectorMessageRow[];
     return rows.map((row) => ({
-      ...JSON.parse(row.message_json),
+      ...readMessageBody(row.message_json),
       actionTrace: JSON.parse(row.action_trace_json) ?? undefined,
     }));
   }
@@ -194,9 +204,11 @@ export class MusicProjectService {
       const { actionTrace, ...message } = checkMessage(raw);
       const body = JSON.stringify(message);
       const trace = JSON.stringify(actionTrace ?? null);
-      const existing = lookup.get(id, message.id);
+      const existing = lookup.get(id, message.id) as MusicDirectorMessageRow | undefined;
       if (existing) {
-        if (existing.message_json !== body || existing.action_trace_json !== trace) throw new Error('对话编号冲突。');
+        const sameBody =
+          existing.message_json === body || JSON.stringify(readMessageBody(existing.message_json)) === body;
+        if (!sameBody || existing.action_trace_json !== trace) throw new Error('对话编号冲突。');
         continue;
       }
       insert.run(id, message.id, body, trace);

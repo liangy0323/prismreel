@@ -161,48 +161,49 @@ export class WebAudioMusicPlayer {
    * 解码音频字节流并在独立 Web Worker 中提取真实波形、FFT 与鼓点时间轴；
    * 若 `decodeAudioData` 无法解码特殊封装格式，自动降级为 `HTMLAudioElement` 接入多声场图谱兜底出声。
    *
+   * @returns 仅可调用一次的音轨切换函数，下一次准备或取消会使其失效。
    * @param rawBytes 原始音频文件二进制字节
    * @param mimeType 可选 MIME 类型（用于降级构造 Blob 播放源）
    */
-  public async loadAudioBytes(rawBytes: ArrayBuffer, mimeType = ''): Promise<AnalyzedAudioTrack> {
-    const generation = ++this.loadGeneration;
-    disposeAudioAnalysisWorker();
-    this.stopSourceNode();
-    this.fxChain?.stopVinylNoise();
-    this.releaseFallbackMedia();
-    this.isPlayingState = false;
-    clearInterval(this.modulation);
-
+  public async prepareAudioBytes(rawBytes: ArrayBuffer, mimeType = ''): Promise<() => AnalyzedAudioTrack> {
+    this.cancelPendingLoad();
+    const generation = this.loadGeneration;
     const ctx = this.ensureAudioGraph();
+    const decoded = await ctx.decodeAudioData(rawBytes.slice(0)).catch(() => null);
+    this.assertCurrentLoad(generation);
+    if (!decoded) return this.prepareMediaElement(rawBytes, mimeType, generation);
+    const analyzed = await analyzeAudioBufferInWorker(decoded).catch(() => buildUnanalyzedTrack(decoded.duration));
+    this.assertCurrentLoad(generation);
 
-    try {
-      const decoded = await ctx.decodeAudioData(rawBytes.slice(0));
-      if (generation !== this.loadGeneration || this.isDisposed) throw new Error('音频加载已取消。');
-      const analyzed = await analyzeAudioBufferInWorker(decoded).catch(() => buildUnanalyzedTrack(decoded.duration));
-
-      if (generation !== this.loadGeneration || this.isDisposed) {
-        return analyzed;
-      }
-
+    // 调用方完成素材入库后才切换，准备过程始终保留可播放的原音轨。
+    return () => {
+      this.assertCurrentLoad(generation);
+      this.clearTrack();
       this.audioBuffer = decoded;
       this.analyzedTrack = analyzed;
-      const bounds = resolveEffectiveClipBounds(analyzed.durationSec, this.trim);
-      this.pausedOffsetSec = bounds.trimStartSec;
+      this.pausedOffsetSec = resolveEffectiveClipBounds(analyzed.durationSec, this.trim).trimStartSec;
       return analyzed;
-    } catch {
-      if (generation !== this.loadGeneration || this.isDisposed) {
-        throw new Error('音频加载已被新任务取代。');
-      }
-      return await this.loadViaMediaElementFallback(rawBytes, mimeType, generation);
-    }
+    };
+  }
+
+  private assertCurrentLoad(generation: number): void {
+    if (generation !== this.loadGeneration || this.isDisposed) throw new Error('音频加载已取消。');
+  }
+
+  /**
+   * 取消解码、分析或尚未启用的媒体元素，不中断已载入的音轨。
+   */
+  public cancelPendingLoad(): void {
+    this.loadGeneration++;
+    disposeAudioAnalysisWorker();
+    this.abortFallbackLoad?.();
   }
 
   /**
    * 清空当前已载入的真实音频与分析缓存
    */
   public clearTrack(): void {
-    this.loadGeneration += 1;
-    disposeAudioAnalysisWorker();
+    this.cancelPendingLoad();
     this.stopSourceNode();
     this.fxChain?.stopVinylNoise();
     this.releaseFallbackMedia();
@@ -547,8 +548,7 @@ export class WebAudioMusicPlayer {
       return;
     }
     this.isDisposed = true;
-    this.loadGeneration += 1;
-    disposeAudioAnalysisWorker();
+    this.cancelPendingLoad();
     this.stopSourceNode();
     this.fxChain?.dispose();
     this.fxChain = null;
@@ -590,11 +590,11 @@ export class WebAudioMusicPlayer {
   /**
    * 当 `decodeAudioData` 不支持某些特殊封装时，降级通过 HTMLAudioElement 接入同一多声场管线
    */
-  private async loadViaMediaElementFallback(
+  private async prepareMediaElement(
     rawBytes: ArrayBuffer,
     mimeType: string,
     generation: number
-  ): Promise<AnalyzedAudioTrack> {
+  ): Promise<() => AnalyzedAudioTrack> {
     const ctx = this.ensureAudioGraph();
     const blob = new Blob([rawBytes], { type: mimeType || 'audio/mpeg' });
     const blobUrl = URL.createObjectURL(blob);
@@ -604,6 +604,11 @@ export class WebAudioMusicPlayer {
     mediaEl.src = blobUrl;
     this.applyFallbackPlaybackRate(mediaEl, this.fxState.playbackRate);
 
+    const discard = () => {
+      mediaEl.removeAttribute('src');
+      mediaEl.load();
+      URL.revokeObjectURL(blobUrl);
+    };
     await new Promise<void>((resolve, reject) => {
       const cleanup = (): void => {
         clearTimeout(timeout);
@@ -617,9 +622,7 @@ export class WebAudioMusicPlayer {
       };
       const onError = (): void => {
         cleanup();
-        mediaEl.removeAttribute('src');
-        mediaEl.load();
-        URL.revokeObjectURL(blobUrl);
+        discard();
         reject(new Error('浏览器媒体引擎无法解码此音频文件。'));
       };
       this.abortFallbackLoad = onError;
@@ -630,37 +633,39 @@ export class WebAudioMusicPlayer {
     });
 
     if (generation !== this.loadGeneration || this.isDisposed) {
-      URL.revokeObjectURL(blobUrl);
-      throw new Error('音频加载已被新任务取代。');
+      discard();
+      throw new Error('音频加载已取消。');
     }
-
-    const mediaSource = ctx.createMediaElementSource(mediaEl);
-    if (this.analyser) {
-      mediaSource.connect(this.analyser);
-    }
-
-    this.fallbackMediaEl = mediaEl;
-    this.fallbackMediaSource = mediaSource;
-    this.fallbackBlobUrl = blobUrl;
-    this.audioBuffer = null;
-
     if (!Number.isFinite(mediaEl.duration) || mediaEl.duration <= 0) {
-      this.releaseFallbackMedia();
+      discard();
       throw new Error('音轨时长无效。');
     }
-    const fallbackTrack = buildUnanalyzedTrack(mediaEl.duration);
-    this.analyzedTrack = fallbackTrack;
-    const bounds = resolveEffectiveClipBounds(fallbackTrack.durationSec, this.trim);
-    this.pausedOffsetSec = bounds.trimStartSec;
-    mediaEl.currentTime = bounds.trimStartSec;
-    return fallbackTrack;
+    this.abortFallbackLoad = () => {
+      this.abortFallbackLoad = null;
+      discard();
+    };
+    const track = buildUnanalyzedTrack(mediaEl.duration);
+    return () => {
+      this.assertCurrentLoad(generation);
+      const bounds = resolveEffectiveClipBounds(track.durationSec, this.trim);
+      mediaEl.currentTime = bounds.trimStartSec;
+      const mediaSource = ctx.createMediaElementSource(mediaEl);
+      if (this.analyser) mediaSource.connect(this.analyser);
+      this.abortFallbackLoad = null;
+      this.clearTrack();
+      this.fallbackMediaEl = mediaEl;
+      this.fallbackMediaSource = mediaSource;
+      this.fallbackBlobUrl = blobUrl;
+      this.analyzedTrack = track;
+      this.pausedOffsetSec = bounds.trimStartSec;
+      return track;
+    };
   }
 
   /**
    * 释放降级态 HTMLAudioElement 与 Blob URL
    */
   private releaseFallbackMedia(): void {
-    this.abortFallbackLoad?.();
     if (this.fallbackMediaEl) {
       this.fallbackMediaEl.pause();
       this.fallbackMediaEl.removeAttribute('src');

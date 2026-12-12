@@ -1,5 +1,14 @@
 <template>
   <section class="project-editor" aria-label="音乐视效制作台">
+    <teleport to="#project-title-slot">
+      <project-title
+        v-model="projectTitle"
+        :saving="saving"
+        :error="saveError"
+        :is-local="hasProjectStorage"
+        @retry="flushEdits(true).catch(projects.report)"
+      />
+    </teleport>
     <input
       ref="audioInputRef"
       type="file"
@@ -9,7 +18,7 @@
       @change="handleAudioFileChange"
     />
 
-    <!-- 左侧唯一控制中枢：AI 导演 + 精调（画面 / 封面 / 声场 / 歌词） -->
+    <!-- 左侧唯一控制中枢：AI 导演 + 手动调整（画面 / 封面 / 声场 / 歌词） -->
     <director-sidebar
       v-if="!isPanelCollapsed"
       :session="props.session"
@@ -75,7 +84,7 @@
       <!-- 顶部纯净监视器与出片工具条 -->
       <header class="project-editor__stage-bar" role="toolbar" aria-label="预览与导出控制栏">
         <div class="project-editor__bar-left">
-          <base-tooltip v-if="isPanelCollapsed" text="展开左侧创作与精调面板" placement="bottom">
+          <base-tooltip v-if="isPanelCollapsed" text="展开左侧面板" placement="bottom">
             <base-button
               variant="secondary"
               size="sm"
@@ -138,9 +147,9 @@
           <span class="project-editor__bar-sep" aria-hidden="true" />
 
           <save-template
-            v-if="supportsTemplates && hasVisual"
+            v-if="hasProjectStorage && hasVisual"
             :project-id="props.session.id"
-            :title="props.session.title"
+            :title="projectTitle"
             :flush-edits="() => flushEdits(true)"
           />
           <base-button
@@ -259,13 +268,7 @@
       :aspect-ratio="stageParams.aspectRatio"
       :audio="exportAudioSummary"
       :suggested-file-name="suggestedFileName"
-      :status="exportStatus"
-      :progress="exportProgress"
-      :result="exportResult"
-      :error-message="exportErrorMessage"
       @start="handleStartExport"
-      @cancel="handleCancelExport"
-      @reset="handleResetExport"
     />
   </section>
 </template>
@@ -275,33 +278,35 @@ import { useMusicPersistence } from './composables/use-music-persistence';
 import { persistentStage, useMusicProjects } from '@/stores/modules/music-projects';
 import { createDefaultStageParams } from '@/data/music-inspirations';
 import { resolveEffectivePlaybackRate, resolveExportedClipDurationSec } from '@/engine/audio/audio-fx-graph';
-import { useMusicExport } from './composables/use-music-export';
-import { sampleSyntheticAudioFrame } from '@/engine/audio/synthetic-audio';
+import { useExportTasksStore } from '@/stores';
+import { createSilentAudioFrame } from '@/engine/audio/silent-frame';
 import { resolveEffectiveClipBounds } from '@/engine/audio/clip-bounds';
 import { buildRuleBasedStoryboard } from '@/engine/storyboard/storyboard-engine';
 import { detectAudioSections } from '@/engine/audio/song-segmenter';
 import ExportDialog from '@/components/business/export-dialog/index.vue';
 import { getElectronApi } from '@/utils';
 import SaveTemplate from './components/save-template.vue';
-import { toast } from '@/composables';
+import { toast, useBusyWindowGuard } from '@/composables';
 
 import DirectorSidebar from './components/director-sidebar.vue';
 import SafeAreaOverlay from './components/safe-area-overlay.vue';
+import ProjectTitle from './components/project-title.vue';
 import StagePlaceholder from './components/stage-placeholder.vue';
 import StageTimeline from './components/stage-timeline.vue';
 import TrimPopover from './components/trim-popover.vue';
 import { useMusicEngine } from './composables/use-music-engine';
 import { useMusicCover } from './composables/use-music-cover';
 import { useMusicDirector } from './composables/use-music-director';
-import { reduceStage, toVisualScene } from './domain/scene-reducer';
+import { changeAudioFx, changePostFx, reduceStage, toVisualScene } from './domain/scene-reducer';
 import { findLyricIndex } from './data/lyrics';
-import { AUDIO_FX_PRESETS, POST_FX_PRESETS, formatTimecode, resolveDefaultPalette } from './data/preview';
+import { AUDIO_FX_PRESETS, formatTimecode, resolveDefaultPalette } from './data/preview';
 import { useMusicImport } from './composables/use-music-import';
 import type {
   AspectRatio,
   ComposerSubmitPayload,
   EditorControlSection,
   ExportDialogAudioSummary,
+  ExportDialogStartPayload,
   MusicAudioFxPreset,
   MusicPostFxConfig,
   MusicPostFxPreset,
@@ -353,7 +358,7 @@ const media = useMusicImport(props, stageParams, isStageDragOver, {
   flushEdits: (force): Promise<void> => flushEdits(force),
   cancelCoverLookup: (): void => cancelCoverLookup(),
   resetTrackCover: (): void => resetTrackCover(),
-  importReference: (source): Promise<unknown> => importReference(source),
+  importReference: (source) => importReference(source),
   handleUploadBackgroundImage: (file): Promise<void> => handleUploadBackgroundImage(file),
 });
 const {
@@ -365,6 +370,7 @@ const {
   waveformPeaks,
   waveformStatus,
   lyrics,
+  isMatchingLyrics,
   handleAutoMatchLyrics,
   handleUpdateLyrics,
   handleTriggerAudioPick,
@@ -434,7 +440,11 @@ const audioSubtitle = computed(() => {
   if (audioFailed.value) return '无法解码此音频';
   if (!hasLocalAudio.value) return '未导入音频';
   if (!audioDurationSec.value) return '正在读取音轨…';
-  const lyricStatus = lyrics.value.length ? 'LRC 同步歌词' : '可添加 .lrc 歌词';
+  const lyricStatus = lyrics.value.length
+    ? 'LRC 同步歌词'
+    : isMatchingLyrics.value
+      ? '正在匹配歌词…'
+      : '可添加 .lrc 歌词';
   return `${formatTimecode(audioDurationSec.value)} · ${lyricStatus}`;
 });
 
@@ -522,35 +532,17 @@ const togglePopover = (target: 'safe-area' | 'trim'): void => {
   activePopover.value = activePopover.value === target ? null : target;
 };
 
-/* ==================== 智能封面与精调事件处理器 ==================== */
+/* ==================== 智能封面与手动调整事件处理器 ==================== */
 const handleSelectFxPreset = (preset: MusicAudioFxPreset): void => {
-  const meta = AUDIO_FX_PRESETS.find((item) => item.id === preset);
-  stageParams.value = {
-    ...stageParams.value,
-    audioFxPreset: preset,
-    audioFxIntensity: meta ? meta.defaultIntensity || stageParams.value.audioFxIntensity : 0.72,
-  };
+  stageParams.value = reduceStage(stageParams.value, changeAudioFx(stageParams.value, { audioFxPreset: preset }));
 };
 
 const handleSelectPostFxPreset = (preset: MusicPostFxPreset): void => {
-  const meta = POST_FX_PRESETS.find((item) => item.id === preset) ?? POST_FX_PRESETS[1]!;
-  stageParams.value = {
-    ...stageParams.value,
-    postFx: {
-      preset,
-      ...meta.defaults,
-    },
-  };
+  handleUpdatePostFx({ preset });
 };
 
 const handleUpdatePostFx = (patch: Partial<MusicPostFxConfig>): void => {
-  stageParams.value = {
-    ...stageParams.value,
-    postFx: {
-      ...stageParams.value.postFx,
-      ...patch,
-    },
-  };
+  stageParams.value = reduceStage(stageParams.value, changePostFx(stageParams.value, patch));
 };
 
 const handleCycleTransition = (sectionId: string): void => {
@@ -600,11 +592,11 @@ const handleToggleStoryboard = (enabled: boolean): void => {
     toast.info('导入音轨后可生成整曲分镜。');
     return;
   }
-  const storyboard =
-    stage.storyboard ??
-    (track
+  const storyboard = stage.storyboard?.sections.length
+    ? stage.storyboard
+    : track
       ? buildRuleBasedStoryboard(toVisualScene(stage), detectAudioSections(track, trim.value, lyrics.value))
-      : undefined);
+      : undefined;
   if (storyboard) stageParams.value = reduceStage(stage, { storyboard: { ...storyboard, enabled } });
 };
 
@@ -615,13 +607,7 @@ const engine = useMusicEngine({
   stage: stageParams,
   lyrics,
   time: () => playback.time,
-  audio: (time) =>
-    player.sampleFrame(time, player.isPlaying) ??
-    sampleSyntheticAudioFrame(time, {
-      animated: playback.clockState.playing,
-      enable8D: playback.clockState.enable8D,
-      durationSec: previewDurationSec,
-    }),
+  audio: (time) => player.sampleFrame(time, player.isPlaying) ?? createSilentAudioFrame(previewDurationSec),
 });
 const {
   cancelCoverLookup,
@@ -656,10 +642,17 @@ const {
   () => audioDurationSec.value
 );
 const projects = useMusicProjects();
-const supportsTemplates = Boolean(getElectronApi()?.musicVisual);
-const { flush: flushEdits, start: watchPersistence } = useMusicPersistence(
+const hasProjectStorage = Boolean(getElectronApi()?.musicVisual);
+const projectTitle = ref(props.session.title);
+const {
+  flush: flushEdits,
+  start: watchPersistence,
+  saving,
+  saveError,
+} = useMusicPersistence(
   props.session.id,
   () => ({
+    title: projectTitle.value,
     audioId: media.currentAudioId ?? null,
     stage: stageParams.value,
     lyrics: lyrics.value,
@@ -673,6 +666,7 @@ const director = useMusicDirector({
   original: Boolean(props.session.prompt.trim()),
   flushEdits,
   prepareContext: prepareDirectorContext,
+  resolveImage,
   stage: stageParams,
   compile: { ...engine.compile, imageAsset: resolveBackgroundAsset },
   context: () => {
@@ -714,9 +708,29 @@ const stageLoadingLabel = computed(() => {
   if (hasVisual.value) return '正在加载舞台…';
   return isGenerating.value ? generatingTitle.value : '';
 });
+let attachmentRevision = 0;
 const handleDirectorSubmit = (payload: ComposerSubmitPayload): void => {
+  const revision = ++attachmentRevision;
   if (!payload.prompt.trim()) {
-    void applyAttachments(payload.attachments).catch(projects.report);
+    const selected = payload.attachments
+      .filter(({ kind }) => kind === 'image')
+      .findIndex(({ imageRole }) => imageRole === 'background');
+    const before = stageParams.value;
+    void applyAttachments(payload.attachments)
+      .then(async (ids) => {
+        const id = ids[selected];
+        if (!id) return;
+        const backgroundImage = await resolveBackgroundAsset(id);
+        const live = stageParams.value;
+        if (
+          revision === attachmentRevision &&
+          before.shaderId === live.shaderId &&
+          before.backgroundImage === live.backgroundImage
+        ) {
+          stageParams.value = reduceStage(live, { shaderId: 'image-backdrop', backgroundImage });
+        }
+      })
+      .catch(projects.report);
     return;
   }
   void director.submit(payload);
@@ -732,34 +746,46 @@ const handleRegenerate = (): void => {
     true
   );
 };
+const exportTasks = useExportTasksStore();
+
 /**
- * 导出弹窗独立探测桌面能力，由下一阶段的渲染管线承接开始回调。
+ * 打开导出配置弹窗，提交后任务交由全局后台队列执行。
  */
 const handleOpenExportDialog = (): void => {
-  handleResetExport();
   activePopover.value = null;
   isExportDialogOpen.value = true;
 };
 
-const {
-  exportStatus,
-  exportProgress,
-  exportResult,
-  exportErrorMessage,
-  handleStartExport,
-  handleResetExport,
-  handleCancelExport,
-} = useMusicExport(() => ({
-  stage: stageParams.value,
-  trim: trim.value,
-  track: player.track,
-  audio: player.decodedBuffer,
-  sourceAsset: media.currentAudioId ? { projectId: props.session.id, audioId: media.currentAudioId } : undefined,
-  hasAudio: hasLocalAudio.value,
-  overlay: engine.getOverlay(),
-  resolveImage,
-  suggestedFileName: suggestedFileName.value,
-}));
+const handleStartExport = (options: ExportDialogStartPayload): void => {
+  const result = exportTasks.enqueueMusicExport(
+    {
+      projectId: props.session.id,
+      projectTitle: projectTitle.value,
+      stage: stageParams.value,
+      trim: trim.value,
+      track: player.track,
+      audio: player.decodedBuffer,
+      sourceAsset: media.currentAudioId ? { projectId: props.session.id, audioId: media.currentAudioId } : undefined,
+      hasAudio: hasLocalAudio.value,
+      overlay: engine.getOverlay(),
+      resolveImage,
+      suggestedFileName: suggestedFileName.value,
+    },
+    options
+  );
+  if (!result.ok) {
+    toast.warning(result.reason);
+    return;
+  }
+  isExportDialogOpen.value = false;
+  if (result.position === 0) {
+    toast.info('已开始后台导出，可在右下角查看进度');
+  } else {
+    toast.info(`已加入后台导出队列（排队第 ${result.position} 位）`);
+  }
+};
+
+useBusyWindowGuard('music-director', () => (isGenerating.value ? 'director' : null));
 
 const handleKeydownSpace = (event: KeyboardEvent): void => {
   if (event.code !== 'Space' || event.defaultPrevented || event.repeat || event.isComposing) return;
@@ -869,6 +895,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  attachmentRevision++;
   window.removeEventListener('keydown', handleKeydownSpace);
   void flushEdits().catch(projects.report);
   emits('save-draft', props.session.id, {

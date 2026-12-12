@@ -2,7 +2,7 @@ import type { EngineAudioFrame } from '@/types';
 import { hexToRgba, traceRoundedRectPath, drawCoverImageFit } from './foreground-utils';
 
 /**
- * 绘制 3D 悬浮玻璃封面卡（带 8D 微透视偏转、鼓点轻呼吸与光学描边高光）
+ * 绘制 3D 悬浮玻璃封面卡（带 8D 微透视偏转与光学描边高光）
  */
 export const drawCoverFloatingCard = (
   ctx: CanvasRenderingContext2D,
@@ -28,16 +28,14 @@ export const drawCoverFloatingCard = (
   ctx.save();
   ctx.translate(cx, cy + Math.sin(timeSec * 1.15) * 2.4);
 
-  // 随 8D 方位与低频鼓点产生克制的 3D 悬浮透视偏转与呼吸缩放
-  const beatScale = 1 + audio.beat * 0.022;
+  // 随 8D 方位产生轻微的 3D 悬浮透视偏转
   const tiltX = audio.pan * 0.045 + Math.sin(timeSec * 0.7) * 0.012;
   const tiltY = -audio.pan * 0.032 + Math.cos(timeSec * 0.55) * 0.01;
-  ctx.scale(beatScale, beatScale);
   ctx.transform(1, tiltY, tiltX, 1, 0, 0);
 
   // 背后氛围光晕
   const halo = ctx.createRadialGradient(0, 0, half * 0.35, 0, 0, half * 1.55);
-  halo.addColorStop(0, hexToRgba(accent, 0.32 + audio.beat * 0.14));
+  halo.addColorStop(0, hexToRgba(accent, 0.32));
   halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = halo;
   ctx.beginPath();

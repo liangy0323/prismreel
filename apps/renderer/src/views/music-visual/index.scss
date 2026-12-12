@@ -59,7 +59,7 @@
     border-radius: var(--radius-xs);
     background-color: var(--bg-subtle);
     border: 1px solid var(--border-subtle);
-    font-size: 11.5px;
+    font-size: var(--font-size-sm);
     color: var(--text-muted);
     white-space: nowrap;
     flex-shrink: 0;
@@ -157,9 +157,9 @@
     gap: 10px;
     border-radius: var(--radius-md);
     border: 1.5px dashed var(--color-primary);
-    background-color: rgb(11 11 12 / 84%);
+    background-color: var(--stage-mask);
     color: var(--color-primary);
-    font-size: 13.5px;
+    font-size: var(--font-size-base);
     font-weight: 500;
     pointer-events: none;
   }
@@ -170,7 +170,7 @@
     max-height: 100%;
     border-radius: var(--radius-md);
     overflow: hidden;
-    border: 1px solid rgb(255 255 255 / 12%);
+    border: 1px solid var(--stage-edge);
     background-color: var(--bg-stage-frame);
     box-shadow: var(--shadow-card-hover);
     transition:

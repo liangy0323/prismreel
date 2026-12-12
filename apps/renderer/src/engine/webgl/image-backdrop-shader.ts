@@ -4,7 +4,7 @@
  * 严格遵循确定性 `renderAt(t)` 契约：
  * - 按舞台分辨率 `uRes` 与图片原始尺寸 `uBgImageSize` 精确计算等比 `cover / contain` 映射；
  * - 支持构图焦点 `(focalX, focalY)`、静态缩放、暗场压暗、硬件 Mipmap 柔焦、缓慢呼吸推拉、低频鼓点推近与 8D 声场微视差；
- * - 无缝汇入既有 Pass 2 电影后期（Bloom / 35mm 颗粒 / 强拍色散 / 双着色器转场）与 GPU 单 Pass YUV420p 导出管线。
+ * - 无缝汇入既有 Pass 2 电影后期（Bloom / 35mm 颗粒 / 双着色器转场）与 GPU 单 Pass YUV420p 导出管线。
  */
 export const IMAGE_BACKDROP_FRAGMENT_SHADER = `#version 300 es
 precision highp float;
@@ -58,7 +58,7 @@ void main() {
 
   float fitMode = uBgImageLayout.x;
   vec2 focal = clamp(uBgImageLayout.yz, vec2(0.0), vec2(1.0));
-  float baseZoom = clamp(uBgImageLayout.w, 1.0, 2.2);
+  float baseZoom = clamp(uBgImageLayout.w, 0.25, 3.0);
 
   float dim = clamp(uBgImageMotion.x, 0.0, 0.85);
   float blur = clamp(uBgImageMotion.y, 0.0, 1.0);
@@ -76,7 +76,7 @@ void main() {
 
   vec3 col;
 
-  if (fitMode < 0.5) {
+  if (fitMode < 0.5 && baseZoom >= 1.0) {
     // cover 模式：等比铺满整个画幅，围绕焦点锚定且绝不露黑边。
     vec2 baseSpan = stageAspect > imgAspect
       ? vec2(1.0, imgAspect / stageAspect)
@@ -102,9 +102,17 @@ void main() {
     vec2 baseSpan = stageAspect > imgAspect
       ? vec2(stageAspect / imgAspect, 1.0)
       : vec2(1.0, imgAspect / stageAspect);
-    vec2 vis = baseSpan / totalZoom;
+    // 完整显示时采用向外呼吸，保留原图边缘；有余量的方向才允许平移。
+    float relaxedZoom = baseZoom <= 1.0 ? baseZoom / (breathZoom * beatPulse) : totalZoom;
+    vec2 vis = baseSpan / relaxedZoom;
     vec2 panShift = vec2(clamp(uPan, -1.0, 1.0) * 0.018 * parallax, 0.0);
-    vec2 centeredOrigin = (vec2(0.5) - vis * 0.5) + (focal - vec2(0.5)) * 0.25 + panShift;
+    vec2 centeredOrigin = (vec2(0.5) - vis * 0.5);
+    if (baseZoom > 1.0) centeredOrigin += (focal - vec2(0.5)) * 0.25 + panShift;
+    else {
+      vec2 margin = max(vec2(0.0), (vis - vec2(1.0)) * 0.5);
+      vec2 motion = panShift + drift * vec2(sin(uTime * 0.24), cos(uTime * 0.19)) * 0.018;
+      centeredOrigin += clamp(motion, -margin, margin);
+    }
     vec2 texUv = centeredOrigin + screenUv * vis;
 
     bool inside = texUv.x >= 0.0 && texUv.x <= 1.0 && texUv.y >= 0.0 && texUv.y <= 1.0;

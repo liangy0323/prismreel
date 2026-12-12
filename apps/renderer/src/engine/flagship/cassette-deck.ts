@@ -1588,9 +1588,7 @@ export class CassetteDeckSceneRenderer implements FlagshipRenderer {
 
     // 黄金 3/4 商业微距机位（四周留出充裕高级暗房画幅呼吸空间，底部从容托举白色歌词）
     const aspect = targetW / targetH;
-    const baseDist = aspect < 1 ? 16.5 : aspect < 1.35 ? 11.5 : 8.15;
-    const camPunch = state.postFx.enabled ? state.postFx.cameraPunch : 0;
-    const dist = baseDist - (audio.beat * 0.13 + audio.bass * 0.07) * camPunch * scaledIntensity;
+    const dist = aspect < 1 ? 16.5 : aspect < 1.35 ? 11.5 : 8.15;
 
     const orbitAzimuth = -0.5 + audio.pan * 0.08 + Math.sin(timeSec * 0.28) * 0.025;
     const elevation = 0.28 + Math.cos(timeSec * 0.22) * 0.014;
@@ -1672,20 +1670,7 @@ void main() {
   vec2 px = 1.0 / max(uRes, vec2(1.0));
   vec2 centered = uv - 0.5;
   float radial = length(centered);
-  float beatClamped = clamp(uBeat, 0.0, 1.2);
-  float bassClamped = clamp(uBass, 0.0, 1.2);
-
-  float caAmt = (0.0004 + pow(clamp(uBeat, 0.0, 1.0), 1.65) * 0.005) * uChromatic;
-  vec3 col;
-  if (caAmt > 0.00012) {
-    vec2 dir = centered * (radial * 1.45) * caAmt;
-    float r = sampleStage(uv + dir).r;
-    float g = sampleStage(uv).g;
-    float b = sampleStage(uv - dir).b;
-    col = vec3(r, g, b);
-  } else {
-    col = sampleStage(uv);
-  }
+  vec3 col = sampleStage(uv);
 
   if (uBloom > 0.001) {
     vec2 r1 = px * 2.8;
@@ -1700,12 +1685,12 @@ void main() {
     glow += extractHighlight(sampleStage(uv + vec2( 0.0,  r2.y))) * 0.72;
     glow += extractHighlight(sampleStage(uv + vec2( 0.0, -r2.y))) * 0.72;
     glow /= 6.88;
-    col += glow * uBloom * (0.30 + beatClamped * 0.14);
+    col += glow * uBloom * 0.30;
   }
 
-  float fxPresence = clamp(uBloom * 0.5 + uGrain * 0.5 + uCameraPunch * 0.4, 0.0, 1.0);
+  float fxPresence = clamp(uBloom * 0.5 + uGrain * 0.5, 0.0, 1.0);
   if (fxPresence > 0.001) {
-    float vig = smoothstep(1.08, 0.28, radial * (1.10 - bassClamped * 0.04));
+    float vig = smoothstep(1.08, 0.28, radial * 1.10);
     col *= mix(1.0, 0.87 + 0.13 * vig, fxPresence);
   }
   if (abs(uVignetteExtra) > 0.005) {

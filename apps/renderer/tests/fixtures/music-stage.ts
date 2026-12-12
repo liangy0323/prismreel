@@ -20,7 +20,7 @@ export const seed = (): MusicStageParams => ({
   trackTitle: '试验',
   artist: '',
   palette: { bg: '#000011', c1: '#770000', c2: '#003344', accent: '#aaccee' },
-  postFx: { preset: 'cinema', bloom: 0.3, grain: 0.3, chromaticOnBeat: 0.3, cameraPunch: 0.3 },
+  postFx: { preset: 'cinema', bloom: 0.3, grain: 0.3 },
   cover: {
     enabled: false,
     source: 'custom',

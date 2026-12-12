@@ -13,9 +13,10 @@ import type { ValidateDirectorArtifact } from '@/types';
 import { isNonBlankString, isPlainRecord, isPositiveInteger } from './director-values';
 
 /**
- * 容忍围栏中的前导 BOM 和尾逗号，保留字符串值原样。
+ * 计划与动作共用 JSON 解析，容忍前导 BOM 和尾逗号，保留字符串值原样。
+ * 返回值仍须由具体协议校验，格式错误由调用方按任务处理。
  */
-const parseEnvelope = (raw: string): unknown => {
+export const parseDirectorJson = (raw: string): unknown => {
   const source = raw.trim().replace(/"(?:[^"\\]|\\[\s\S])*"|,(?=\s*[}\]])/g, (match) => (match === ',' ? '' : match));
   return JSON.parse(source) as unknown;
 };
@@ -91,7 +92,7 @@ export const parseDirectorOutput = (
 
     let envelope: unknown;
     try {
-      envelope = parseEnvelope(block.content);
+      envelope = parseDirectorJson(block.content);
     } catch {
       reject(block.fence, '动作围栏中的 JSON 无法解析。');
       continue;

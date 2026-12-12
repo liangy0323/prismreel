@@ -247,6 +247,10 @@ export interface MusicImportController {
    */
   lyrics: Ref<MusicLyricLine[]>;
   /**
+   * 是否正在读取或联网匹配歌词
+   */
+  isMatchingLyrics: Ref<boolean>;
+  /**
    * 按需联网匹配歌词
    */
   handleAutoMatchLyrics: (online?: boolean) => Promise<void>;
@@ -273,11 +277,11 @@ export interface MusicImportController {
   /**
    * 将创作输入框的附件应用到工程
    */
-  applyAttachments: (attachments: readonly ComposerAttachment[]) => Promise<void>;
+  applyAttachments: (attachments: readonly ComposerAttachment[]) => Promise<string[]>;
   /**
    * 准备导演生成所需的附件上下文
    */
-  prepareDirectorContext: (attachments: readonly ComposerAttachment[]) => Promise<void>;
+  prepareDirectorContext: (attachments: readonly ComposerAttachment[]) => Promise<string[]>;
   /**
    * 读取文件选择器中的音频
    */

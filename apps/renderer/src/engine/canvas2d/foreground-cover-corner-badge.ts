@@ -16,10 +16,11 @@ export const drawCoverCornerBadge = (
   unit: number,
   accent: string,
   isPortrait: boolean,
-  scale: number
+  scale: number,
+  showTitle = true
 ): void => {
   const badgeH = unit * (isPortrait ? 0.095 : 0.092) * scale;
-  const badgeW = unit * (isPortrait ? 0.44 : 0.345) * scale;
+  const badgeW = showTitle ? unit * (isPortrait ? 0.44 : 0.345) * scale : badgeH * 1.68;
   const halfW = badgeW * 0.5;
   const halfH = badgeH * 0.5;
   const pad = Math.max(14, unit * 0.036);
@@ -57,22 +58,24 @@ export const drawCoverCornerBadge = (
   drawCoverImageFit(ctx, coverImg, thumbX, thumbY, thumbSize, thumbSize);
   ctx.restore();
 
-  // 中部紧凑曲目信息
-  const textX = thumbX + thumbSize + innerPad * 1.15;
   const eqBlockW = badgeH * 0.55;
-  const maxTextW = Math.max(24, x + badgeW - textX - eqBlockW - innerPad);
-  const title = overlay.trackTitle.trim() || 'PrismReel';
-  const sub = overlay.artist.trim() || 'Now Playing';
+  // 隐藏曲名时缩短角标，仅保留封面与脉冲柱，避免再次绘制曲目信息。
+  if (showTitle) {
+    const textX = thumbX + thumbSize + innerPad * 1.15;
+    const maxTextW = Math.max(24, x + badgeW - textX - eqBlockW - innerPad);
+    const title = overlay.trackTitle.trim() || 'PrismReel';
+    const sub = overlay.artist.trim() || 'Now Playing';
 
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(248, 252, 250, 0.94)';
-  ctx.font = `600 ${Math.round(badgeH * 0.255)}px ${SANS_FONT_STACK}`;
-  ctx.fillText(title, textX, cy - badgeH * 0.145, maxTextW);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(248, 252, 250, 0.94)';
+    ctx.font = `600 ${Math.round(badgeH * 0.255)}px ${SANS_FONT_STACK}`;
+    ctx.fillText(title, textX, cy - badgeH * 0.145, maxTextW);
 
-  ctx.fillStyle = 'rgba(218, 232, 226, 0.66)';
-  ctx.font = `500 ${Math.round(badgeH * 0.19)}px ${SANS_FONT_STACK}`;
-  ctx.fillText(sub, textX, cy + badgeH * 0.165, maxTextW);
+    ctx.fillStyle = 'rgba(218, 232, 226, 0.66)';
+    ctx.font = `500 ${Math.round(badgeH * 0.19)}px ${SANS_FONT_STACK}`;
+    ctx.fillText(sub, textX, cy + badgeH * 0.165, maxTextW);
+  }
 
   // 右侧 4 根微型实时频谱脉冲柱
   const eqStartX = x + badgeW - innerPad - eqBlockW + 4;
@@ -84,7 +87,7 @@ export const drawCoverCornerBadge = (
   ctx.fillStyle = accent;
   for (let i = 0; i < barCount; i += 1) {
     const bin = audio.spectrum[Math.min(audio.spectrum.length - 1, i * 5 + 1)] ?? 0.35;
-    const barH = Math.max(badgeH * 0.1, maxBarH * Math.min(1, 0.25 + bin * 0.85 + audio.beat * 0.22));
+    const barH = Math.max(badgeH * 0.1, maxBarH * Math.min(1, 0.25 + bin * 0.85));
     const bx = eqStartX + i * (barW + barGap);
     traceRoundedRectPath(ctx, bx, cy - barH * 0.5, barW, barH, barW * 0.5);
     ctx.fill();

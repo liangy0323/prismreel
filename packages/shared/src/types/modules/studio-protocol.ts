@@ -48,6 +48,10 @@ interface StudioRequestBase {
  */
 export interface StudioTurnRequest extends StudioRequestBase {
   /**
+   * 可选的内存工具会话编号。缺省时仍使用原有工坊协议。
+   */
+  toolSessionId?: string;
+  /**
    * 发起新回合。
    */
   type: 'studio-turn';

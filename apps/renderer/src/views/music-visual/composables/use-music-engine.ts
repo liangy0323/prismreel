@@ -49,11 +49,15 @@ export const useMusicEngine = (options: {
   let engine: MusicVisualEngine | undefined;
   let shaderProbe: MusicVisualEngine | undefined;
   let probes = 0;
+  // 同轮工具和纠错复用试绘上下文。闲置或退出制作台时释放。
+  let probeTimer: ReturnType<typeof setTimeout> | undefined;
   const releaseProbe = () => {
-    if (--probes === 0) {
+    if (--probes || !engine || !shaderProbe) return;
+    probeTimer = setTimeout(() => {
+      if (probes) return;
       shaderProbe?.dispose();
       shaderProbe = undefined;
-    }
+    }, 15000);
   };
   let state: MusicVisualScene | undefined;
   let evaluateScene: ReturnType<typeof createStoryboardEvaluator> | undefined;
@@ -189,13 +193,16 @@ export const useMusicEngine = (options: {
 
     cancelAnimationFrame(frameId);
     engine?.dispose();
+    clearTimeout(probeTimer);
     shaderProbe?.dispose();
     engine = undefined;
   });
 
   const unavailable = (): ShaderCompileResult => ({ ok: false, error: 'WebGL2 舞台不可用。' });
-  const probe = () =>
-    (shaderProbe ??= new MusicVisualEngine(document.createElement('canvas'), document.createElement('canvas')));
+  const probe = () => {
+    clearTimeout(probeTimer);
+    return (shaderProbe ??= new MusicVisualEngine(document.createElement('canvas'), document.createElement('canvas')));
+  };
   return {
     gpuReady,
     renderError,
@@ -203,11 +210,11 @@ export const useMusicEngine = (options: {
     currentFrameReady,
     getOverlay: () => ({ ...overlay }),
     compile: {
-      shader: (shader: string) => {
+      shader: (shader: string, previous?: string, stage?: MusicStageParams) => {
         if (!engine?.isWebGLSupported) return unavailable();
         probes++;
         try {
-          return probe().compileCustomShader(shader);
+          return probe().compileCustomShader(shader, previous, stage);
         } finally {
           releaseProbe();
         }

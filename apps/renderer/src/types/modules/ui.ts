@@ -1,3 +1,4 @@
+import type { MusicImageRole } from '@prismreel/shared';
 import type { Component, MaybeRefOrGetter, Ref } from 'vue';
 
 import type { lucideIcons } from '@/components/base/base-icon/icons';
@@ -261,6 +262,10 @@ export interface ComposerAttachment {
    * 按媒体类型划分的附件类别
    */
   kind: ComposerAttachmentKind;
+  /**
+   * 音乐工坊中用户指定的图片用途，未选择时由导演解析。
+   */
+  imageRole?: MusicImageRole;
   /**
    * 文件大小，单位字节
    */

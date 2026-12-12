@@ -16,7 +16,7 @@ export const DEFAULT_THEME_ACCENT: ThemeAccent = 'cyan';
 export const APP_DARK_BG = '#161618' as const;
 
 /**
- * Electron 窗口外壳使用的底色，与渲染端 theme.scss 的 --body-bg-color 保持一致。
+ * Electron 窗口外壳使用的底色，与渲染端 theme.scss 的 --bg-canvas 保持一致。
  */
 export const THEME_BACKGROUND_COLORS: Record<ThemeMode, string> = {
   dark: APP_DARK_BG,

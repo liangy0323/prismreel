@@ -15,7 +15,7 @@
     border: 1px solid var(--border-default);
     background-color: var(--bg-field);
     color: var(--text-primary);
-    font-size: 13.5px;
+    font-size: var(--font-size-base);
     cursor: pointer;
     user-select: none;
     transition:
@@ -31,7 +31,7 @@
   &--sm &__trigger {
     height: 32px;
     padding: 0 10px;
-    font-size: 13px;
+    font-size: var(--font-size-md);
   }
 
   &--ghost &__trigger {
@@ -140,7 +140,7 @@
     outline: none;
     background: transparent;
     color: var(--text-primary);
-    font-size: 13px;
+    font-size: var(--font-size-md);
 
     &::placeholder {
       color: var(--text-muted);
@@ -193,7 +193,7 @@
   }
 
   &__option-label {
-    font-size: 13.5px;
+    font-size: var(--font-size-base);
     line-height: 1.35;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -201,7 +201,7 @@
   }
 
   &__option-desc {
-    font-size: 11.5px;
+    font-size: var(--font-size-sm);
     color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -216,7 +216,7 @@
   &__empty {
     padding: 18px 12px;
     text-align: center;
-    font-size: 13px;
+    font-size: var(--font-size-md);
     color: var(--text-muted);
   }
 

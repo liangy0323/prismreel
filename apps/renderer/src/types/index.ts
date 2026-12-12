@@ -13,3 +13,4 @@ export type * from './modules/studio';
 export type * from './modules/ui-composables';
 export type * from './modules/music-media';
 export type * from './modules/music-editor';
+export type * from './modules/music-tools';

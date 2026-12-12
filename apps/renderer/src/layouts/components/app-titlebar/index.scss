@@ -35,6 +35,7 @@
   }
 
   &__context {
+    min-width: 0;
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -44,20 +45,25 @@
     -webkit-app-region: no-drag;
   }
 
+  &__project {
+    min-width: 0;
+  }
+
   &__label {
-    font-size: 14px;
+    font-size: var(--font-size-base);
     font-weight: 500;
     color: var(--text-primary);
     white-space: nowrap;
   }
 
   &__meta {
-    font-size: 12px;
+    font-size: var(--font-size-sm);
     color: var(--text-muted);
     white-space: nowrap;
   }
 
   &__right {
+    flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     gap: 10px;

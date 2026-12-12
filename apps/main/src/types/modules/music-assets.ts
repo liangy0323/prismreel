@@ -310,3 +310,25 @@ export interface TrackTags {
    */
   lyrics: string;
 }
+
+/**
+ * LRCLIB 接口返回的单条候选歌词记录
+ */
+export interface LrclibCandidate {
+  /**
+   * 候选曲名
+   */
+  trackName?: unknown;
+  /**
+   * 候选歌手名
+   */
+  artistName?: unknown;
+  /**
+   * 候选曲目时长，单位为秒
+   */
+  duration?: unknown;
+  /**
+   * 带时间戳的 LRC 歌词正文
+   */
+  syncedLyrics?: unknown;
+}

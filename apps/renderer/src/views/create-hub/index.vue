@@ -34,12 +34,13 @@
     <!-- 下半区：分类筛选条与精选场景灵感画廊 -->
     <section class="create-hub__gallery" aria-label="精选场景灵感">
       <div class="create-hub__filter-bar">
-        <div class="create-hub__tabs" role="tablist" aria-label="按场景筛选灵感">
+        <div class="create-hub__tabs" role="tablist" @keydown="handleChoiceKeydown" aria-label="按场景筛选灵感">
           <button
             v-for="tab in filterTabs"
             :key="tab.id"
             type="button"
             role="tab"
+            :tabindex="activeFilter === tab.id ? 0 : -1"
             class="create-hub__tab"
             :class="{ 'create-hub__tab--active': activeFilter === tab.id }"
             :aria-selected="activeFilter === tab.id"
@@ -119,13 +120,11 @@
           </p>
 
           <div class="planned-preview__actions">
-            <button type="button" class="planned-preview__primary-btn" @click="handleEnterMusicStudio">
+            <base-button size="md" variant="primary" @click="handleEnterMusicStudio">
               <span>先体验音乐视效</span>
               <arrow-right :size="14" :stroke-width="1.9" />
-            </button>
-            <button type="button" class="planned-preview__ghost-btn" @click="handleSelectFilter('all')">
-              回到全部精选
-            </button>
+            </base-button>
+            <base-button size="md" variant="secondary" @click="handleSelectFilter('all')"> 回到全部精选 </base-button>
           </div>
         </div>
       </div>
@@ -135,6 +134,7 @@
 </template>
 
 <script setup lang="ts">
+import { handleChoiceKeydown } from '@/utils';
 import { ArrowRight, ChevronRight, Play } from '@lucide/vue';
 import PersonalTemplates from './personal-templates.vue';
 import type { GalleryFilterId, InspirationDemoItem, StudioCardItem } from '@/types';

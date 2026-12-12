@@ -251,8 +251,21 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
 
   let activeSession: ActiveExportSession | null = null;
   let lastExportedFilePath: string | null = null;
+  const recentExportedPaths: string[] = [];
+  const MAX_RECENT_EXPORTED_PATHS = 24;
   let sessionCounter = 0;
   const approvedSavePaths = new Set<string>();
+
+  const recordExportedFilePath = (filePath: string): void => {
+    const normalized = normalize(filePath);
+    lastExportedFilePath = filePath;
+    const existing = recentExportedPaths.indexOf(normalized);
+    if (existing !== -1) recentExportedPaths.splice(existing, 1);
+    recentExportedPaths.push(normalized);
+    if (recentExportedPaths.length > MAX_RECENT_EXPORTED_PATHS) {
+      recentExportedPaths.shift();
+    }
+  };
 
   /**
    * 登记经主进程原生保存对话框确认的输出路径白名单（最多保留最近 32 条防无界增长）
@@ -289,9 +302,17 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
   };
 
   /**
-   * 查询最近一次成功落盘的 MP4 路径（供 `revealFile` 安全白名单校验）
+   * 查询最近一次成功落盘的 MP4 路径（供单测与兼容调用使用）
    */
   const getLastExportedFilePath = (): string | null => lastExportedFilePath;
+
+  /**
+   * 检查目标路径是否在近期成功导出的成片白名单内（支持队列中多条已完成成片分别定位）
+   */
+  const isRecentExportedFilePath = (targetPath: string): boolean => {
+    if (!targetPath) return false;
+    return recentExportedPaths.includes(normalize(targetPath));
+  };
 
   /**
    * 取消当前正在准备或编码中的导出会话，仅清理本次任务的临时文件
@@ -631,7 +652,7 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
           try {
             await cleanupTaskTempFiles(session.tempAudioPath, null);
             const fileSizeBytes = await commitTempExportFile(session.tempOutputPath!, finalOutputPath);
-            lastExportedFilePath = finalOutputPath;
+            recordExportedFilePath(finalOutputPath);
             safePostPortMessage(session.port, {
               type: 'done',
               outputPath: finalOutputPath,
@@ -750,6 +771,7 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
   return {
     registerApprovedSavePath,
     getLastExportedFilePath,
+    isRecentExportedFilePath,
     hasActiveExport,
     startExportSession,
     cancelActiveExport,

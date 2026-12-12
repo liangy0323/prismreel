@@ -1,4 +1,4 @@
-import { MUSIC_VISUAL_FLAGSHIPS, MUSIC_VISUAL_FLAGSHIP_SHADER_IDS } from '@prismreel/shared';
+import { DEFAULT_MUSIC_POST_FX, MUSIC_VISUAL_FLAGSHIPS, MUSIC_VISUAL_FLAGSHIP_SHADER_IDS } from '@prismreel/shared';
 import type { MusicStageParams, WorkspaceSession } from '@/types';
 
 /**
@@ -31,13 +31,7 @@ export const createDefaultStageParams = (
     audioFxPreset: 'off',
     audioFxIntensity: 0.72,
     playbackRate: 0.86,
-    postFx: {
-      preset: 'cinema',
-      bloom: 0.44,
-      grain: 0.28,
-      chromaticOnBeat: 0.24,
-      cameraPunch: 0.4,
-    },
+    postFx: { ...DEFAULT_MUSIC_POST_FX },
     cover: {
       enabled: false,
       source: 'custom',

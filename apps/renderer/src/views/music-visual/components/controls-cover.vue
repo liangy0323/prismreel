@@ -77,21 +77,26 @@
       <!-- 3 种融合形态 -->
       <div class="controls-cover__group">
         <span class="controls-cover__label">前景融合形态</span>
-        <div class="controls-cover__style-grid" role="radiogroup" aria-label="智能封面形态">
-          <div
+        <div
+          class="controls-cover__style-grid"
+          role="radiogroup"
+          @keydown="handleChoiceKeydown"
+          aria-label="智能封面形态"
+        >
+          <button
+            type="button"
             v-for="item in COVER_STYLE_PRESETS"
             :key="item.id"
             role="radio"
-            tabindex="0"
+            :tabindex="props.cover.style === item.id ? 0 : -1"
             class="controls-cover__style-card"
             :class="{ 'controls-cover__style-card--active': props.cover.style === item.id }"
             :aria-checked="props.cover.style === item.id"
             @click="emits('select-cover-style', item.id)"
-            @keydown.enter.prevent="emits('select-cover-style', item.id)"
           >
             <span class="controls-cover__style-name">{{ item.label }}</span>
             <span class="controls-cover__style-desc">{{ item.subtitle }}</span>
-          </div>
+          </button>
         </div>
       </div>
 
@@ -99,18 +104,16 @@
       <div class="controls-cover__group">
         <span class="controls-cover__label">落位锚点</span>
         <div class="controls-cover__anchor-pills">
-          <div
+          <button
+            type="button"
             v-for="opt in COVER_ANCHOR_OPTIONS"
             :key="opt.id"
-            role="button"
-            tabindex="0"
             class="controls-cover__anchor-pill"
             :class="{ 'controls-cover__anchor-pill--active': props.cover.anchor === opt.id }"
             @click="emits('select-cover-anchor', opt.id)"
-            @keydown.enter.prevent="emits('select-cover-anchor', opt.id)"
           >
             {{ opt.label }}
-          </div>
+          </button>
         </div>
       </div>
 
@@ -144,19 +147,17 @@
       </div>
 
       <div class="controls-cover__candidates" aria-label="候选封面图">
-        <div
+        <button
+          type="button"
           v-for="cand in props.coverCandidates"
           :key="cand.id"
-          role="button"
-          tabindex="0"
           class="controls-cover__cand-item"
           :class="{ 'controls-cover__cand-item--active': cand.id === props.cover.candidateId }"
           :title="cand.attribution ? `${cand.title} · ${cand.attribution}` : cand.title"
           @click="emits('select-cover-candidate', cand)"
-          @keydown.enter.prevent="emits('select-cover-candidate', cand)"
         >
           <img :src="cand.dataUrl" :alt="cand.title" class="controls-cover__cand-img" />
-        </div>
+        </button>
       </div>
 
       <p v-if="props.coverStatusMessage" class="controls-cover__note" role="status">{{ props.coverStatusMessage }}</p>
@@ -166,6 +167,7 @@
 </template>
 
 <script setup lang="ts">
+import { handleChoiceKeydown } from '@/utils';
 import type { MusicCoverAnchor, MusicCoverAsset, MusicCoverCandidate, MusicCoverStyle } from '@/types';
 
 import { COVER_ANCHOR_OPTIONS, COVER_STYLE_PRESETS } from '../data/preview';

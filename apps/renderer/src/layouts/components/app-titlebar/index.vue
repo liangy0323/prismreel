@@ -1,22 +1,20 @@
 <template>
   <header class="app-titlebar">
     <div class="app-titlebar__left">
-      <div
+      <button
+        type="button"
         v-if="props.showBackAction"
         class="app-titlebar__back-btn"
         title="返回创作大厅"
         aria-label="返回创作大厅"
-        role="button"
-        tabindex="0"
         @click="emits('back')"
-        @keydown.enter.prevent="emits('back')"
-        @keydown.space.prevent="emits('back')"
       >
         <arrow-left :size="15" :stroke-width="1.9" />
-      </div>
+      </button>
 
       <div class="app-titlebar__context">
-        <span class="app-titlebar__label">{{ props.contextLabel }}</span>
+        <div v-if="props.isProject" id="project-title-slot" class="app-titlebar__project" />
+        <span v-else class="app-titlebar__label">{{ props.contextLabel }}</span>
         <span v-if="props.contextMeta" class="app-titlebar__meta u-tabular">{{ props.contextMeta }}</span>
       </div>
     </div>
@@ -86,6 +84,10 @@ import { toast } from '@/composables';
 import { getElectronApi } from '@/utils';
 
 interface Props {
+  /**
+   * 工程页由制作台提供可编辑标题和保存反馈
+   */
+  isProject: boolean;
   /**
    * 当前页面或工程名称
    */

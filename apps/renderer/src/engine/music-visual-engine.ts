@@ -1,11 +1,12 @@
 import { DEFAULT_MUSIC_VISUAL_SCENE } from '@prismreel/shared';
-import type { MusicVisualScene, StageCompositionMetrics } from '@prismreel/shared';
+import type { MusicStageParams, MusicVisualScene, StageCompositionMetrics } from '@prismreel/shared';
 
 import type { EngineAudioFrame, ForegroundOverlayContext, ShaderCompileResult, ShaderTransitionSpec } from '@/types';
 
 import { ForegroundCanvasRenderer } from './canvas2d/foreground-renderer';
 import { sampleStageCompositionMetrics } from './cover/cover-composer';
 import { resolveStageResolution } from './render-dimensions';
+import { createPostFxForPreset } from './webgl/post-fx';
 import { DEFAULT_PREVIEW_AUDIO_SAMPLE, WebGLShaderRenderer } from './webgl/shader-renderer';
 
 /**
@@ -59,8 +60,15 @@ export class MusicVisualEngine {
    * 编译校验自定义 GLSL 300 es 片段着色器（供 AI 视觉导演自检修复闭环使用）
    *
    * @param fragmentSource GLSL 300 es 片段着色器源码
+   * @param previous 重写前的源码，仅替换已有着色器时比较采样帧
+   * @param stage 取目标舞台的合成方式、画幅和色板，避免依赖用户素材
    */
-  public compileCustomShader(fragmentSource: string): ShaderCompileResult {
+  public compileCustomShader(fragmentSource: string, previous?: string, stage?: MusicStageParams): ShaderCompileResult {
+    // 新光效还要通过实际叠加入口的链接检查，避免原始程序通过但合成时缺层。
+    if (stage?.shaderId === 'image-backdrop' && fragmentSource !== previous) {
+      const overlay = this.bgRenderer.compileProgram('overlay-probe', fragmentSource, true);
+      if (!overlay.ok) return overlay;
+    }
     const result = this.bgRenderer.compileProgram('custom', fragmentSource);
     const gl = this.bgRenderer.getContext();
     if (!result.ok || !gl) return result;
@@ -72,12 +80,56 @@ export class MusicVisualEngine {
         160,
         90
       );
-      return drawn && !gl.isContextLost() && gl.getError() === gl.NO_ERROR
-        ? result
-        : { ok: false, error: '自定义 GLSL 未能通过 WebGL2 试绘。' };
+      if (!drawn || gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+        return { ok: false, error: '自定义 GLSL 未能通过 WebGL2 试绘。' };
+      }
+      if (previous === fragmentSource || (!previous && stage?.shaderId !== 'image-backdrop')) return result;
+      const current = this.sampleShaderFrames(gl, fragmentSource, stage);
+      // 滤色只看 RGB。全黑即使输出不透明，叠在图片上也没有效果。
+      const mask = stage?.shaderId === 'image-backdrop' ? 0x00ffffff : 0xffffffff;
+      if (stage?.shaderId === 'image-backdrop' && !current.some((frame) => frame.some((pixel) => (pixel & mask) !== 0)))
+        return { ok: false, error: '光效在静音和强拍试绘中均为全黑，未能在底图上产生可见变化。' };
+      if (!previous) return result;
+      // 旧源码无法编译时没有可比的基准，允许新程序修复损坏的舞台。
+      if (!this.bgRenderer.compileProgram('custom', previous).ok) return result;
+      const baseline = this.sampleShaderFrames(gl, previous, stage);
+      const changed = current.some((frame, i) => frame.some((pixel, j) => ((pixel ^ baseline[i][j]) & mask) !== 0));
+      return changed ? result : { ok: false, error: '静音和强拍采样帧均未检测到像素变化，请检查实际绘制逻辑。' };
     } catch {
       return { ok: false, error: '自定义 GLSL 未能通过 WebGL2 试绘。' };
     }
+  }
+
+  /**
+   * 在独立试绘画布上对比同一组输入，关闭后期，只读着色器自身的输出。
+   * 小帧采样可能漏掉仅在其他时刻、音频条件或更高分辨率下才出现的变化。
+   */
+  private sampleShaderFrames(gl: WebGL2RenderingContext, source: string, stage?: MusicStageParams): Uint32Array[] {
+    const scene: MusicVisualScene = {
+      ...DEFAULT_MUSIC_VISUAL_SCENE,
+      shaderId: 'custom',
+      customFragmentShader: source,
+      aspectRatio: stage?.aspectRatio ?? DEFAULT_MUSIC_VISUAL_SCENE.aspectRatio,
+      palette: stage
+        ? { ...stage.palette, c3: stage.palette.c3 ?? stage.palette.c2 }
+        : DEFAULT_MUSIC_VISUAL_SCENE.palette,
+      postFx: createPostFxForPreset('clean'),
+    };
+    const { bgWidth, bgHeight } = resolveStageResolution(scene.aspectRatio);
+    const width = bgWidth / 6;
+    const height = bgHeight / 6;
+    const samples = [
+      { time: 0, audio: { bass: 0, mid: 0, high: 0, beat: 0, pan: 0 } },
+      { time: 1.5, audio: { bass: 1, mid: 0.65, high: 0.8, beat: 1, pan: 0.4 } },
+    ];
+    return samples.map(({ time, audio }) => {
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      const drawn = this.bgRenderer.renderFrame(scene, time, audio, width, height);
+      const pixels = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      if (!drawn || gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error('试绘帧读取失败。');
+      return new Uint32Array(pixels.buffer);
+    });
   }
 
   /**

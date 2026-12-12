@@ -1,246 +1,161 @@
 <template>
-  <base-dialog
-    v-model="visible"
-    :title="dialogTitle"
-    :width="536"
-    :show-close="!isExporting"
-    :close-on-click-modal="!isExporting"
-    :close-on-press-escape="!isExporting"
-  >
+  <base-dialog v-model="visible" title="导出无水印 MP4" :width="536">
     <div class="export-dialog">
-      <template v-if="props.status === 'idle' || props.status === 'error'">
-        <div class="export-dialog__summary">
-          <div class="export-dialog__summary-row">
-            <span class="export-dialog__summary-label">导出规格</span>
-            <span class="export-dialog__summary-value u-tabular">
-              {{ props.aspectRatio }} · {{ resolvedDims.width }}×{{ resolvedDims.height }} · {{ selectedFps }}fps ·
-              {{ estimatedSizeLabel }}
-            </span>
-          </div>
-          <div class="export-dialog__summary-row">
-            <span class="export-dialog__summary-label">导出片段</span>
-            <span class="export-dialog__summary-value u-tabular">{{ clipRangeLabel }}</span>
-          </div>
-          <div class="export-dialog__summary-row">
-            <span class="export-dialog__summary-label">音轨混流</span>
-            <span class="export-dialog__summary-value">{{ audioSummaryLabel }}</span>
-          </div>
+      <div class="export-dialog__summary">
+        <div class="export-dialog__summary-row">
+          <span class="export-dialog__summary-label">导出规格</span>
+          <span class="export-dialog__summary-value u-tabular">
+            {{ props.aspectRatio }} · {{ resolvedDims.width }}×{{ resolvedDims.height }} · {{ selectedFps }}fps ·
+            {{ estimatedSizeLabel }}
+          </span>
         </div>
+        <div class="export-dialog__summary-row">
+          <span class="export-dialog__summary-label">导出片段</span>
+          <span class="export-dialog__summary-value u-tabular">{{ clipRangeLabel }}</span>
+        </div>
+        <div class="export-dialog__summary-row">
+          <span class="export-dialog__summary-label">音轨混流</span>
+          <span class="export-dialog__summary-value">{{ audioSummaryLabel }}</span>
+        </div>
+      </div>
 
-        <p class="export-dialog__hint">
-          <base-icon icon="ShieldCheck" :size="14" class="export-dialog__hint-icon" aria-hidden="true" />
-          <span>本地 FFmpeg 确定性逐帧合成直出（H.264 + AAC），自动隐藏平台安全区，100% 零水印。</span>
-        </p>
+      <p class="export-dialog__hint">
+        <base-icon icon="ShieldCheck" :size="14" class="export-dialog__hint-icon" aria-hidden="true" />
+        <span>
+          本地 FFmpeg 确定性逐帧合成直出（H.264 + AAC），自动隐藏平台安全区，100%
+          零水印；提交后转入后台导出，可继续创作。
+        </span>
+      </p>
 
+      <div
+        v-if="pendingCount > 0"
+        class="export-dialog__queue-banner"
+        :class="{ 'export-dialog__queue-banner--full': isQueueFull }"
+        :role="isQueueFull ? 'alert' : 'status'"
+      >
+        <div class="export-dialog__queue-copy">
+          <base-icon
+            :icon="isQueueFull ? 'CircleAlert' : 'Info'"
+            :size="14"
+            class="export-dialog__queue-icon"
+            aria-hidden="true"
+          />
+          <span class="u-tabular">{{ queueBannerText }}</span>
+        </div>
+        <base-button variant="ghost" size="xs" @click="handleInspectTasks">
+          {{ isQueueFull ? '管理队列' : '查看任务' }}
+        </base-button>
+      </div>
+
+      <div class="export-dialog__group">
+        <span class="export-dialog__label">输出分辨率</span>
+        <base-segmented
+          v-model="selectedResolution"
+          label="输出分辨率"
+          size="md"
+          :options="resolutionOptions"
+          class="export-dialog__segmented-2"
+        />
+      </div>
+
+      <div class="export-dialog__row-grid">
         <div class="export-dialog__group">
-          <span class="export-dialog__label">输出分辨率</span>
+          <span class="export-dialog__label">帧率</span>
           <base-segmented
-            v-model="selectedResolution"
-            label="输出分辨率"
+            v-model="selectedFps"
+            label="输出帧率"
             size="md"
-            :options="resolutionOptions"
+            :options="fpsOptions"
             class="export-dialog__segmented-2"
           />
         </div>
 
-        <div class="export-dialog__row-grid">
-          <div class="export-dialog__group">
-            <span class="export-dialog__label">帧率</span>
-            <base-segmented
-              v-model="selectedFps"
-              label="输出帧率"
-              size="md"
-              :options="fpsOptions"
-              class="export-dialog__segmented-2"
-            />
-          </div>
-
-          <div class="export-dialog__group">
-            <span class="export-dialog__label">画质编码</span>
-            <base-segmented
-              v-model="selectedQuality"
-              label="画质编码档位"
-              size="md"
-              :options="qualityOptions"
-              class="export-dialog__segmented-3"
-            />
-          </div>
-        </div>
-
-        <div class="export-dialog__accel-row">
-          <div class="export-dialog__accel-info">
-            <base-icon
-              icon="Zap"
-              :size="14"
-              class="export-dialog__accel-icon"
-              :class="{ 'export-dialog__accel-icon--active': preferHardwareEncoder }"
-              aria-hidden="true"
-            />
-            <span class="export-dialog__accel-text">{{ accelStatusLabel }}</span>
-          </div>
-          <base-switch
-            v-model="preferHardwareEncoder"
-            :disabled="!hasHardware || isProbing"
-            aria-label="开启硬件加速编码"
-          />
-        </div>
-
-        <div v-if="!props.audio" class="export-dialog__group">
-          <span class="export-dialog__label">纯视觉导出时长（尚未导入音频）</span>
+        <div class="export-dialog__group">
+          <span class="export-dialog__label">画质编码</span>
           <base-segmented
-            v-model="noAudioDurationSec"
-            label="纯视觉导出时长"
+            v-model="selectedQuality"
+            label="画质编码档位"
             size="md"
-            :options="noAudioDurationOptions"
+            :options="qualityOptions"
             class="export-dialog__segmented-3"
           />
         </div>
+      </div>
 
-        <div class="export-dialog__group">
-          <div class="export-dialog__label-row">
-            <label class="export-dialog__label" for="export-output-path">保存位置</label>
-            <base-button variant="ghost" size="xs" @click="handleOpenExportSettings">修改默认目录</base-button>
-          </div>
-          <div class="export-dialog__path-box">
-            <base-input
-              id="export-output-path"
-              v-model="customOutputPath"
-              type="text"
-              readonly
-              size="sm"
-              class="export-dialog__path-input"
-              :placeholder="defaultPathPlaceholder"
-              :title="customOutputPath || defaultPathPlaceholder"
-              @click="handlePickPath"
-            />
-            <base-button v-if="customOutputPath" size="xs" variant="ghost" @click="customOutputPath = ''"
-              >恢复默认目录</base-button
-            >
-            <base-button variant="secondary" size="sm" @click="handlePickPath">
-              <base-icon icon="FolderOpen" :size="13" aria-hidden="true" />
-              <span>另选位置</span>
-            </base-button>
-          </div>
+      <div class="export-dialog__accel-row">
+        <div class="export-dialog__accel-info">
+          <base-icon
+            icon="Zap"
+            :size="14"
+            class="export-dialog__accel-icon"
+            :class="{ 'export-dialog__accel-icon--active': preferHardwareEncoder }"
+            aria-hidden="true"
+          />
+          <span class="export-dialog__accel-text">{{ accelStatusLabel }}</span>
         </div>
+        <base-switch
+          v-model="preferHardwareEncoder"
+          :disabled="!hasHardware || isProbing"
+          aria-label="开启硬件加速编码"
+        />
+      </div>
 
-        <div v-if="props.errorMessage" class="export-dialog__error" role="alert">
-          <base-icon icon="CircleAlert" :size="14" aria-hidden="true" />
-          <span>{{ props.errorMessage }}</span>
+      <div v-if="!props.audio" class="export-dialog__group">
+        <span class="export-dialog__label">纯视觉导出时长（尚未导入音频）</span>
+        <base-segmented
+          v-model="noAudioDurationSec"
+          label="纯视觉导出时长"
+          size="md"
+          :options="noAudioDurationOptions"
+          class="export-dialog__segmented-3"
+        />
+      </div>
+
+      <div class="export-dialog__group">
+        <div class="export-dialog__label-row">
+          <label class="export-dialog__label" for="export-output-path">保存位置</label>
+          <base-button variant="ghost" size="xs" @click="handleOpenExportSettings">修改默认目录</base-button>
         </div>
-      </template>
-
-      <template v-else-if="props.status === 'exporting'">
-        <div class="export-dialog__progress-head">
-          <div class="export-dialog__phase">
-            <base-loading :size="15" />
-            <span>{{ phaseStatusText }}</span>
-          </div>
-          <span class="export-dialog__percent u-tabular">{{ formattedPercent }}</span>
+        <div class="export-dialog__path-box">
+          <base-input
+            id="export-output-path"
+            v-model="customOutputPath"
+            type="text"
+            readonly
+            size="sm"
+            class="export-dialog__path-input"
+            :placeholder="defaultPathPlaceholder"
+            :title="customOutputPath || defaultPathPlaceholder"
+            @click="handlePickPath"
+          />
+          <base-button v-if="customOutputPath" size="xs" variant="ghost" @click="customOutputPath = ''">
+            恢复默认目录
+          </base-button>
+          <base-button variant="secondary" size="sm" @click="handlePickPath">
+            <base-icon icon="FolderOpen" :size="13" aria-hidden="true" />
+            <span>另选位置</span>
+          </base-button>
         </div>
-
-        <div class="export-dialog__bar-track" role="progressbar" :aria-valuenow="Math.round(progressPercent)">
-          <div class="export-dialog__bar-fill" :style="{ width: `${Math.min(100, Math.max(2, progressPercent))}%` }" />
-        </div>
-
-        <div class="export-dialog__metrics">
-          <div class="export-dialog__metric">
-            <span class="export-dialog__metric-label">编码进度</span>
-            <span class="export-dialog__metric-value u-tabular">
-              {{ props.progress?.encodedFrames ?? 0 }} / {{ props.progress?.totalFrames ?? estimatedTotalFrames }} 帧
-            </span>
-          </div>
-          <div class="export-dialog__metric">
-            <span class="export-dialog__metric-label">实时速度</span>
-            <span class="export-dialog__metric-value u-tabular">
-              {{
-                props.progress && props.progress.fpsAchieved > 0
-                  ? `${props.progress.fpsAchieved.toFixed(1)} fps`
-                  : '测速中…'
-              }}
-            </span>
-          </div>
-          <div class="export-dialog__metric">
-            <span class="export-dialog__metric-label">预计剩余</span>
-            <span class="export-dialog__metric-value u-tabular">{{ etaLabel }}</span>
-          </div>
-        </div>
-
-        <p class="export-dialog__sub-note">
-          {{ props.progress?.encoderLabel || '正在准备编码器' }}
-          <template v-if="props.progress">
-            · {{ props.progress.pixelFormat === 'yuv420p' ? 'GPU YUV420p' : 'RGBA' }} · 6 帧背压</template
-          >
-        </p>
-      </template>
-
-      <template v-else-if="props.status === 'done' && props.result">
-        <div class="export-dialog__done-hero">
-          <span class="export-dialog__done-badge">
-            <base-icon icon="Check" :size="18" :stroke-width="2.4" aria-hidden="true" />
-          </span>
-          <div class="export-dialog__done-copy">
-            <p class="export-dialog__done-title">无水印成片已保存至本地</p>
-            <p class="export-dialog__done-sub u-tabular">
-              {{ props.result.width }}×{{ props.result.height }} · {{ props.result.fps }}fps ·
-              {{ formatBytes(props.result.fileSizeBytes) }} · 用时 {{ (props.result.durationMs / 1000).toFixed(1) }}s ·
-              {{ props.result.encoderLabel }}
-            </p>
-          </div>
-        </div>
-
-        <div class="export-dialog__result-path" :title="props.result.outputPath">
-          <base-icon icon="Film" :size="14" class="export-dialog__result-icon" aria-hidden="true" />
-          <span class="export-dialog__result-text">{{ props.result.outputPath }}</span>
-        </div>
-      </template>
+      </div>
     </div>
 
     <template #footer>
-      <template v-if="props.status === 'idle' || props.status === 'error'">
-        <base-button variant="secondary" @click="visible = false">取消</base-button>
-        <base-button variant="primary" @click="handleConfirmStart">
-          <base-icon icon="Download" :size="14" aria-hidden="true" />
-          <span>开始导出 MP4</span>
-        </base-button>
-      </template>
-
-      <template v-else-if="props.status === 'exporting'">
-        <base-button variant="danger" @click="emits('cancel')">取消导出</base-button>
-      </template>
-
-      <template v-else-if="props.status === 'done'">
-        <base-button
-          variant="secondary"
-          @click="
-            customOutputPath = '';
-            emits('reset');
-          "
-          >再次导出</base-button
-        >
-        <base-button variant="secondary" @click="visible = false">完成</base-button>
-        <base-button v-if="props.result" variant="primary" @click="handleReveal(props.result.outputPath)">
-          <base-icon icon="FolderOpen" :size="14" aria-hidden="true" />
-          <span>在文件夹中查看</span>
-        </base-button>
-      </template>
+      <base-button variant="secondary" @click="visible = false">取消</base-button>
+      <base-button variant="primary" :disabled="isQueueFull" @click="handleConfirmStart">
+        <base-icon icon="Download" :size="14" aria-hidden="true" />
+        <span>{{ submitButtonLabel }}</span>
+      </base-button>
     </template>
   </base-dialog>
 </template>
 
 <script setup lang="ts">
-import { toast } from '@/composables';
-import { getElectronApi } from '@/utils';
-import { useSettingsStore } from '@/stores';
 import type { ExportCapabilities, ExportQualityPreset, ExportResolutionPreset } from '@prismreel/shared';
-import type {
-  AspectRatio,
-  ExportDialogAudioSummary,
-  ExportDialogStartPayload,
-  ExportDialogStatus,
-  ExportProgressSnapshot,
-  ExportRunResult,
-  SegmentedOption,
-} from '@/types';
+
+import { toast } from '@/composables';
+import { MAX_PENDING_EXPORT_TASKS, useExportTasksStore, useSettingsStore } from '@/stores';
+import type { AspectRatio, ExportDialogAudioSummary, ExportDialogStartPayload, SegmentedOption } from '@/types';
+import { getElectronApi } from '@/utils';
 
 interface Props {
   /**
@@ -257,52 +172,25 @@ interface Props {
    * 默认建议导出文件名
    */
   suggestedFileName: string;
-
-  /**
-   * 导出弹窗状态机
-   */
-  status: ExportDialogStatus;
-
-  /**
-   * 导出中进度快照
-   */
-  progress: ExportProgressSnapshot | null;
-
-  /**
-   * 导出完成后的成片结果
-   */
-  result: ExportRunResult | null;
-
-  /**
-   * 导出异常提示文案
-   */
-  errorMessage?: string;
 }
 
 interface Emits {
   /**
-   * 按选定参数启动导出
+   * 按选定参数将导出任务提交至全局后台队列
    */
   start: [payload: ExportDialogStartPayload];
-  /**
-   * 中止本次导出
-   */
-  cancel: [];
-  /**
-   * 返回导出设置
-   */
-  reset: [];
 }
 
 const visible = defineModel<boolean>({ default: false });
 const props = withDefaults(defineProps<Props>(), {
   audio: undefined,
-  errorMessage: '',
 });
 const emits = defineEmits<Emits>();
 
 const settingsStore = useSettingsStore();
+const exportTasks = useExportTasksStore();
 const { exportDirectory } = storeToRefs(settingsStore);
+const { pendingCount, isQueueFull } = storeToRefs(exportTasks);
 
 const selectedResolution = ref<ExportResolutionPreset>('1080p');
 const selectedFps = ref<30 | 60>(30);
@@ -313,11 +201,13 @@ const customOutputPath = ref('');
 watch([visible, () => props.suggestedFileName, () => props.aspectRatio], () => {
   customOutputPath.value = '';
 });
+
 const exportApi = getElectronApi()?.export;
 const capabilities = shallowRef<ExportCapabilities>();
 const isProbing = ref(false);
 const hasHardware = computed(() => Boolean(capabilities.value?.preferredEncoder.isHardware));
 let probeRevision = 0;
+
 watch(visible, async (open) => {
   const revision = ++probeRevision;
   if (!open || !exportApi) {
@@ -339,6 +229,7 @@ watch(visible, async (open) => {
     if (revision === probeRevision) isProbing.value = false;
   }
 });
+
 onBeforeUnmount(() => {
   probeRevision += 1;
 });
@@ -365,14 +256,6 @@ const noAudioDurationOptions: readonly SegmentedOption<number>[] = [
   { value: 30, label: '30 秒' },
 ];
 
-const isExporting = computed(() => props.status === 'exporting');
-
-const dialogTitle = computed(() => {
-  if (props.status === 'exporting') return '正在导出高清 MP4';
-  if (props.status === 'done') return '高清 MP4 导出完成';
-  return '导出无水印 MP4';
-});
-
 const resolvedDims = computed(() => {
   const shortEdge = selectedResolution.value === '1080p' ? 1080 : 720;
   const longEdge = selectedResolution.value === '1080p' ? 1920 : 1280;
@@ -386,8 +269,6 @@ const resolvedDims = computed(() => {
 });
 
 const effectiveDurationSec = computed(() => props.audio?.durationSec ?? noAudioDurationSec.value);
-
-const estimatedTotalFrames = computed(() => Math.max(1, Math.round(effectiveDurationSec.value * selectedFps.value)));
 
 const estimatedSizeLabel = computed(() => {
   const is60 = selectedFps.value === 60;
@@ -421,6 +302,7 @@ const defaultPathPlaceholder = computed(() => {
   const separator = dir.includes('\\') ? '\\' : '/';
   return dir ? dir.replace(/[\\/]+$/, '') + separator + props.suggestedFileName : props.suggestedFileName;
 });
+
 const accelStatusLabel = computed(() => {
   if (isProbing.value) return '正在探测本机编码器…';
   if (!exportApi) return '在桌面端查看本机编码能力';
@@ -430,31 +312,19 @@ const accelStatusLabel = computed(() => {
     : 'CPU 软件编码 · libx264';
 });
 
-const progressPercent = computed(() => props.progress?.percent ?? 0);
-const formattedPercent = computed(() => `${progressPercent.value.toFixed(1)}%`);
-
-const phaseStatusText = computed(() => {
-  const phase = props.progress?.phase;
-  if (phase === 'preparing-audio') return '正在离线混流音频并应用首尾淡入淡出…';
-  if (phase === 'finalizing') return '正在封装 MP4 与写入 faststart 快启索引…';
-  return '正在逐帧写入本地 FFmpeg 编码管道…';
+const queueBannerText = computed(() => {
+  if (isQueueFull.value) {
+    return `后台队列已满（${pendingCount.value}/${MAX_PENDING_EXPORT_TASKS}），请等待部分完成或取消后再提交。`;
+  }
+  const remain = MAX_PENDING_EXPORT_TASKS - pendingCount.value;
+  return `已有 ${pendingCount.value} 个任务在后台导出，新任务将自动排队（还可添加 ${remain} 个）。`;
 });
 
-const etaLabel = computed(() => {
-  const eta = props.progress?.etaSec;
-  if (eta === null || eta === undefined || !Number.isFinite(eta)) return '测算中…';
-  if (eta < 1) return '即将完成';
-  if (eta < 60) return `约 ${Math.ceil(eta)} 秒`;
-  const mins = Math.floor(eta / 60);
-  const secs = Math.ceil(eta % 60);
-  return `约 ${mins} 分 ${secs} 秒`;
+const submitButtonLabel = computed(() => {
+  if (isQueueFull.value) return '导出队列已满';
+  if (pendingCount.value > 0) return '加入导出队列';
+  return '开始导出 MP4';
 });
-
-const formatBytes = (bytes: number): string => {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-};
 
 const handlePickPath = async (): Promise<void> => {
   if (!exportApi) {
@@ -468,15 +338,18 @@ const handlePickPath = async (): Promise<void> => {
     toast.error('无法选择保存路径。');
   }
 };
-const handleReveal = async (outputPath: string): Promise<void> => {
-  if (!(await exportApi?.revealFile(outputPath).catch(() => false))) toast.warning('无法定位导出文件。');
-};
 
 const handleOpenExportSettings = (): void => {
   settingsStore.openSettings('export');
 };
 
+const handleInspectTasks = (): void => {
+  visible.value = false;
+  exportTasks.openPanel();
+};
+
 const handleConfirmStart = (): void => {
+  if (isQueueFull.value) return;
   emits('start', {
     resolution: selectedResolution.value,
     fps: selectedFps.value,

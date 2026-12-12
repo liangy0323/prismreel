@@ -14,6 +14,7 @@ import type {
   MusicStageParams,
   WorkspaceSession,
   MusicImportController,
+  MusicAssetsController,
 } from '@/types';
 
 /**
@@ -27,7 +28,7 @@ export const useMusicImport = (
     flushEdits: (force?: boolean) => Promise<void>;
     cancelCoverLookup: () => void;
     resetTrackCover: () => void;
-    importReference: (source: File | string) => Promise<unknown>;
+    importReference: MusicAssetsController['importReference'];
     handleUploadBackgroundImage: (file: File) => Promise<void>;
   }
 ): MusicImportController => {
@@ -45,8 +46,12 @@ export const useMusicImport = (
   const waveformPeaks = ref<number[]>([]);
   const waveformStatus = ref('');
   let audioGeneration = 0;
+  let rejectedGeneration = -1;
   let audioReady: Promise<void> | undefined;
   const lyrics = ref<MusicLyricLine[]>([]);
+  const isMatchingLyrics = ref(false);
+  const isOnlineLyricsEnabled = (): boolean =>
+    typeof localStorage === 'undefined' || localStorage.getItem('prismreel.lyrics.online') !== 'false';
 
   const playback = useMusicPlayback(stageParams, audioDurationSec, hasLocalAudio, audioFailed);
   const { player, trim, currentTimeSec, pausePlayback } = playback;
@@ -64,6 +69,7 @@ export const useMusicImport = (
   const handleAutoMatchLyrics = async (online = true) => {
     const file = companionLrc;
     const revision = ++lyricRevision;
+    isMatchingLyrics.value = true;
     try {
       if (file) {
         const text = decodeLrcBytes(new Uint8Array(await file.arrayBuffer()));
@@ -91,6 +97,8 @@ export const useMusicImport = (
       if (applyLyrics(result.text, result.message)) await flushEdits(true);
     } catch {
       if (revision === lyricRevision) toast.error('无法读取或保存歌词。');
+    } finally {
+      if (revision === lyricRevision) isMatchingLyrics.value = false;
     }
   };
   const handleUpdateLyrics = (next: MusicLyricLine[]): void => {
@@ -119,44 +127,68 @@ export const useMusicImport = (
     currentAudioFile = undefined;
     currentAudioId = undefined;
     companionLrc = undefined;
+    isMatchingLyrics.value = false;
     lyricRevision += 1;
   };
 
   const applyLocalAudioFile = (
     source: File | Promise<File>,
     savedTrim?: AudioTrimRange,
-    savedAudioId?: string | null
+    savedAudioId?: string | null,
+    lyricFile?: File
   ): void => {
-    releaseLocalAudio();
-    currentAudioId = savedAudioId ?? undefined;
-    const generation = audioGeneration;
-    const previousLyricRevision = lyricRevision;
+    const generation = ++audioGeneration;
+    const previousLyricRevision = ++lyricRevision;
     const initialTitle = stageParams.value.trackTitle,
       initialArtist = stageParams.value.artist;
-    if (!savedAudioId) resetTrackCover();
     const api = getElectronApi();
     const projectId = props.session.id;
-    hasLocalAudio.value = true;
-    audioName.value = source instanceof File ? source.name : '正在读取音轨…';
-    audioFailed.value = false;
-    audioDurationSec.value = 0;
-    waveformPeaks.value = [];
+    player.cancelPendingLoad();
+    player.pause();
+    pausePlayback();
+    cancelCoverLookup();
+    // 恢复时先沿用工程记录。换歌期间保留原音轨、封面和歌词，避免自动保存写入空音轨。
+    if (savedAudioId) currentAudioId = savedAudioId;
     if (savedTrim) trim.value = { ...savedTrim };
-    playback.time = currentTimeSec.value = savedTrim?.startSec ?? 0;
     waveformStatus.value = '正在分析音频…';
+    let failureMessage = savedAudioId ? '无法恢复本地音频。' : '无法读取所选音频。';
 
     const load = async () => {
       const file = await source;
       if (generation !== audioGeneration) return;
-      currentAudioFile = file;
-      audioName.value = file.name;
       const bytes = await file.arrayBuffer();
       if (generation !== audioGeneration) return;
-      const track = await player.loadAudioBytes(bytes, file.type);
+      const activate = await player.prepareAudioBytes(bytes, file.type);
       if (generation !== audioGeneration) return;
+      let audioId = savedAudioId;
+      if (!audioId && api?.musicVisual) {
+        failureMessage = '无法保存所选音频，请检查本地存储空间。';
+        const sourcePath = api.file.getPathForFile(file);
+        audioId = (
+          await api.musicVisual.importAudioAsset({
+            projectId,
+            fileName: file.name,
+            ...(sourcePath ? { sourcePath } : { bytes: new Uint8Array(bytes) }),
+          })
+        ).audioId;
+        if (generation !== audioGeneration) return;
+        failureMessage = '无法读取所选音频。';
+      }
+
+      const track = activate();
+      pausePlayback();
+      currentAudioFile = file;
+      currentAudioId = audioId ?? undefined;
+      audioName.value = file.name;
+      audioFailed.value = false;
+      hasLocalAudio.value = true;
       if (!savedTrim) {
-        stageParams.value = { ...stageParams.value, lyricsCleared: false };
-        if (lyricRevision === previousLyricRevision) lyrics.value = [];
+        resetTrackCover();
+        if (lyricRevision === previousLyricRevision) {
+          companionLrc = lyricFile;
+          stageParams.value = { ...stageParams.value, lyricsCleared: false };
+          lyrics.value = [];
+        }
       }
       const bounds = resolveEffectiveClipBounds(track.durationSec, savedTrim);
       audioDurationSec.value = track.durationSec;
@@ -170,32 +202,25 @@ export const useMusicImport = (
         };
       playback.time = currentTimeSec.value = bounds.trimStartSec;
       waveformStatus.value = track.waveformPeaks.length ? '' : '离线波形分析不可用';
-      if (!api?.musicVisual) return;
+      if (audioId && !savedAudioId) projects.replace(projectId, { audioId });
+      if (lyricFile && lyricRevision === previousLyricRevision) await handleAutoMatchLyrics(false);
+      if (generation !== audioGeneration || !api?.musicVisual || !audioId) return;
       try {
-        let audioId = savedAudioId;
-        if (!audioId) {
-          const sourcePath = api.file.getPathForFile(file);
-          audioId = (
-            await api.musicVisual.importAudioAsset({
-              projectId,
-              fileName: file.name,
-              ...(sourcePath ? { sourcePath } : { bytes: new Uint8Array(bytes) }),
-            })
-          ).audioId;
-          if (generation !== audioGeneration) return;
-          currentAudioId = audioId;
-          projects.replace(projectId, { audioId });
-          await flushEdits(true);
-        } else if (lyrics.value.length || stageParams.value.lyricsCleared) return;
+        if (!savedAudioId) await flushEdits(true);
+        else if (lyrics.value.length || stageParams.value.lyricsCleared) return;
+        if (generation !== audioGeneration) return;
+        const allowOnline =
+          !savedAudioId &&
+          !companionLrc &&
+          lyricRevision === previousLyricRevision &&
+          track.durationSec > 10 &&
+          isOnlineLyricsEnabled();
+        isMatchingLyrics.value = true;
         const info = await api.musicVisual.resolveLyrics({
           projectId,
           audioId,
           durationSec: track.durationSec,
-          allowOnline:
-            !savedAudioId &&
-            !companionLrc &&
-            lyricRevision === previousLyricRevision &&
-            localStorage.getItem('prismreel.lyrics.online') === 'true',
+          allowOnline,
         });
         if (generation !== audioGeneration) return;
         if (!savedAudioId) {
@@ -207,21 +232,21 @@ export const useMusicImport = (
           };
         }
         if (!companionLrc && lyricRevision === previousLyricRevision && !lyrics.value.length && info.text)
-          applyLyrics(info.text, '');
+          applyLyrics(info.text, savedAudioId ? '' : info.message);
         if (!savedAudioId || info.text) await flushEdits(true);
       } catch {
         if (generation === audioGeneration) toast.warning('音频素材或伴随歌词无法保存。');
+      } finally {
+        if (generation === audioGeneration) isMatchingLyrics.value = false;
       }
     };
     audioReady = load().catch(() => {
       if (generation !== audioGeneration) return;
-      currentAudioFile = undefined;
-      audioFailed.value = true;
-      hasLocalAudio.value = false;
-      audioName.value = '';
-      currentAudioId = undefined;
-      waveformStatus.value = '';
-      toast.error(savedAudioId ? '无法恢复本地音频。' : '无法读取所选音频。');
+      player.cancelPendingLoad();
+      rejectedGeneration = generation;
+      audioFailed.value = !player.hasLoadedTrack;
+      waveformStatus.value = player.hasLoadedTrack && !waveformPeaks.value.length ? '离线波形分析不可用' : '';
+      toast.error(failureMessage);
     });
   };
 
@@ -236,26 +261,35 @@ export const useMusicImport = (
     }
   };
 
-  const applyAttachments = async (attachments: readonly ComposerAttachment[]): Promise<void> => {
+  const applyAttachments = async (attachments: readonly ComposerAttachment[]): Promise<string[]> => {
     const audio = attachments.find(({ kind, file }) => kind === 'audio' && file)?.file;
-    if (audio) applyLocalAudioFile(audio);
-    const lyricsFile = findCompanionLrc(attachments, audioName.value);
-    if (lyricsFile) companionLrc = lyricsFile;
-    await Promise.all([
-      lyricsFile && handleAutoMatchLyrics(false),
-      ...attachments
-        .filter((item) => item.kind === 'image')
-        .map(async (item) => {
-          if (item.file) await importReference(item.file);
-          else if (item.localPath) await importReference(item.localPath);
-        }),
+    const lyricsFile = findCompanionLrc(attachments, audio?.name ?? audioName.value);
+    if (audio) applyLocalAudioFile(audio, undefined, undefined, lyricsFile);
+    else if (lyricsFile) companionLrc = lyricsFile;
+    const images = attachments.filter((item) => item.kind === 'image');
+    const [ids] = await Promise.all([
+      Promise.all(
+        images.map(async (item) => {
+          const source = item.file ?? item.localPath;
+          if (!source) throw new Error('无法读取所选图片，请重新添加。');
+          const { summary } = await importReference(source);
+          return summary.assetId;
+        })
+      ),
+      !audio && lyricsFile && handleAutoMatchLyrics(false),
     ]);
+    return ids;
   };
 
-  const prepareDirectorContext = async (attachments: readonly ComposerAttachment[]): Promise<void> => {
-    await applyAttachments(attachments);
+  const prepareDirectorContext = async (attachments: readonly ComposerAttachment[]): Promise<string[]> => {
+    const ids = await applyAttachments(attachments);
     await waitForAudio();
-    if (audioFailed.value) throw new Error('音轨读取失败，请重新选择音频后再试。');
+    if (
+      audioFailed.value ||
+      (rejectedGeneration === audioGeneration && attachments.some(({ kind }) => kind === 'audio'))
+    )
+      throw new Error('音轨读取失败，请重新选择音频后再试。');
+    return ids;
   };
 
   const importStageFiles = async (files: File[]) => {
@@ -263,15 +297,15 @@ export const useMusicImport = (
       (file) => file.type.startsWith('audio/') || /\.(mp3|wav|flac|m4a|ogg|aac)$/i.test(file.name)
     );
     const image = files.find((file) => /^image\/(png|jpeg|webp)$/.test(file.type));
-    if (audio) applyLocalAudioFile(audio);
     const candidates = files.filter((item) => /\.lrc$/i.test(item.name));
-    const stem = audioName.value.replace(/\.[^.]+$/, '').toLowerCase();
+    const stem = (audio?.name ?? audioName.value).replace(/\.[^.]+$/, '').toLowerCase();
     const lyric =
       candidates.find((item) => item.name.slice(0, -4).toLowerCase() === stem) ??
       (candidates.length === 1 ? candidates[0] : undefined);
-    if (lyric) companionLrc = lyric;
+    if (audio) applyLocalAudioFile(audio, undefined, undefined, lyric);
+    else if (lyric) companionLrc = lyric;
     if (!audio && !lyric && !image) toast.info('请导入音频、匹配的 LRC 或 PNG、JPEG、WebP 图片。');
-    await Promise.all([image && handleUploadBackgroundImage(image), lyric && handleAutoMatchLyrics(false)]);
+    await Promise.all([image && handleUploadBackgroundImage(image), !audio && lyric && handleAutoMatchLyrics(false)]);
   };
   const handleAudioFileChange = (event: Event) => {
     const input = event.target as HTMLInputElement;
@@ -292,6 +326,7 @@ export const useMusicImport = (
     waveformPeaks,
     waveformStatus,
     lyrics,
+    isMatchingLyrics,
     handleAutoMatchLyrics,
     handleUpdateLyrics,
     handleTriggerAudioPick,

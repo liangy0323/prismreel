@@ -1,6 +1,7 @@
 import { IPC_CHANNELS } from '@prismreel/shared';
 
-import { getWindowState } from '@/core/window-manager';
+import { confirmWindowClose, getWindowState, setWindowCloseGuard } from '@/core/window-manager';
+import { isWindowCloseGuardReason } from '@/utils';
 
 import { handleRendererRequest } from '../renderer';
 
@@ -28,5 +29,16 @@ export const registerWindowHandlers = (): void => {
 
   handleRendererRequest(IPC_CHANNELS.WINDOW_CLOSE, (win) => {
     win.close();
+  });
+
+  handleRendererRequest(IPC_CHANNELS.WINDOW_SET_CLOSE_GUARD, (win, reason: unknown) => {
+    if (!isWindowCloseGuardReason(reason)) {
+      throw new Error('窗口关闭保护状态无效。');
+    }
+    setWindowCloseGuard(win, reason);
+  });
+
+  handleRendererRequest(IPC_CHANNELS.WINDOW_CONFIRM_CLOSE, (win) => {
+    confirmWindowClose(win);
   });
 };

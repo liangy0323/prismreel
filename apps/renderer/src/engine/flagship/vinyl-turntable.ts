@@ -1266,15 +1266,12 @@ export class VinylTurntableSceneRenderer implements FlagshipRenderer {
       this.dustMaterial.opacity = 0.38 + (audio.high * 0.22 + audio.mid * 0.1) * scaledIntensity;
     }
 
-    // 5. 影院中焦机位 + 画幅自适应 + 8D 空间视差 + 柔和手持呼吸与强拍推进
+    // 5. 影院中焦机位 + 画幅自适应 + 8D 空间视差 + 缓慢环绕
     const safeAspect = Math.max(0.45, aspect);
-    const portraitScale = safeAspect < 1.25 ? 1 + (1.25 - safeAspect) * 0.72 : 1;
-    const punch = state.postFx.enabled ? state.postFx.cameraPunch : 0;
-    const beatPush = 1 - (audio.beat * 0.018 + audio.bass * 0.009) * punch * scaledIntensity;
-    const distScale = portraitScale * beatPush;
+    const distScale = safeAspect < 1.25 ? 1 + (1.25 - safeAspect) * 0.72 : 1;
 
-    const orbitX = audio.pan * 0.38 + Math.sin(timeSec * 0.32) * 0.065 * (0.4 + punch);
-    const breathY = Math.cos(timeSec * 0.26) * 0.038 * (0.4 + punch);
+    const orbitX = audio.pan * 0.38 + Math.sin(timeSec * 0.32) * 0.065 * 0.4;
+    const breathY = Math.cos(timeSec * 0.26) * 0.038 * 0.4;
 
     this.camera.aspect = safeAspect;
     this.camera.position.set((-0.15 + orbitX) * distScale, (3.38 + breathY) * distScale, 5.35 * distScale);
@@ -1378,21 +1375,7 @@ void main() {
   vec2 px = 1.0 / max(uRes, vec2(1.0));
   vec2 centered = uv - 0.5;
   float radial = length(centered);
-  float beatClamped = clamp(uBeat, 0.0, 1.2);
-  float bassClamped = clamp(uBass, 0.0, 1.2);
-
-  // 强拍微色散（中心绝对锐利，边缘克制影院色差）
-  float caAmt = (0.0005 + pow(clamp(uBeat, 0.0, 1.0), 1.65) * 0.006) * uChromatic;
-  vec3 col;
-  if (caAmt > 0.00012) {
-    vec2 dir = centered * (radial * 1.45) * caAmt;
-    float r = sampleStage(uv + dir).r;
-    float g = sampleStage(uv).g;
-    float b = sampleStage(uv - dir).b;
-    col = vec3(r, g, b);
-  } else {
-    col = sampleStage(uv);
-  }
+  vec3 col = sampleStage(uv);
 
   // 单 Pass 双环 HDR 暖光泛光（点亮转盘拉丝倒角与黑胶高光光蝶）
   if (uBloom > 0.001) {
@@ -1408,13 +1391,13 @@ void main() {
     glow += extractHighlight(sampleStage(uv + vec2( 0.0,  r2.y))) * 0.72;
     glow += extractHighlight(sampleStage(uv + vec2( 0.0, -r2.y))) * 0.72;
     glow /= 6.88;
-    col += glow * uBloom * (0.28 + beatClamped * 0.14);
+    col += glow * uBloom * 0.28;
   }
 
-  // 柔和影院呼吸暗角 + 手动暗角滑杆联动
-  float fxPresence = clamp(uBloom * 0.5 + uGrain * 0.5 + uCameraPunch * 0.4, 0.0, 1.0);
+  // 影院暗角 + 手动暗角滑杆联动
+  float fxPresence = clamp(uBloom * 0.5 + uGrain * 0.5, 0.0, 1.0);
   if (fxPresence > 0.001) {
-    float vig = smoothstep(1.06, 0.28, radial * (1.12 - bassClamped * 0.04));
+    float vig = smoothstep(1.06, 0.28, radial * 1.12);
     col *= mix(1.0, 0.86 + 0.14 * vig, fxPresence);
   }
   if (abs(uVignetteExtra) > 0.005) {

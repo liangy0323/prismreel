@@ -24,13 +24,13 @@
   }
 
   &__title {
-    font-size: 14.5px;
+    font-size: var(--font-size-base);
     font-weight: 600;
     color: var(--text-primary);
   }
 
   &__subtitle {
-    font-size: 12px;
+    font-size: var(--font-size-sm);
     color: var(--text-muted);
   }
 

@@ -1,5 +1,5 @@
 import type { PORT_BRIDGE_TAG } from '../../constants/modules/ipc';
-import type { DirectorErrorCode, DirectorProgressStage } from './director';
+import type { DirectorErrorCode, DirectorProgressStage, DirectorSessionCall, DirectorToolResult } from './director';
 import type {
   StudioReflectRequest,
   StudioTaskRequest,
@@ -131,6 +131,30 @@ export type ExportMainMessage =
 export type AgentClientMessage =
   | {
       /**
+       * 销毁已离开工程的内存协议历史。
+       */
+      type: 'close-tool-session';
+      /**
+       * 只清理该会话。
+       */
+      toolSessionId: string;
+    }
+  | {
+      /**
+       * 返回一组工具的实际执行结果。
+       */
+      type: 'tool-call-result';
+      /**
+       * 对应的回合编号。
+       */
+      requestId: string;
+      /**
+       * 按调用顺序返回结果。
+       */
+      results: DirectorToolResult[];
+    }
+  | {
+      /**
        * 连通性探针。
        */
       type: 'ping';
@@ -157,6 +181,20 @@ export type AgentClientMessage =
  * 导演进程经直连端口推送的通用消息。
  */
 export type AgentServerMessage =
+  | {
+      /**
+       * 请求渲染端在内存草稿中执行工具。
+       */
+      type: 'tool-call-request';
+      /**
+       * 对应的回合编号。
+       */
+      requestId: string;
+      /**
+       * 本次完整的、尚未执行的工具调用。
+       */
+      calls: DirectorSessionCall[];
+    }
   | {
       /**
        * 心跳响应。

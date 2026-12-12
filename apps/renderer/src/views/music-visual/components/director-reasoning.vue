@@ -43,7 +43,7 @@ onBeforeUnmount(() => clearInterval(timer));
 <style lang="scss" scoped>
 .director-reasoning {
   margin-block: 4px 10px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary);
 
   summary {

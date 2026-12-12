@@ -4,6 +4,8 @@ import type {
   DirectorProgressStepItem,
   ExportQualityPreset,
   ExportResolutionPreset,
+  MusicImageInput,
+  MusicProjectMessage,
 } from '@prismreel/shared';
 import type { MusicStageParams, MusicStageCover, MusicCoverSource as SharedCoverSource } from '@prismreel/shared';
 export type { MusicStageParams } from '@prismreel/shared';
@@ -42,7 +44,7 @@ export interface DirectorActionTraceRow extends DirectorActionTraceItem {
 }
 
 /**
- * 左侧精调面板四大直观子分类（按音乐视效创作顺序：声场 → 封面 → 歌词 → 画面）
+ * 左侧手动调整面板四大直观子分类（按音乐视效创作顺序：声场 → 封面 → 歌词 → 画面）
  */
 export type EditorControlSection = 'audio' | 'cover' | 'lyrics' | 'visual';
 
@@ -173,36 +175,7 @@ export type MusicAudioFxPreset =
   | 'muffled-room'
   | 'bass-boost';
 
-/**
- * 电影后期与虚拟镜头预设档位
- */
-export type MusicPostFxPreset = 'clean' | 'cinema' | 'live-punch';
-
-/**
- * 电影后期与虚拟镜头精细参数
- */
-export interface MusicPostFxConfig {
-  /**
-   * 生效的效果预设
-   */
-  preset: MusicPostFxPreset;
-  /**
-   * 高光辉光强度
-   */
-  bloom: number;
-  /**
-   * 胶片颗粒强度
-   */
-  grain: number;
-  /**
-   * 强拍色散强度
-   */
-  chromaticOnBeat: number;
-  /**
-   * 强拍推进幅度
-   */
-  cameraPunch: number;
-}
+export type { MusicPostFxConfig, MusicPostFxPreset } from '@prismreel/shared';
 
 /**
  * 智能封面来源类型
@@ -282,6 +255,18 @@ export interface EditorDirectorMessage {
    */
   content: string;
   /**
+   * 重新生成时随原始指令一起恢复的本地素材
+   */
+  imageInputs?: MusicImageInput[];
+  /**
+   * 与用户指令一同保存的底图缩放起点。
+   */
+  backdropBaseline?: MusicProjectMessage['backdropBaseline'];
+  /**
+   * 模型对设计选择的补充说明。
+   */
+  designNote?: string;
+  /**
    * 导演推理文本
    */
   reasoning?: string;
@@ -310,11 +295,6 @@ export interface EditorDirectorMessage {
    */
   snapshot?: MusicStageParams;
 }
-
-/**
- * 导出弹窗当前状态机
- */
-export type ExportDialogStatus = 'idle' | 'exporting' | 'done' | 'error';
 
 /**
  * 导出弹窗音频摘要信息

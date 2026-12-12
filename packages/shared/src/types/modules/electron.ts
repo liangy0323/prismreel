@@ -7,7 +7,7 @@ import type { UpdateAPI } from './update';
 
 /**
  * 窗口 IPC 通道。get-state 读取状态，minimize 最小化，maximize 切换最大化，toggle-always-on-top 切换置顶，
- * state-changed 推送窗口状态，close 关闭窗口。
+ * state-changed 推送窗口状态，close 关闭窗口，set-close-guard / close-requested / confirm-close 协同忙碌关闭保护。
  */
 export type WindowChannel =
   | 'window:get-state'
@@ -15,7 +15,10 @@ export type WindowChannel =
   | 'window:maximize'
   | 'window:toggle-always-on-top'
   | 'window:state-changed'
-  | 'window:close';
+  | 'window:close'
+  | 'window:set-close-guard'
+  | 'window:close-requested'
+  | 'window:confirm-close';
 
 /**
  * 应用信息 IPC 通道。get-info 查询应用和 Electron 的运行时信息。
@@ -445,6 +448,16 @@ export interface WindowState {
 }
 
 /**
+ * 窗口关闭保护原因：空闲时直接退出，导出或导演生成中弹出二次确认。
+ */
+export type WindowCloseGuardReason = 'none' | 'export' | 'director';
+
+/**
+ * 需要拦截关闭并提示用户确认的活跃任务类型。
+ */
+export type ActiveWindowCloseGuardReason = Exclude<WindowCloseGuardReason, 'none'>;
+
+/**
  * 窗口操作 API（渲染进程可用）
  */
 export interface WindowAPI {
@@ -477,6 +490,21 @@ export interface WindowAPI {
    * 关闭当前窗口
    */
   close: () => Promise<void>;
+
+  /**
+   * 向主进程同步当前窗口的高成本任务状态（空闲传 `none`）。
+   */
+  setCloseGuard: (reason: WindowCloseGuardReason) => Promise<void>;
+
+  /**
+   * 订阅主进程在忙碌状态下拦截到的窗口关闭请求。
+   */
+  onCloseRequested: (listener: (reason: ActiveWindowCloseGuardReason) => void) => () => void;
+
+  /**
+   * 用户在二次确认后放行窗口关闭。
+   */
+  confirmClose: () => Promise<void>;
 }
 
 /**

@@ -1,13 +1,6 @@
 import type { Ref } from 'vue';
 import type { StageCompositionMetrics, MusicVisualScene } from '@prismreel/shared';
-import type {
-  EditorDirectorMessage,
-  DirectorProgressRow,
-  ExportDialogStatus,
-  ExportProgressSnapshot,
-  ExportRunResult,
-  ExportDialogStartPayload,
-} from './editor';
+import type { EditorDirectorMessage, DirectorProgressRow } from './editor';
 import type { StageCompile } from './director';
 import type { ForegroundOverlayContext } from './engine-rendering';
 import type { Transition } from './studio';
@@ -128,43 +121,17 @@ export interface MusicEngineController {
 }
 
 /**
- * 成片导出对话框状态与操作
- */
-export interface MusicExportController {
-  /**
-   * 当前导出阶段
-   */
-  exportStatus: Ref<ExportDialogStatus>;
-  /**
-   * 最近的导出进度
-   */
-  exportProgress: Ref<ExportProgressSnapshot | null>;
-  /**
-   * 导出完成后的结果
-   */
-  exportResult: Ref<ExportRunResult | null>;
-  /**
-   * 导出失败时的提示
-   */
-  exportErrorMessage: Ref<string>;
-  /**
-   * 按照确认的选项开始导出
-   */
-  handleStartExport: (options: ExportDialogStartPayload) => Promise<void>;
-  /**
-   * 有活动任务时取消导出
-   */
-  handleCancelExport: () => Promise<void> | undefined;
-  /**
-   * 重置导出状态
-   */
-  handleResetExport: () => void;
-}
-
-/**
  * 制作台工程的自动保存控制
  */
 export interface MusicPersistenceController {
+  /**
+   * 包含防抖等待和写入中的编辑
+   */
+  saving: Ref<boolean>;
+  /**
+   * 最近一次未解决的写入失败
+   */
+  saveError: Ref<string>;
   /**
    * 立即写入待保存的编辑，必要时强制保存
    */

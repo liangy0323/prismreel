@@ -13,6 +13,16 @@
     'PingFang SC', 'Hiragino Sans GB', 'HarmonyOS Sans SC', 'MiSans', 'Noto Sans SC', 'Microsoft YaHei UI',
     'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
 
+  /* 桌面界面字阶，主视觉标题保留独立尺寸 */
+  --font-size-xs: 11px;
+  --font-size-sm: 12px;
+  --font-size-md: 13px;
+  --font-size-base: 14px;
+  --font-size-lg: 16px;
+  --font-size-xl: 20px;
+  --line-height-body: 1.55;
+  --line-height-compact: 1.4;
+
   /* 间距标尺 */
   --space-1: 4px;
   --space-2: 8px;
@@ -51,8 +61,11 @@
   --bg-sidebar: #111113;
   --bg-canvas: #161618;
   --bg-surface: #1d1d20;
-  --bg-surface-elevated: #222226;
-  --bg-field: rgb(255 255 255 / 4.5%);
+  --bg-surface-elevated: #252529;
+  --bg-field: #17171a;
+  --segmented-track: #141416;
+  --segmented-active: #414147;
+  --segmented-edge: rgb(255 255 255 / 12%);
   --bg-backdrop: rgb(0 0 0 / 56%);
   --bg-composer: #1e1e22;
   --bg-composer-focus: #222226;
@@ -62,7 +75,20 @@
   --bg-nav-hover: rgb(255 255 255 / 5.5%);
   --bg-nav-active: rgb(255 255 255 / 10%);
   --bg-stage: #0b0b0c;
+  /* 舞台和媒体缩略图在两种主题下都需要覆盖实际画面。 */
   --bg-stage-frame: rgb(20 17 15);
+  --stage-edge: rgb(255 255 255 / 12%);
+  --stage-mask: rgb(11 11 12 / 84%);
+  --stage-guide: rgb(255 255 255 / 45%);
+  --stage-guide-danger: rgb(248 113 113 / 9%);
+  --stage-caption: rgb(255 255 255 / 86%);
+  --stage-control: rgb(255 255 255 / 9%);
+  --stage-control-hover: rgb(255 255 255 / 18%);
+  --stage-placeholder-glow: rgb(57 151 154 / 12%);
+  --media-scrim: linear-gradient(180deg, transparent 48%, rgb(0 0 0 / 68%) 100%);
+  --media-text-shadow: 0 1px 4px rgb(0 0 0 / 50%);
+  --media-button-shadow: 0 4px 12px rgb(0 0 0 / 32%);
+  --trim-mask: rgb(0 0 0 / 34%);
   --stage-placeholder-text: #eceeed;
   --stage-placeholder-wave: linear-gradient(90deg, transparent, #5be6cf, #b8f5ff, transparent);
   --color-success-contrast: #fff;
@@ -76,14 +102,14 @@
   /* 文字四阶 */
   --text-primary: #efefef;
   --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
+  --text-muted: #868690;
   --text-disabled: #505058;
   --text-color: var(--text-primary);
 
   /* 纯中性精细边框 */
   --border-subtle: rgb(255 255 255 / 6.5%);
-  --border-default: rgb(255 255 255 / 9.5%);
-  --border-strong: rgb(255 255 255 / 17%);
+  --border-default: rgb(255 255 255 / 11%);
+  --border-strong: rgb(255 255 255 / 20%);
   --edge-top: rgb(255 255 255 / 8%);
 
   /* 默认品牌强调色：棱镜青（暗色校准） */
@@ -133,7 +159,7 @@
   --color-info: #60a5fa;
   --color-info-soft: rgb(96 165 250 / 12%);
   --color-info-border: rgb(96 165 250 / 32%);
-  --focus-ring-color: color-mix(in srgb, var(--color-primary) 48%, transparent);
+  --focus-ring-color: var(--color-primary);
 }
 
 html[data-theme='light'] {
@@ -145,6 +171,9 @@ html[data-theme='light'] {
   --bg-surface: #f8f8fa;
   --bg-surface-elevated: #ffffff;
   --bg-field: #f5f5f7;
+  --segmented-track: var(--bg-subtle);
+  --segmented-active: var(--bg-active);
+  --segmented-edge: transparent;
   --bg-backdrop: rgb(17 17 19 / 34%);
   --bg-composer: #ffffff;
   --bg-composer-focus: #ffffff;
@@ -207,7 +236,7 @@ html[data-theme='light'] {
   --color-info: #2563eb;
   --color-info-soft: rgb(37 99 235 / 9%);
   --color-info-border: rgb(37 99 235 / 26%);
-  --focus-ring-color: color-mix(in srgb, var(--color-primary) 40%, transparent);
+  --focus-ring-color: var(--color-primary);
 }
 
 /* ==========================================================================

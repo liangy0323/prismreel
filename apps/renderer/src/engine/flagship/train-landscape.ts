@@ -1,276 +1,203 @@
+import * as THREE from 'three';
+
 /**
- * 各景深层使用独立的固定种子。裁剪或回放不改变云团、树冠与民居的位置。
+ * 横向看出车窗，旅客眼睛比田面高 3.25 米。镜头锁定，按轨道里程计算沿线物体的位置。
  */
-const randomSource = (seed: number) => () => {
-  seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-  return seed / 4294967296;
+export const TRAIN_SPEED = 14.5;
+const FOCAL = 1.07;
+const HORIZON = 0.451;
+const ASPECT = 1672 / 941;
+
+/**
+ * 车窗和室外景物共用同一取景裁切。竖屏保留桌上的书和茶杯，不拉伸窗框。
+ */
+export const setTrainView = (camera: THREE.PerspectiveCamera, crop: THREE.Vector2, aspect: number): void => {
+  crop.set(Math.min(1, aspect / ASPECT), Math.min(1, ASPECT / aspect));
+  camera.position.y = 3.25;
+  camera.aspect = aspect;
+  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(crop.y / (2 * FOCAL)));
+  camera.updateProjectionMatrix();
+  camera.projectionMatrix.elements[9] = (2 * HORIZON - 1) / crop.y;
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  camera.updateMatrixWorld();
 };
 
 /**
- * 创建只绘制一次的离屏图层，按纵向色阶铺底。
+ * 取以镜头为中心的最近一个重复单元，接缝在视锥之外。
  */
-export const trainLayer = (w: number, h: number, colors: string[] = []): CanvasRenderingContext2D => {
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const c = canvas.getContext('2d')!;
-  if (colors.length) {
-    const g = c.createLinearGradient(0, 0, 0, h);
-    colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
-    c.fillStyle = g;
-    c.fillRect(0, 0, w, h);
+export const trackOffset = (travel: number, interval: number, start: number): number =>
+  start - travel + Math.round((travel - start) / interval) * interval;
+
+/**
+ * 沿线树木布景的循环里程，接缝位于视锥外。
+ */
+export const GROVE_LENGTH = 548;
+
+/**
+ * 分散布置田边树丛。每棵树都有独立的里程、离轨距离、树高和冠幅。
+ */
+export const ROADSIDE = [
+  [9, 49, 10, 13.5],
+  [15, 50, 4, 8.3],
+  [89, 23, 8.8, 11.4],
+  [94, 25, 3.1, 6],
+  [132, 102, 10, 12],
+  [143, 100, 12, 15],
+  [159, 108, 7, 10],
+  [196, 11, 10.8, 14],
+  [214, 12.5, 9.5, 12],
+  [255, 40, 9.5, 12],
+  [302, 86, 7, 9],
+  [314, 91, 11, 14],
+  [354, 19, 6.2, 9.5],
+  [412, 48, 10.1, 12.2],
+  [421, 50, 8, 11],
+  [463, 14, 11.6, 15],
+  [506, 85, 7, 9],
+  [518, 88, 8, 14],
+] as const;
+
+/**
+ * 以同一条轨道为参考系，投影窗外树冠在车厢中的位置。只有近树能遮住来自左上方的阳光。
+ */
+export const nearestCanopy = (travel: number, target: THREE.Vector3): void => {
+  target.set(100, 1, 1);
+  for (const [start, distance, height, width] of ROADSIDE) {
+    if (distance > 26) continue;
+    const x = trackOffset(travel, GROVE_LENGTH, start) + distance * 0.46;
+    if (Math.abs(x) < Math.abs(target.x)) target.set(x, width, (height - 2.4 - distance * 0.19) / height);
   }
-  return c;
 };
 
 /**
- * 积雨云的迎光面由大小不同的弧簇堆叠，底部保留带蓝紫反光的水平云带。
+ * 按圆台截面建立老式水泥线杆、横担、瓷瓶与悬垂的通信线，合并到一次绘制。
  */
-export const summerSky = (sky: string): HTMLCanvasElement => {
-  const c = trainLayer(1920, 540, ['#0a509f', sky, '#52c7fc', '#b9edff', '#fffede']);
-  const rand = randomSource(2207);
-  const cloud = (x: number, y: number, r: number) => {
-    const blobs = Array.from({ length: 33 }, (_, i) => {
-      const t = rand() * 6.283,
-        d = rand() * 0.9;
-      return [
-        x + Math.sin(t) * r * d,
-        y + Math.cos(t) * r * d,
-        (0.24 + rand() * 0.29 + (i === 0 ? 0.42 : 0)) * r,
-      ] as const;
-    });
-    for (const [px, py, size] of blobs) {
-      const g = c.createLinearGradient(px - size * 0.28, py - size - r * 0.18, px + size * 0.16, py + size + r * 0.32);
-      g.addColorStop(0, '#fffef2');
-      g.addColorStop(0.24, '#f4fcff');
-      g.addColorStop(0.55, '#c1e2fc');
-      g.addColorStop(0.87, '#90beee');
-      g.addColorStop(1, '#88b8e7');
-      c.fillStyle = g;
-      c.beginPath();
-      c.arc(px, py, size, 0, 7);
-      c.fill();
-      for (let j = 0; j < 32; j++) {
-        const a = rand() * 6.28;
-        c.fillStyle = a > 3 ? '#fafcf68c' : '#9ac4f644';
-        c.beginPath();
-        c.arc(px + Math.cos(a) * size * 0.97, py + Math.sin(a) * size * 0.95, size * rand() * 0.22, 0, 7);
-        c.fill();
+export const createTelegraph = (): THREE.BufferGeometry => {
+  const xyz: number[] = [];
+  const rgb: number[] = [];
+  const faces: number[] = [];
+  const bar = (from: number[], to: number[], base: number, tip: number, color: number, sides = 10) => {
+    const p = new THREE.Vector3().fromArray(from);
+    const q = new THREE.Vector3().fromArray(to);
+    const axis = q.clone().sub(p).normalize();
+    const normal = new THREE.Vector3(0, 0, 1).cross(axis).normalize();
+    const cross = axis.clone().cross(normal);
+    const albedo = new THREE.Color(color).convertLinearToSRGB();
+    const first = xyz.length / 3;
+    for (let i = 0; i < sides; i++) {
+      const a = ((i + 0.5) * 2 * Math.PI) / sides;
+      const n = normal.clone().multiplyScalar(Math.cos(a)).addScaledVector(cross, Math.sin(a));
+      const shade = 0.49 + 0.65 * Math.max(0, -0.85 * n.x + 0.43 * n.y - 0.25 * n.z);
+      for (const vertex of [p.clone().addScaledVector(n, base), q.clone().addScaledVector(n, tip)]) {
+        xyz.push(vertex.x, vertex.y, vertex.z);
+        rgb.push(albedo.r * shade, albedo.g * shade, albedo.b * shade);
       }
+      const k = first + 2 * i,
+        next = first + 2 * ((i + 1) % sides);
+      faces.push(k, next, k + 1, k + 1, next, next + 1);
     }
   };
-  for (let i = 0; i < 230; i++) {
-    c.fillStyle = 'rgba(255,255,255,' + rand() * 0.5 + ')';
-    c.beginPath();
-    c.ellipse(rand() * 1920, 337 + rand() * 115, rand() * 74, 0.3 + rand() * 1.7, -0.047, 0, 7);
-    c.fill();
+  bar([0, 0, 0], [0, 8.16, 0], 0.155, 0.089, 0x999188, 16);
+  for (const y of [7.22, 7.42, 7.91, 3.05, 2.7]) {
+    const r = y > 6 ? 0.106 : 0.144;
+    bar([0, y, 0], [0, y + 0.048, 0], r, r, 0x474139);
   }
-  for (const [x, y, r] of [
-    [330, 345, 80],
-    [510, 323, 108],
-    [631, 204, 82],
-    [696, 273, 117],
-    [834, 336, 87],
-    [582, 364, 80],
-    [964, 386, 57],
-    [1360, 347, 92],
-    [1544, 211, 113],
-    [1468, 328, 145],
-    [1264, 394, 74],
-    [1057, 410, 45],
-  ] as const)
-    cloud(x, y, r);
-  for (let i = 0; i < 38; i++) cloud(rand() * 1920, 430 + rand() * 60, 15 + rand() * 32);
-  // 用多尺度扰动打散规则圆弧，保留云顶的碎边和层叠的青色阴影。
-  const pixels = c.getImageData(0, 0, 1920, 540);
-  const data = new Uint32Array(pixels.data.buffer),
-    source = data.slice();
-  const dx = new Float32Array(540);
-  for (let y = 0; y < dx.length; y++)
-    dx[y] = 4 * Math.sin(y * 0.115) + 2 * Math.sin(y * 0.23) + 0.9 * Math.sin(y * 0.62);
-  for (let x = 11; x < 1909; x++) {
-    const shift = 5 * Math.sin(x * 0.071) + 2 * Math.sin(x * 0.161) + Math.sin(x * 0.39);
-    for (let y = 76; y < 508; y++) {
-      const srcX = x + Math.round(dx[y]! + 0.64 * dx[(x + y) % 540]!);
-      const srcY = y + Math.round(shift + 0.73 * dx[(x + 2 * y) % 540]!);
-      data[y * 1920 + x] = source[srcY * 1920 + srcX]!;
+  bar([-0.98, 7.52, 0.1], [0.98, 7.52, 0.1], 0.078, 0.078, 0x645445, 4);
+  for (const dir of [-1, 1]) {
+    bar([0, 6.87, 0.08], [0.78 * dir, 7.5, 0.08], 0.027, 0.027, 0x55483e, 4);
+    for (const x of [dir * 0.43, dir * 0.84]) {
+      bar([x, 7.53, 0.1], [x, 7.81, 0.1], 0.018, 0.02, 0x635e59);
+      for (let i = 0; i < 3; i++) {
+        const y = 7.66 + i * 0.055;
+        bar([x, y, 0.1], [x, y + 0.055, 0.1], 0.064, 0.04, 0xdce8d9);
+      }
     }
   }
-  c.putImageData(pixels, 0, 0);
-  for (let i = 0; i < 90; i++) {
-    c.fillStyle = 'rgba(243,253,255,' + rand() * 0.29 + ')';
-    c.beginPath();
-    c.ellipse(rand() * 1920, 304 + rand() * 104, rand() * 91, 0.4 + rand() * 3, -0.02, 0, 7);
-    c.fill();
+  for (const [offset, drop] of [
+    [0.84, 1.06],
+    [-0.43, 0.86],
+  ] as const) {
+    const wire = (u: number) => [offset + u * POLE_GAP, 7.78 - 4 * drop * u * (1 - u), 0.1];
+    for (let i = -32; i < 32; i++) bar(wire(i / 32), wire((i + 1) / 32), 0.011, 0.011, 0x514c43, 4);
   }
-  // 高空留一道细长的航迹，在移动较慢的云层上提供远近参照。
-  c.fillStyle = '#ffffed9e';
-  c.beginPath();
-  c.moveTo(890, 232);
-  c.lineTo(1460, 12);
-  c.lineTo(1490, 6);
-  c.closePath();
-  c.fill();
-  c.fillStyle = '#fffff4';
-  c.fillRect(885, 232, 6, 2);
-  return c.canvas;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+  geometry.setIndex(faces);
+  return geometry;
 };
 
 /**
- * 山脊在图层首尾使用整周期谐波，使列车长时间移动时山线连续。
+ * 两根线杆间的实际距离，单位米。
  */
-export const summerMountains = (): HTMLCanvasElement => {
-  const c = trainLayer(2400, 535);
-  const rand = randomSource(128);
-  for (const [index, color] of ['#8fc5e9', '#60a6d2', '#387caa', '#246c87'].entries()) {
-    const base = 390 + index * 31;
-    const ridge = (x: number) => {
-      const a = (x * Math.PI) / 1200;
-      return (
-        base +
-        (23 - index * 4) * Math.cos(a * 3 + index * 2) +
-        17 * Math.sin(5 * a + index) +
-        8 * Math.sin(13 * a) +
-        4 * Math.sin(31 * a)
-      );
+export const POLE_GAP = 79;
+
+/**
+ * 路堤上的草穗分布在距车窗 6 到 10 米的窄带内，按草丛疏密改变高度。
+ * 顶点沿轨道展开一段快门距离，由片元着色器计算边缘的运动模糊。
+ */
+export const createVerge = (): THREE.BufferGeometry => {
+  const position: number[] = [],
+    roots: number[] = [],
+    faces: number[] = [];
+  let seed = 1783;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 3600; i++) {
+    const x = 96 * random(),
+      z = 6.1 + 3.4 * random();
+    const patch = Math.sin(0.85 * x) + 0.46 * Math.sin(x * 0.38) + 0.7 * Math.sin(x * 2.8) + 0.31 * Math.sin(x * 5.21);
+    const h = 1.48 + 0.51 * random() + patch * 0.22;
+    const light = random();
+    for (const y of [0, 1]) {
+      for (const edge of [-1, 1]) {
+        position.push(edge, y, light);
+        roots.push(x, h, z);
+      }
+    }
+    const k = i * 4;
+    faces.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('root', new THREE.Float32BufferAttribute(roots, 3));
+  geometry.setIndex(faces);
+  return geometry;
+};
+
+/**
+ * 远处飞鸟的双翼分为肩、腕和翼尖三段，局部坐标保留前后翼深度供扇动时投影。
+ */
+export const createFlock = (): THREE.BufferGeometry => {
+  const points: number[] = [],
+    ids: number[] = [],
+    faces: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const add = (x: number, y: number, z: number) => {
+      points.push(x, y, z);
+      ids.push(i);
     };
-    const g = c.createLinearGradient(0, base - 35, 0, base + 55);
-    g.addColorStop(0, color);
-    g.addColorStop(1, '#b9e4e7');
-    c.fillStyle = g;
-    c.beginPath();
-    c.moveTo(0, 535);
-    for (let x = 0; x <= 2400; x += 2) c.lineTo(x, ridge(x) - rand() * (index + 2));
-    c.lineTo(2400, 535);
-    c.fill();
-    for (let i = 0; i < 630; i++) {
-      const x = rand() * 2400,
-        y = ridge(x) + rand() * 8;
-      c.fillStyle = rand() > 0.52 ? '#d4f1ee27' : '#195c9621';
-      c.beginPath();
-      c.moveTo(x, y);
-      c.lineTo(x - 6, y + 17);
-      c.lineTo(x - 8 - rand() * 37, y + 31);
-      c.lineTo(x - 5, y + 8);
-      c.fill();
+    const body = ids.length;
+    add(0.15, 0.01, 0);
+    add(0, -0.045, 0);
+    add(-0.15, 0.035, 0);
+    add(-0.19, -0.014, 0);
+    faces.push(body, body + 1, body + 2, body + 1, body + 2, body + 3);
+    for (const side of [-1, 1]) {
+      const k = ids.length;
+      add(0.08, 0, 0);
+      add(-0.09, -0.019, 0);
+      add(0.09, 0.072, 0.18 * side);
+      add(-0.036, 0.036, 0.18 * side);
+      add(-0.086, 0.084, 0.46 * side);
+      faces.push(k, k + 1, k + 2, k + 1, k + 2, k + 3, k + 2, k + 3, k + 4);
     }
   }
-  return c.canvas;
-};
-
-/**
- * 房屋、林带与电线跨越田埂，绘制到可平移的中景带。
- */
-export const summerVillage = (): HTMLCanvasElement => {
-  const c = trainLayer(2400, 180);
-  const rand = randomSource(291);
-  const canopy = (x: number, y: number, r: number) => {
-    for (let i = 0; i < 65; i++) {
-      const d = Math.sqrt(rand()) * r,
-        a = rand() * Math.PI * 2;
-      const dx = Math.sin(a) * d,
-        dy = Math.cos(a) * d;
-      c.fillStyle =
-        dy < -r * 0.43
-          ? rand() > 0.53
-            ? '#9dca49'
-            : '#5fa948'
-          : dy > r * 0.35
-            ? '#124f58'
-            : rand() > 0.45
-              ? '#258161'
-              : '#19685c';
-      c.beginPath();
-      c.arc(x + dx, y + dy, 0.8 + rand() * 0.39 * r, 0, 7);
-      c.fill();
-    }
-  };
-  for (let i = 0; i < 360; i++) canopy(rand() * 2400, 102, 6 + rand() * 13);
-  for (let i = 0; i < 26; i++) {
-    const x = 40 + rand() * 2260,
-      y = 82 + rand() * 22,
-      w = 24 + rand() * 51,
-      h = w * (0.22 + 0.14 * rand());
-    c.fillStyle = '#f9eecb';
-    c.fillRect(x, y, w, h);
-    c.fillStyle = '#7da0a7';
-    c.fillRect(x + w * 0.63, y, w * 0.37, h);
-    c.fillStyle = '#204f69';
-    c.fillRect(x, y, w, 3);
-    for (let j = 0; j < 4; j++) c.fillRect(x + 3 + j * w * 0.14, y + h * 0.31, w * 0.094, h * 0.48);
-    c.fillStyle = i % 6 === 0 ? '#b35439' : '#23537a';
-    c.beginPath();
-    c.moveTo(x - 5, y + 1);
-    c.lineTo(x + 7, y - h * 0.53);
-    c.lineTo(x + w - 8, y - h * 0.53);
-    c.lineTo(x + w + 4, y + 1);
-    c.fill();
-    c.fillStyle = '#ecf6ef';
-    c.fillRect(x + 7, y - h * 0.53, w - 15, 1.6);
-    c.fillStyle = '#143f55';
-    c.fillRect(x + w * 0.7, y - h * 0.93, 1, h * 0.55);
-    c.fillRect(x + w * 0.7 - 4, y - h * 0.86, 9, 1);
-  }
-  for (let i = 0; i < 145; i++) {
-    const x = rand() * 2400;
-    if (i % 8 === 0) {
-      c.fillStyle = '#275769';
-      c.fillRect(x, 40, 3, 79);
-      for (let y = 35; y < 87; y += 10) canopy(x, y, y * 0.16);
-    }
-    canopy(x, 117, 5 + rand() * 15);
-  }
-  c.strokeStyle = '#295472';
-  c.fillStyle = '#204666';
-  for (let x = 28; x < 2400; x += 240) {
-    c.fillRect(x, 38, 3, 95);
-    c.fillRect(x - 11, 45, 25, 2);
-    for (const h of [43, 49]) {
-      c.beginPath();
-      c.moveTo(x - 240, h);
-      c.quadraticCurveTo(x - 120, h + 26, x, h);
-      c.stroke();
-    }
-  }
-  return c.canvas;
-};
-
-/**
- * 田畔与前景草丛分别平移，稻穗使用细笔触保留近处的速度感。
- */
-export const summerField = (tone: string, near: boolean): HTMLCanvasElement => {
-  const c = trainLayer(2400, near ? 110 : 194, near ? [] : ['#629842', tone, '#e7ed6b', '#81b536', '#47864c']);
-  const rand = randomSource(887);
-  if (!near) {
-    for (const y of [3, 14, 29, 53, 88, 128]) {
-      c.fillStyle = '#487b33';
-      c.fillRect(0, y, 2400, 3);
-      c.fillStyle = '#e5ef80';
-      c.fillRect(0, y + 4, 2400, 2);
-      for (let i = 0; i < 9; i++) {
-        c.fillStyle = rand() < 0.4 ? '#f4f88787' : '#367e4745';
-        c.fillRect(rand() * 2400, y + 3, rand() * 340, 3 + y * 0.16);
-      }
-    }
-    for (let i = 0; i < 6400; i++) {
-      c.fillStyle = rand() < 0.53 ? '#2c6c4155' : '#ffff9c8a';
-      c.fillRect(rand() * 2400, rand() * 168, rand() * 19, 0.6 + rand() * 1.2);
-    }
-  } else {
-    for (let i = 0; i < 3700; i++) {
-      const x = rand() * 2400,
-        y = rand() * 69 + 18 + 14 * Math.sin((x * Math.PI) / 200);
-      c.fillStyle = y < 44 ? '#9fce39' : y < 60 ? '#5d9e32' : '#216341';
-      c.beginPath();
-      c.moveTo(x - 24, y);
-      c.lineTo(x, 110);
-      c.lineTo(x + 17, 110);
-      c.fill();
-      if (rand() > 0.73) {
-        c.fillStyle = rand() > 0.36 ? '#ffe068' : '#ffffd7';
-        c.fillRect(x - 22, y, 6 + rand() * 17, 2 + rand() * 4);
-      }
-    }
-  }
-  return c.canvas;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geometry.setAttribute('bird', new THREE.Float32BufferAttribute(ids, 1));
+  geometry.setIndex(faces);
+  return geometry;
 };

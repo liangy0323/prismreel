@@ -12,7 +12,7 @@ import type {
 } from '@/types';
 import { getElectronApi } from '@/utils';
 import { useMusicAssets } from './use-music-assets';
-import { toVisualScene } from '../domain/scene-reducer';
+import { changeCover, reduceStage, toVisualScene } from '../domain/scene-reducer';
 
 /**
  * 本地封面生命周期、调色与基于真实画布的智能择位。
@@ -53,11 +53,10 @@ export const useMusicCover = (
     try {
       const { summary, image } = await assets.importFile(file);
       if (request !== backgroundRequest) return;
-      stageParams.value = {
-        ...stageParams.value,
+      stageParams.value = reduceStage(stageParams.value, {
         shaderId: 'image-backdrop',
         backgroundImage: { ...DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS, ...summary, url: image.src },
-      };
+      });
     } catch {
       if (request === backgroundRequest) toast.error('无法导入所选背景图片。');
     }
@@ -122,16 +121,7 @@ export const useMusicCover = (
   };
 
   const handleSelectCoverAnchor = (anchor: MusicCoverAnchor): void => {
-    stageParams.value = {
-      ...stageParams.value,
-      cover: {
-        ...stageParams.value.cover,
-        placementMode: 'manual',
-        position: undefined,
-        anchor,
-        reason: '已由手动锚点锁定落位，可随时点击「AI 重选位置」恢复自动避让',
-      },
-    };
+    stageParams.value = reduceStage(stageParams.value, changeCover(stageParams.value, { anchor }));
   };
 
   const handleUpdateCoverScale = (scale: number): void => {

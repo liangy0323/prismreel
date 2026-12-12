@@ -39,7 +39,7 @@ export const drawSpatialPanRail = (
   ctx.stroke();
 
   // 声像游标光点
-  const dotRadius = 3.8 + audio.beat * 2.2;
+  const dotRadius = 3.8;
   ctx.shadowColor = accent;
   ctx.shadowBlur = 12;
   ctx.fillStyle = accent;

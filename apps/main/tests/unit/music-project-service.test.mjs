@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { it } from 'node:test';
 
 const require = createRequire(import.meta.url);
+const { DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS } = require('@prismreel/shared');
 const { MusicProjectService } = require('../../dist/studios/music-visual/project-service.js');
 const { migrateMusicVisualSchema } = require('../../dist/studios/music-visual/schema.js');
 
@@ -28,7 +29,7 @@ const stage = {
   audioFxPreset: 'off',
   audioFxIntensity: 0.5,
   playbackRate: 1,
-  postFx: { preset: 'clean', bloom: 0, grain: 0, chromaticOnBeat: 0, cameraPunch: 0 },
+  postFx: { preset: 'clean', bloom: 0, grain: 0 },
   cover: {
     enabled: true,
     source: 'custom',
@@ -85,6 +86,117 @@ it('幂等建表，模板和新工程各有独立归属，删除只清理所属�
   await service.deleteTemplate(template.id);
   assert.equal(directories.has(template.id), false);
   assert.deepEqual(directories.get(clone.id), ['image-1']);
+});
+
+it('旧工程、历史版本和模板只恢复画面后期，保留场景自身的跟拍配置', async (t) => {
+  const { service, db } = setup(t);
+  const project = service.createProject({ title: '雨景', aspectRatio: '9:16', stage });
+  const postFx = { preset: 'cinema', bloom: 0.44, grain: 0.28 };
+  const legacy = {
+    ...project.stage,
+    postFx: { ...postFx, cameraPunch: 1, chromaticOnBeat: 1 },
+    backgroundImage: {
+      ...DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS,
+      assetId: 'image-1',
+      width: 1280,
+      height: 720,
+      url: '',
+      beatZoom: 0.08,
+    },
+  };
+  const message = { id: 'v1', role: 'director', content: '雨落池塘', snapshot: legacy };
+  db.prepare('UPDATE music_projects SET scene_json=? WHERE id=?').run(JSON.stringify(legacy), project.id);
+  db.prepare('INSERT INTO music_director_messages(project_id,id,message_json,action_trace_json) VALUES(?,?,?,?)').run(
+    project.id,
+    message.id,
+    JSON.stringify(message),
+    'null'
+  );
+  assert.deepEqual(service.getProject(project.id).stage.postFx, postFx);
+  const history = service.listMessages(project.id);
+  assert.deepEqual(history[0].snapshot.postFx, postFx);
+  service.appendMessages(project.id, history);
+  assert.equal(service.listMessages(project.id).length, 1);
+  assert.throws(() => service.appendMessages(project.id, [{ ...history[0], content: '另一个版本' }]), /编号冲突/);
+  const template = await service.saveTemplate(project.id, '旧版模板');
+  const restored = await service.applyTemplate(template.id);
+  assert.deepEqual(restored.stage.postFx, postFx);
+  assert.equal(restored.stage.backgroundImage.beatZoom, 0.08);
+  assert.deepEqual(service.saveProject(project.id, { stage: legacy }).stage.postFx, postFx);
+  assert.deepEqual(
+    JSON.parse(db.prepare('SELECT scene_json FROM music_projects WHERE id=?').get(project.id).scene_json).postFx,
+    postFx
+  );
+});
+
+it('前景显隐按工程与模板保存，不更改底层素材或接受未知图层', async (t) => {
+  const { service } = setup(t);
+  const project = service.createProject({ title: '前景', aspectRatio: '9:16', stage });
+  assert.equal(project.stage.foreground, undefined);
+  const foreground = { progress: false, title: true, watermark: false, spatialRail: false };
+  const hidden = {
+    ...stage,
+    foreground,
+    channelWatermark: '深夜电台',
+    audioFxPreset: '8d-orbit',
+    cover: { ...stage.cover, enabled: false },
+    lyricStyle: 'hidden',
+    lastLyricStyle: 'cinema-line',
+  };
+  service.saveProject(project.id, { stage: hidden });
+  const saved = service.getProject(project.id).stage;
+  assert.deepEqual(saved.foreground, foreground);
+  assert.equal(saved.cover.enabled, false);
+  assert.equal(saved.cover.assetId, stage.cover.assetId);
+  assert.equal(saved.channelWatermark, hidden.channelWatermark);
+  assert.equal(saved.audioFxPreset, hidden.audioFxPreset);
+  assert.equal(saved.lyricStyle, 'hidden');
+  assert.equal(saved.lastLyricStyle, 'cinema-line');
+  const template = await service.saveTemplate(project.id, '无进度条');
+  const copied = (await service.applyTemplate(template.id)).stage;
+  assert.deepEqual(copied.foreground, foreground);
+  assert.equal(copied.lastLyricStyle, hidden.lastLyricStyle);
+  for (const bad of [
+    null,
+    [],
+    true,
+    { progress: 0 },
+    { title: 'false' },
+    { timeline: false },
+    { cover: false },
+    { lyrics: false },
+  ])
+    assert.throws(() => service.saveProject(project.id, { stage: { ...stage, foreground: bad } }), /前景图层/);
+  for (const lastLyricStyle of ['hidden', 'invalid', 1, null])
+    assert.throws(() => service.saveProject(project.id, { stage: { ...stage, lastLyricStyle } }), /上次歌词排版/);
+  assert.deepEqual(service.getProject(project.id).stage.foreground, foreground);
+});
+
+it('用户消息保留图片顺序和原始用途，禁止携带路径、越界标识和重复背景', (t) => {
+  const { service } = setup(t);
+  const { id } = service.createProject({ title: '导入', aspectRatio: '16:9' });
+  const photo = { assetId: 'img-a', role: 'auto' };
+  const background = { assetId: 'img-b', role: 'background' };
+  const backdropBaseline = { assetId: 'img-a', zoom: 0.9, fitMode: 'contain' };
+  const input = { id: 'user', role: 'user', content: '用图创作', imageInputs: [photo, background], backdropBaseline };
+  for (const base of [
+    { ...backdropBaseline, zoom: 0 },
+    { ...backdropBaseline, fitMode: 'unknown' },
+    { ...backdropBaseline, url: 'blob:test' },
+    { assetId: '../a', zoom: 1 },
+  ])
+    assert.throws(() => service.appendMessages(id, [{ ...input, backdropBaseline: base }]));
+  for (const images of [
+    [{ ...photo, url: 'blob:test' }],
+    [{ ...photo, assetId: '../photo' }],
+    [background, background],
+    [{ ...photo, role: 'other' }],
+  ]) {
+    assert.throws(() => service.appendMessages(id, [{ ...input, imageInputs: images }]));
+  }
+  service.appendMessages(id, [input]);
+  assert.deepEqual(service.listMessages(id)[0].imageInputs, input.imageInputs);
+  assert.deepEqual(service.listMessages(id)[0].backdropBaseline, backdropBaseline);
 });
 
 it('事务写入两条消息和快照，校验和 SQL 异常均回滚，重试保持幂等', (t) => {

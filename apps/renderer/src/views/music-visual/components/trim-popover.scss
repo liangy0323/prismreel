@@ -14,7 +14,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 13px;
+    font-size: var(--font-size-md);
     font-weight: 500;
     color: var(--text-primary);
   }
@@ -28,12 +28,12 @@
     border-radius: var(--radius-pill);
     background-color: var(--color-primary-soft);
     color: var(--color-primary);
-    font-size: 11.5px;
+    font-size: var(--font-size-sm);
     font-weight: 500;
   }
 
   &__bpm {
-    font-size: 12px;
+    font-size: var(--font-size-sm);
     color: var(--text-muted);
   }
 
@@ -60,7 +60,7 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    background-color: rgb(0 0 0 / 34%);
+    background-color: var(--trim-mask);
     pointer-events: none;
 
     &--left {
@@ -144,7 +144,7 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    font-size: 12.5px;
+    font-size: var(--font-size-md);
     color: var(--text-secondary);
     cursor: pointer;
     user-select: none;

@@ -13,7 +13,7 @@
 ## 从创作大厅到制作台
 
 1. **发现或原创。** 即梦风「创作」大厅把四个工坊放在上方，下面是可筛选的灵感画廊。点击六张灵感卡中的任意一张可实时预览，切换场景或画幅不会写入历史。点击「去创作」才会创建工程。点击「音乐视效」进入原创起手页，可填写提示词并附上音频或参考图，右上角极光跟随主题色。[创作大厅](../apps/renderer/src/views/create-hub/index.vue) · [原创起手页](../apps/renderer/src/views/music-studio/index.vue)
-2. **对照画面调整。** 制作台左侧可在「AI 导演」和「精调」间切换。精调页将**声场 / 封面 / 歌词 / 画面**四分类固定在顶部，仅滚动下方的选项。右侧预览区与工具栏和导演侧栏共用面板底色及边框。内置舞台加载和 AI 首次生成时，画框内显示棱镜与音波动效，首帧绘制成功后显示画面。安全区辅助线按需开启。上方可切换画幅、裁剪和导出，下方时间轴在未选音频时显示平轨，导入后显示实际波形。[制作台](../apps/renderer/src/views/music-visual/index.vue) · [精调面板](../apps/renderer/src/views/music-visual/components/controls-panel.vue)
+2. **对照画面调整。** 制作台左侧可在「AI 导演」和「手动调整」间切换。手动调整页将**声场 / 封面 / 歌词 / 画面**四分类固定在顶部，仅滚动下方的选项。右侧预览区与工具栏和导演侧栏共用面板底色及边框。内置舞台加载和 AI 首次生成时，画框内显示棱镜与音波动效，首帧绘制成功后显示画面。安全区辅助线按需开启。上方可切换画幅、裁剪和导出，下方时间轴在未选音频时显示平轨，导入后显示实际波形。[制作台](../apps/renderer/src/views/music-visual/index.vue) · [手动调整面板](../apps/renderer/src/views/music-visual/components/controls-panel.vue)
 3. **设置应用偏好。** 设置中心左侧有「外观与主题」「模型与密钥」「导出与存储」「关于与更新」四个入口。模型列表与创作输入框共用品牌图标，选模型时可以辨认同一个服务。[设置中心](../apps/renderer/src/components/business/settings-dialog/index.vue)
 
 ## 组件目录

@@ -42,7 +42,7 @@ it('预热同一槽位仅实例化一次，帧参数与音轨直通，切换后�
       exposure: 4,
       vignette: 27,
       palette: scene.palette,
-      postFx: { enabled: true, bloom: 0, grain: 0, chromaticOnBeat: 0, cameraPunch: scene.postFx?.cameraPunch },
+      postFxEnabled: true,
     },
     1280,
     720
@@ -96,7 +96,7 @@ it('原型直通与宿主电影后期的颜色域保持同步，手动曝光仅�
     () => canvas
   );
   const scene = { ...DEFAULT_MUSIC_VISUAL_SCENE, shaderId: 'vinyl-turntable-3d' as const, exposure: 40, vignette: 36 };
-  const zero = { preset: 'cinema' as const, bloom: 0, grain: 0, cameraPunch: 0, chromaticOnBeat: 0 };
+  const zero = { preset: 'cinema' as const, bloom: 0, grain: 0 };
   await host.prepare(scene.shaderId);
   for (const [postFx, vignette] of [
     [undefined, 36, true],

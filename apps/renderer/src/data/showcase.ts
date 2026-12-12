@@ -95,7 +95,7 @@ export const STUDIO_CARD_LIST: readonly StudioCardItem[] = [
 export const MUSIC_STUDIO_QUICK_PROMPTS = [
   '根据歌曲节奏原创 2D 流体极光并开启电影胶片感',
   '搭建一台 3D 复古黑胶唱片机舞台，适配 9:16 竖屏',
-  '用烟雨江南青石拱桥配暖灯细雨，运河倒影泛起涟漪并保护底部歌词',
+  '用烟雨江南的园林水榭配一场细雨，让涟漪打散池中倒影，给底部歌词留白',
 ] as const;
 
 /**
@@ -122,11 +122,11 @@ const musicDemoDetails = {
     directorNote: 'DJ 舞台已载入。导入音乐后，鼓点会带动灯阵、调音台和观众剪影。你可以调整灯光配色或镜头运动速度。',
   },
   'jiangnan-rain': {
-    description: '青石半月拱桥映出桥洞满月，细雨涟漪、飞檐暖灯与摇曳垂柳共绘国风画卷',
-    mediumTag: '2D 国风',
+    description: '檐雨落入池塘，水榭与石桥的倒影在层层涟漪间散开',
+    mediumTag: '3D 水景',
     cover: demoInkImg,
     directorNote:
-      '烟雨江南实时水镜与三层斜雨渲染已就位，河面透视涟漪与暖灯倒影随旋律呼吸；可继续微调雨夜青黛色板、光晕氛围或切换古风字幕。',
+      '烟雨江南已载入。低音带动池面起伏，高音点亮细雨和涟漪。你可以调整画面冷暖、放慢雨势，或配上古风字幕。',
   },
   'prism-aurora': {
     description: '翡翠青与香槟金半透明流绸随人声包络呼吸起伏，纯净深空光影',
@@ -136,15 +136,16 @@ const musicDemoDetails = {
       'WebGL2 多层丝绸极光着色彩带已绑定音频主频；告诉导演你偏好的冷暖色调或节奏张力，可实时重绘光影与居中歌词。',
   },
   'summer-train': {
-    description: '车窗外的稻田与白云缓缓退去，风吹起薄帘，阳光落在摊开的书页上',
-    mediumTag: '2D 动画',
+    description: '白墙村落从窗前掠过，树影扫过摊开的书和一杯冰茶',
+    mediumTag: '3D 车窗',
     cover: demoTrainImg,
-    directorNote: '夏日列车已载入。车厢随节拍轻晃，窗边的光斑跟着旋律闪动。你可以调整列车速度、晴空与稻田的颜色。',
+    directorNote:
+      '夏日列车已载入。镜头固定在靠窗座位，列车穿过稻田和香樟树荫。你可以放慢车速，或调整天空、田野和车厢的色调。',
   },
 };
 
 /**
- * 创作大厅、灵感预览和精调面板共用旗舰舞台的排列顺序。
+ * 创作大厅、灵感预览和手动调整面板共用旗舰舞台的排列顺序。
  */
 export const INSPIRATION_DEMO_LIST: readonly InspirationDemoItem[] = MUSIC_VISUAL_FLAGSHIP_SHADER_IDS.map(
   (shaderId) => ({

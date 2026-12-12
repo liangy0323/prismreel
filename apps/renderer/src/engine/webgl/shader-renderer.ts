@@ -1,4 +1,4 @@
-import { DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS } from '@prismreel/shared';
+import { DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS, validateMusicFragment } from '@prismreel/shared';
 import type { MusicVisualScene } from '@prismreel/shared';
 
 import type {
@@ -11,6 +11,7 @@ import type {
   ShaderTransitionSpec,
 } from '@/types';
 
+import { createSilentAudioFrame } from '../audio/silent-frame';
 import { FlagshipSceneHost } from '../flagship/flagship-host';
 import { isFlagshipSceneId } from '../flagship/flagship-loader';
 import { getLoadedThreeModule, getLoadedThreeRenderer, loadThreeModule } from '../three/three-loader';
@@ -37,15 +38,9 @@ void main() {
 }`;
 
 /**
- * 静态截帧默认音频样本，确保起始页与模板缩略图呈现饱满光晕与层次
+ * 编译试绘与封面默认使用静音。强拍探针只在显式校验时传入。
  */
-export const DEFAULT_PREVIEW_AUDIO_SAMPLE: ShaderAudioSample = {
-  bass: 0.36,
-  mid: 0.28,
-  high: 0.22,
-  beat: 0.2,
-  pan: 0.24,
-};
+export const DEFAULT_PREVIEW_AUDIO_SAMPLE: ShaderAudioSample = createSilentAudioFrame(0);
 
 /**
  * 纯 TS WebGL2 2-Pass FBO 电影级背景渲染器
@@ -120,19 +115,45 @@ export class WebGLShaderRenderer {
    *
    * @param key 缓存键名
    * @param fragmentSource GLSL 300 es 片段着色器源码
+   * @param screen 是否编译宿主控制增益的图片滤色光效
    */
-  public compileProgram(key: string, fragmentSource: string): ShaderCompileResult {
+  public compileProgram(key: string, fragmentSource: string, screen = false): ShaderCompileResult {
     const gl = this.gl;
     if (!gl || !this.vertexShader || this.isDisposed) {
       return { ok: false, error: '当前渲染环境不支持 WebGL2。' };
     }
 
     const cached = this.programCache.get(key);
-    if (cached && cached.fragmentSource === fragmentSource) {
+    if (cached && cached.fragmentSource === fragmentSource && (cached.uScreenGain !== undefined) === screen) {
       return { ok: true };
     }
 
-    const { program, error } = linkFragmentProgram(gl, this.vertexShader, fragmentSource);
+    let source = fragmentSource;
+    let gainName = 'uPrismReelScreenGain';
+    if (screen) {
+      const invalid = validateMusicFragment(source);
+      if (invalid) return { ok: false, error: invalid };
+      // 缓存未命中时才包装入口。增益在原 main 返回后统一应用，覆盖提前 return 的分支。
+      const tokens = source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (text) => ' '.repeat(text.length));
+      const entry = /\bvoid\s+(main)\s*\(\s*(?:void\s*)?\)\s*\{/.exec(tokens);
+      if (!entry) return { ok: false, error: '光效缺少可用的 main 入口。' };
+      const start = entry.index + entry[0].indexOf('main');
+      const names = new Set(tokens.match(/\b\w+\b/g));
+      const unique = (name: string) => {
+        let id = name;
+        for (let i = 1; names.has(id); i++) id = name + i;
+        return id;
+      };
+      const mainName = unique('prismReelOverlayMain');
+      gainName = unique(gainName);
+      source = `${source.slice(0, start)}${mainName}${source.slice(start + 4)}
+uniform highp float ${gainName};
+void main() {
+  ${mainName}();
+  outColor.rgb = clamp(outColor.rgb, 0.0, 1.0) * ${gainName};
+}`;
+    }
+    const { program, error } = linkFragmentProgram(gl, this.vertexShader, source);
     if (!program) return { ok: false, error };
 
     if (cached) {
@@ -142,6 +163,7 @@ export class WebGLShaderRenderer {
     this.programCache.set(key, {
       program,
       fragmentSource,
+      ...(screen ? { uScreenGain: gl.getUniformLocation(program, gainName) } : {}),
       uRes: gl.getUniformLocation(program, 'uRes'),
       uTime: gl.getUniformLocation(program, 'uTime'),
       uBass: gl.getUniformLocation(program, 'uBass'),
@@ -251,6 +273,11 @@ export class WebGLShaderRenderer {
    */
   public async prepareScene(scene: MusicVisualScene, transition?: ShaderTransitionSpec | null): Promise<void> {
     if (!this.isSupported) throw new Error('WebGL2 舞台不可用。');
+    const overlay = this.compileImageOverlay(scene, 'custom');
+    const from = transition && this.compileImageOverlay(transition.fromScene, 'custom-from');
+    if (overlay?.ok === false || from?.ok === false) {
+      throw new Error('图片叠加光效编译失败。' + (overlay?.error ?? from?.error ?? ''));
+    }
     if (!transition && this.fromBgImageTexture && this.gl) {
       this.syncBackgroundImageSlot(this.gl, 'from', null);
     }
@@ -413,7 +440,7 @@ export class WebGLShaderRenderer {
       this.drawSceneProgram(gl, compiledTo, scene, timeSec, audio, pass1W, pass1H, targetBgSlot);
     }
 
-    // Pass 2：绑定目标帧缓冲，统一施加虚拟镜头、8D 视差、强拍色散、HDR 泛光与 35mm 胶片颗粒
+    // Pass 2：绑定目标帧缓冲，合成转场、泛光、暗角与胶片颗粒，不在后期叠加节拍
     gl.bindFramebuffer(gl.FRAMEBUFFER, outputFramebuffer);
     gl.viewport(0, 0, width, height);
     gl.bindVertexArray(this.vao);
@@ -427,19 +454,14 @@ export class WebGLShaderRenderer {
     gl.bindTexture(gl.TEXTURE_2D, activeTexB);
     gl.uniform1i(postProg.uTexB, 1);
 
-    const scaledIntensity = Math.max(0.2, scene.intensity);
     gl.uniform2f(postProg.uRes, width, height);
     gl.uniform1f(postProg.uTime, timeSec);
-    gl.uniform1f(postProg.uBass, audio.bass * scaledIntensity);
-    gl.uniform1f(postProg.uBeat, audio.beat * scaledIntensity);
-    gl.uniform1f(postProg.uPan, audio.pan);
     gl.uniform1f(postProg.uMix, mixWeight);
     gl.uniform1f(postProg.uTransFlash, transFlash);
-    gl.uniform1f(postProg.uTransZoom, transZoom);
+    const fixedFrame = scene.shaderId === 'image-backdrop' && scene.backgroundImage?.fitMode === 'contain';
+    gl.uniform1f(postProg.uTransZoom, fixedFrame ? 0 : transZoom);
     gl.uniform1f(postProg.uBloom, postFx.bloom);
     gl.uniform1f(postProg.uGrain, postFx.grain);
-    gl.uniform1f(postProg.uChromatic, postFx.chromaticOnBeat);
-    gl.uniform1f(postProg.uCameraPunch, postFx.cameraPunch);
     gl.uniform1f(postProg.uVignetteExtra, vignetteExtra);
 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -547,6 +569,9 @@ export class WebGLShaderRenderer {
     gl.uniform1f(compiled.uBeat, audio.beat * scaledIntensity);
     gl.uniform1f(compiled.uPan, audio.pan);
     gl.uniform1f(compiled.uBright, isFlagshipSceneId(scene.shaderId) ? 1 : brightness);
+    if (compiled.uScreenGain) {
+      gl.uniform1f(compiled.uScreenGain, Math.max(0, Math.min(0.45, scene.backgroundImage?.overlayOpacity ?? 0)));
+    }
     gl.uniform3fv(compiled.uC0, c0);
     gl.uniform3fv(compiled.uC1, c1);
     gl.uniform3fv(compiled.uC2, c2);
@@ -579,6 +604,26 @@ export class WebGLShaderRenderer {
     }
 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // 在同一张场景纹理内合成，过渡两端分别缓存，后期只执行一次。
+    const opacity = scene.backgroundImage?.overlayOpacity;
+    if (!bgSlot || scene.shaderId !== 'image-backdrop' || !scene.customFragmentShader || !opacity) return;
+    const key = bgSlot.texture === this.fromBgImageTexture ? 'custom-from' : 'custom';
+    const overlay = this.programCache.get(key);
+    if (!overlay) return;
+    gl.enable(gl.BLEND);
+    if (scene.backgroundImage?.overlayBlendMode === 'screen') {
+      // 滤色 = 底图 + (1 - 底图) × 光效 × 增益，源 RGB 已由包装程序缩放。
+      gl.blendFuncSeparate(gl.ONE_MINUS_DST_COLOR, gl.ONE, gl.ZERO, gl.ONE);
+    } else {
+      gl.blendColor(0, 0, 0, Math.min(0.45, opacity));
+      gl.blendFuncSeparate(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA, gl.ZERO, gl.ONE);
+    }
+    try {
+      this.drawSceneProgram(gl, overlay, scene, timeSec, audio, width, height, null);
+    } finally {
+      gl.disable(gl.BLEND);
+    }
   }
 
   /**
@@ -723,17 +768,12 @@ export class WebGLShaderRenderer {
       uTexB: gl.getUniformLocation(program, 'uTexB'),
       uRes: gl.getUniformLocation(program, 'uRes'),
       uTime: gl.getUniformLocation(program, 'uTime'),
-      uBass: gl.getUniformLocation(program, 'uBass'),
-      uBeat: gl.getUniformLocation(program, 'uBeat'),
-      uPan: gl.getUniformLocation(program, 'uPan'),
       uMix: gl.getUniformLocation(program, 'uMix'),
       uTransFlash: gl.getUniformLocation(program, 'uTransFlash'),
       uTransZoom: gl.getUniformLocation(program, 'uTransZoom'),
       uBloom: gl.getUniformLocation(program, 'uBloom'),
       uGrain: gl.getUniformLocation(program, 'uGrain'),
       uVignetteExtra: gl.getUniformLocation(program, 'uVignetteExtra'),
-      uChromatic: gl.getUniformLocation(program, 'uChromatic'),
-      uCameraPunch: gl.getUniformLocation(program, 'uCameraPunch'),
     };
     this.postFxPrograms.set(source, compiled);
     return compiled;
@@ -776,7 +816,16 @@ export class WebGLShaderRenderer {
   }
 
   /**
-   * 解析当前场景所需的已编译程序；图片背景缺纹理或自定义 GLSL 异常时安全回退流体丝绸极光
+   * 预热与直接绘制共用光效编译检查，动态改写失败时禁止输出缺少光效的合成帧。
+   */
+  private compileImageOverlay(scene: MusicVisualScene, key: string): ShaderCompileResult | undefined {
+    if (scene.shaderId !== 'image-backdrop' || !scene.customFragmentShader || !scene.backgroundImage?.overlayOpacity)
+      return;
+    return this.compileProgram(key, scene.customFragmentShader, scene.backgroundImage.overlayBlendMode === 'screen');
+  }
+
+  /**
+   * 解析场景程序。图片素材不可用时返回失败，防止无关画面进入成片。
    */
   private resolveProgram(
     scene: MusicVisualScene,
@@ -792,11 +841,10 @@ export class WebGLShaderRenderer {
       const result = this.compileProgram('custom-3d', THREE_CANVAS_FRAGMENT_SHADER);
       if (result.ok) return this.programCache.get('custom-3d') ?? null;
     }
-    if (scene.shaderId === 'image-backdrop' && hasBgTexture) {
+    if (scene.shaderId === 'image-backdrop') {
+      if (!hasBgTexture || this.compileImageOverlay(scene, customCacheKey)?.ok === false) return null;
       const result = this.compileProgram('image-backdrop', IMAGE_BACKDROP_FRAGMENT_SHADER);
-      if (result.ok) {
-        return this.programCache.get('image-backdrop') ?? null;
-      }
+      return result.ok ? (this.programCache.get('image-backdrop') ?? null) : null;
     }
 
     if (scene.shaderId === 'custom' && scene.customFragmentShader) {
@@ -806,10 +854,7 @@ export class WebGLShaderRenderer {
       }
     }
 
-    const builtinKey =
-      scene.shaderId === 'custom' || scene.shaderId === 'image-backdrop' || scene.shaderId === 'custom-3d'
-        ? 'prism-aurora'
-        : scene.shaderId;
+    const builtinKey = scene.shaderId === 'custom' || scene.shaderId === 'custom-3d' ? 'prism-aurora' : scene.shaderId;
     const source = BUILTIN_FRAGMENT_SHADERS[builtinKey] ?? BUILTIN_FRAGMENT_SHADERS['prism-aurora'];
     const result = this.compileProgram(builtinKey, source);
     if (!result.ok) {

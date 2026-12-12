@@ -61,11 +61,18 @@
         </div>
 
         <div class="appearance-panel__accent-control">
-          <div class="appearance-panel__accent-list" role="radiogroup" aria-label="界面品牌强调色">
-            <div
+          <div
+            class="appearance-panel__accent-list"
+            role="radiogroup"
+            @keydown="handleChoiceKeydown"
+            aria-label="界面品牌强调色"
+          >
+            <button
+              type="button"
               v-for="preset in THEME_ACCENT_PRESETS"
               :key="preset.id"
               role="radio"
+              :tabindex="accent === preset.id ? 0 : -1"
               class="appearance-panel__accent-dot"
               :class="{ 'appearance-panel__accent-dot--active': accent === preset.id }"
               :style="{ '--swatch-color': mode === 'light' ? preset.light : preset.dark }"
@@ -82,7 +89,7 @@
                 class="appearance-panel__accent-check"
                 aria-hidden="true"
               />
-            </div>
+            </button>
           </div>
           <span class="appearance-panel__accent-name">
             {{ activeAccentPreset.name }} · {{ activeAccentPreset.description }}
@@ -104,6 +111,7 @@
 </template>
 
 <script setup lang="ts">
+import { handleChoiceKeydown } from '@/utils';
 import { THEME_ACCENT_PRESETS } from '@prismreel/shared';
 import type { ThemeMode, ThemeAccent } from '@prismreel/shared';
 import { useThemeStore } from '@/stores';

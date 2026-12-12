@@ -143,7 +143,10 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
       root.dataset.theme === 'light' && localStorage.getItem('prismreel:theme-mode') === 'light' && chromeTheme.matches,
     '浅色主题'
   );
-  await click('.appearance-panel [aria-label="镀膜蓝"]');
+  const accentButton = await getVisible('.appearance-panel [aria-label="棱镜青"]');
+  accentButton.focus();
+  accentButton.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  if (document.activeElement?.getAttribute('aria-label') !== '镀膜蓝') throw new Error('强调色方向键导航失败');
   await waitFor(
     async () => root.dataset.accent === 'cobalt' && (await api.theme.getAccent()) === 'cobalt',
     '镀膜蓝 IPC'
@@ -164,6 +167,11 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
   }, '关于页运行时版本');
   await clickText('.settings-dialog__nav-item', '导出与存储');
   await getVisible('.export-panel');
+  await waitFor(
+    () => document.querySelector('.export-panel [role="status"]')?.textContent.includes('正在检测') === false,
+    '本机编码器摘要',
+    30000
+  );
   await click('.base-dialog__close');
 
   await waitFor(() => {
@@ -213,42 +221,65 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
     await waitFor(() => document.querySelector('.stage-timeline')?.textContent.includes('00:02'), '2 秒导出音轨');
   };
   const exportClip = async (resolution = '720p', cancelFirst = false, silent = false) => {
-    await clickText('.project-editor__stage-bar button', '导出 MP4');
-    const savePath = (await getVisible('#export-output-path')).placeholder;
-    const encoder = await waitFor(() => {
-      const label = document.querySelector('.export-dialog__accel-text')?.textContent.trim();
-      return label && !label.includes('探测') && label;
-    }, '本机编码器探测');
+    const startExport = async () => {
+      await clickText('.project-editor__stage-bar button', '导出 MP4');
+      const savePath = (await getVisible('#export-output-path')).placeholder;
+      const encoder = await waitFor(() => {
+        const label = document.querySelector('.export-dialog__accel-text')?.textContent.trim();
+        return label && !label.includes('探测') && label;
+      }, '本机编码器探测');
 
-    await clickText('.export-dialog [role="radio"]', resolution);
-    await clickText('.export-dialog [role="radio"]', '30 fps');
-    if (silent) await clickText('.export-dialog [role="radio"]', '5 秒');
-    await clickText('[role="dialog"] button', '开始导出 MP4');
+      await clickText('.export-dialog [role="radio"]', resolution);
+      await clickText('.export-dialog [role="radio"]', '30 fps');
+      if (silent) await clickText('.export-dialog [role="radio"]', '5 秒');
+      await clickText('[role="dialog"] button', '开始导出 MP4');
+      await waitFor(
+        () => !document.querySelector('.export-dialog')?.getClientRects().length,
+        '提交导出后自动关闭设置弹窗'
+      );
+      return { savePath, encoder };
+    };
+
+    const ensureDockPanelOpen = async () => {
+      await getVisible('.export-task-dock__fab');
+      if (!document.querySelector('.export-task-dock__panel')?.getClientRects().length) {
+        await click('.export-task-dock__fab');
+      }
+      await getVisible('.export-task-dock__panel');
+    };
+
+    const { savePath, encoder } = await startExport();
+    await ensureDockPanelOpen();
     if (cancelFirst) {
       await waitFor(
-        () => Number(document.querySelector('.export-dialog [role="progressbar"]')?.getAttribute('aria-valuenow')) > 3,
+        () =>
+          Number(
+            document.querySelector('.export-task-dock__panel [role="progressbar"]')?.getAttribute('aria-valuenow')
+          ) > 3,
         '实际编码进度'
       );
-      await clickText('[role="dialog"] button', '取消导出');
+      await clickText('.export-task-dock__panel button', '取消');
       await waitFor(
-        () =>
-          [...document.querySelectorAll('[role="dialog"] button')].some(
-            (button) => visible(button) && button.textContent.includes('开始导出 MP4')
-          ),
-        '编码取消并可重试'
+        () => !document.querySelector('.export-task-dock__fab')?.getClientRects().length,
+        '取消唯一任务后隐藏悬浮按钮并可重试'
       );
-      await clickText('[role="dialog"] button', '开始导出 MP4');
+      await startExport();
+      await ensureDockPanelOpen();
     }
     const moviePath = await waitFor(
       () => {
-        const error = document.querySelector('.export-dialog__error');
+        const error = document.querySelector('.export-task-dock__error');
         if (error) throw new Error('真实导出失败：' + error.textContent);
-        return document.querySelector('.export-dialog__result-text')?.textContent.trim();
+        return document.querySelector('.export-task-dock__path')?.getAttribute('data-output-path')?.trim();
       },
       '生成 H.264/AAC 文件',
       120000
     );
-    await clickText('[role="dialog"] button', '完成');
+    await clickText('.export-task-dock__panel button', '清空已完成');
+    await waitFor(
+      () => !document.querySelector('.export-task-dock__fab')?.getClientRects().length,
+      '清空已完成记录后隐藏悬浮按钮'
+    );
     return { moviePath, savePath, encoder };
   };
   const flagshipMovies = [];
@@ -267,6 +298,19 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
     const create = await getVisible('.inspiration-preview__create');
     create.click();
     create.click();
+    await waitFor(
+      () => {
+        const stage = document.querySelector('.project-editor__stage-frame');
+        if (!stage) return false;
+        const canvas = stage.querySelector('.project-editor__engine-background');
+        const placeholder = stage.querySelector('.project-editor__stage-preparing');
+        if (visible(canvas) && canvas.dataset.rendered === 'true') return true;
+        if (!visible(placeholder)) throw new Error('首帧就绪前舞台缺少加载占位 ' + title);
+        return false;
+      },
+      '从灵感预览进入制作台 ' + title,
+      45000
+    );
     const project = await waitFor(
       async () => (await api.musicVisual.listProjects()).find((row) => row.title === title),
       'SQLite 灵感工程 ' + title
@@ -275,6 +319,28 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
     if ((await api.musicVisual.getProject(project.id)).stage.shaderId !== shaderId)
       throw new Error('旗舰场景映射不符 ' + shaderId);
     if (shaderId === 'vinyl-turntable-3d') {
+      const rename = async (name, key) => {
+        await click('.project-title__trigger');
+        const field = await getVisible('.project-title__field');
+        field.value = name;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        field.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        await getVisible('.project-title__trigger');
+      };
+      await rename('取消本次修改', 'Escape');
+      if (document.querySelector('.project-title__name').textContent !== title)
+        throw new Error('取消改名后标题发生变化');
+      for (const name of ['黑胶试播 01', title]) {
+        await rename('  ' + name + '  ', 'Enter');
+        await waitFor(
+          async () =>
+            document.querySelector('.project-title__status')?.textContent.includes('已保存') &&
+            document.querySelector('.app-sidebar__recent-item--active .app-sidebar__recent-title')?.textContent ===
+              name &&
+            (await api.musicVisual.getProject(project.id)).title === name,
+          '改名同步至最近作品和 SQLite'
+        );
+      }
       const largeImage = document.createElement('canvas');
       largeImage.width = 3000;
       largeImage.height = 100;
@@ -352,7 +418,7 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
       );
     }
     if (shaderId === 'prism-aurora') {
-      await clickText('.director-sidebar [role="radio"]', '精调');
+      await clickText('.director-sidebar [role="radio"]', '手动调整');
       await clickText('.controls-panel [role="tab"]', '声场');
       await clickText('.controls-audio [role="radio"]', 'Slowed');
       await waitFor(
@@ -364,7 +430,7 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
     if (shaderId === 'vinyl-turntable-3d' || shaderId === 'jiangnan-rain') {
       await importShortAudio();
       if (shaderId === 'jiangnan-rain') {
-        await clickText('.director-sidebar [role="radio"]', '精调');
+        await clickText('.director-sidebar [role="radio"]', '手动调整');
         await clickText('.controls-panel [role="tab"]', '封面');
         const tile = document.createElement('canvas');
         tile.width = 128;
@@ -533,8 +599,14 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
   coverInput.files = coverFiles.files;
   coverInput.dispatchEvent(new Event('change', { bubbles: true }));
   await getVisible('.director-sidebar .prompt-composer__attachment-chip');
+  await click('.director-sidebar .prompt-composer__image-role .base-select__trigger');
+  await clickText('[role="option"]', '参考');
   await sendPrompt('切换为 16:9 横屏', '.director-sidebar');
   await expectAspect('16:9', 'landscape');
+  const referenceRow = (await api.musicVisual.listProjects()).find((item) => item.prompt === editorPrompt);
+  const referenceStage = (await api.musicVisual.getProject(referenceRow.id)).stage;
+  if (referenceStage.shaderId !== 'custom-3d' || referenceStage.backgroundImage)
+    throw new Error('参考图片覆盖了原舞台');
   await click('.director-sidebar__version-card button:not(:disabled)');
   await expectAspect('9:16', 'portrait');
   await sendPrompt('把场景换成横向珊瑚色光带', '.director-sidebar');
@@ -556,7 +628,7 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
   drawn = await getVisible('.project-editor__engine-background[data-rendered="true"]');
   await waitFor(coralPixels, '重新打开作品后恢复 GLSL');
   await waitFor(() => document.querySelectorAll('.director-sidebar__version-card').length === 3, '运行期保留三版');
-  await clickText('.director-sidebar [role="radio"]', '精调');
+  await clickText('.director-sidebar [role="radio"]', '手动调整');
   await clickText('.controls-panel [role="tab"]', '画面');
   for (const shader of [
     '流体丝绸极光',
@@ -605,10 +677,10 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
   );
   await clickText('.controls-panel [role="tab"]', '画面');
   const beforeReset = (await api.musicVisual.getProject(edited.id)).stage;
-  await click('.controls-visual [aria-label="底部声场光轨"]');
+  await click('.controls-visual [aria-label="实时频谱波形"]');
   await waitFor(
     async () => (await api.musicVisual.getProject(edited.id)).stage.enableSoundRail !== beforeReset.enableSoundRail,
-    '切换底部声场光轨'
+    '切换实时频谱波形'
   );
   await clickText('.controls-visual button', '恢复默认');
   await waitFor(async () => {
@@ -631,12 +703,33 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
       document.querySelector('.stage-timeline__wave-track')?.getAttribute('aria-valuenow') === '1',
     '重开工程后恢复慢放裁剪时长与 1 秒播放起点'
   );
-  await clickText('.director-sidebar [role="radio"]', '精调');
+  await clickText('.director-sidebar [role="radio"]', '手动调整');
   await clickText('.controls-panel [role="tab"]', '声场');
   await clickText('.controls-audio [role="radio"]', '原声高保真');
   await importShortAudio();
   const { moviePath, savePath, encoder } = await exportClip();
 
+  await click('.app-sidebar__primary-item');
+  await getVisible('.create-hub');
+  await click('.studio-card--ready');
+  const selectPrompt = '为这首慵懒的 R&B 选一个合适的场景';
+  const musicFile = await waitFor(() => document.querySelector('.music-studio input[type="file"]'), '选景音轨');
+  const song = new DataTransfer();
+  song.items.add(new File([tone], 'smoke-song.wav', { type: 'audio/wav' }));
+  musicFile.files = song.files;
+  musicFile.dispatchEvent(new Event('change', { bubbles: true }));
+  await getVisible('.music-studio .prompt-composer__attachment-chip');
+  await sendPrompt(selectPrompt);
+  await getVisible('.director-sidebar__version-card--active');
+  await getVisible('.project-editor__engine-background[data-rendered="true"]');
+  const selectionRow = (await api.musicVisual.listProjects()).find((item) => item.prompt === selectPrompt);
+  const selectionProject = await api.musicVisual.getProject(selectionRow.id);
+  if (
+    !selectionProject.activeVersionId ||
+    selectionProject.stage?.shaderId !== 'velvet-bokeh' ||
+    !selectionProject.audioId
+  )
+    throw new Error('从起始页选景未保留音轨或未应用选中的舞台');
   await click('.app-sidebar__primary-item');
   await getVisible('.create-hub');
   await click('.studio-card--ready');
@@ -690,6 +783,124 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
   if (firstStage === secondStage) throw new Error('重复生成未应用新的模型产物');
   await click('.app-sidebar__primary-item');
   await getVisible('.create-hub');
+  // 模型故意只提交不透明蓝色特效，检查实际画布与离线导出仍保留方图的上下红边和绿色主体。
+  await click('.studio-card--ready');
+  const square = document.createElement('canvas');
+  square.width = square.height = 796;
+  const paint = square.getContext('2d');
+  paint.fillStyle = '#ff0000';
+  paint.fillRect(0, 0, 796, 796);
+  paint.fillStyle = '#00ff00';
+  paint.fillRect(0, 150, 796, 496);
+  const photoBytes = await new Promise((resolve) => square.toBlob(resolve));
+  const attachPhotoAndMusic = async () => {
+    // 输入框消费后会清空 FileList，每次打开工坊都模拟独立的一次文件选择。
+    const selected = new DataTransfer();
+    selected.items.add(new File([tone], 'photo-song.wav', { type: 'audio/wav' }));
+    selected.items.add(new File([photoBytes], 'square.png', { type: 'image/png' }));
+    const photoInput = await waitFor(() => document.querySelector('.music-studio input[type="file"]'), '图片背景入口');
+    photoInput.files = selected.files;
+    photoInput.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(
+      () => document.querySelectorAll('.music-studio .prompt-composer__attachment-chip').length === 2,
+      '图片与音频'
+    );
+  };
+  const readPhoto = async () => {
+    const canvas = await getVisible('.project-editor__engine-background[data-rendered="true"]');
+    const gl = canvas.getContext('webgl2');
+    return (y) => {
+      const pixel = new Uint8Array(4);
+      gl.readPixels(canvas.width >> 1, Math.floor(canvas.height * y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      return pixel;
+    };
+  };
+  const verifyPhoto = async (label) => {
+    const sample = await readPhoto();
+    await waitFor(() => sample(0.1)[0] > 100 && sample(0.5)[1] > 100 && sample(0.5)[2] > 35, label);
+    return sample;
+  };
+  // 先保留原来的手动指定用例，错误计划不能覆盖用户明确选择。
+  await attachPhotoAndMusic();
+  await click('.music-studio .prompt-composer__image-role .base-select__trigger');
+  await clickText('[role="option"]', '背景');
+  await sendPrompt('用这张图做背景，加一点符合当前歌曲意境的元素');
+  await getVisible('.director-sidebar__version-card--active');
+  await verifyPhoto('手动用途优先于模型误判');
+  await click('.app-sidebar__primary-item');
+  await getVisible('.create-hub');
+  await click('.studio-card--ready');
+  await attachPhotoAndMusic();
+  // 保持默认自动用途。模型第一轮故意给出不可解析的计划，无需用户改选用途或上传第二次。
+  const photoPrompt = '用这张图片作为场景的背景，然后叠加一些符合当前歌曲的元素';
+  await sendPrompt(photoPrompt);
+  await getVisible('.director-sidebar__version-card--active');
+  await verifyPhoto('自动用途在规划失败时首轮已显示完整底图与光效');
+  const row = (await api.musicVisual.listProjects()).find((item) => item.prompt === photoPrompt);
+  const firstPhoto = (await api.musicVisual.getProject(row.id)).stage;
+  const assetId = firstPhoto.backgroundImage?.assetId;
+  const firstUser = (await api.musicVisual.listMessages(row.id)).find((message) => message.role === 'user');
+  if (
+    !assetId ||
+    firstUser.imageInputs?.[0]?.assetId !== assetId ||
+    firstUser.imageInputs[0].role !== 'auto' ||
+    !firstPhoto.customFragmentShader
+  )
+    throw new Error('自动用途未保留原图绑定或光效');
+  await click('.app-sidebar__primary-item');
+  await getVisible('.create-hub');
+  await clickText('.app-sidebar__recent-item', '用这张图片作为');
+  await getVisible('.director-sidebar__version-card--active');
+  await clickText('.director-sidebar__session-btn', '重新生成');
+  await waitFor(async () => {
+    const { stage } = await api.musicVisual.getProject(row.id);
+    return (
+      stage.backgroundImage?.assetId === assetId &&
+      stage.customFragmentShader &&
+      stage.customFragmentShader !== firstPhoto.customFragmentShader
+    );
+  }, '重开后直接在原图上重新生成光效');
+  if ((await api.musicVisual.listImageAssets(row.id)).length !== 1) throw new Error('重新生成重复导入了图片');
+  const sample = await verifyPhoto('重新生成后原图完整、光效可见');
+  await sendPrompt('太大了吧', '.director-sidebar');
+  await waitFor(
+    async () => (await api.musicVisual.getProject(row.id)).stage.backgroundImage?.zoom === 0.85,
+    '本地缩小图片'
+  );
+  await waitFor(() => sample(0.04)[0] < 85 && sample(0.5)[1] > 100 && sample(0.5)[2] > 35, '预览缩小保留双层');
+  await sendPrompt('图片完整显示', '.director-sidebar');
+  await waitFor(() => sample(0.04)[0] > 100, '恢复完整构图');
+  await clickText('.director-sidebar [role="radio"]', '手动调整');
+  await clickText('.controls-panel [role="tab"]', '画面');
+  await clickText('[aria-label="背景构图"] [role="radio"]', '铺满裁切');
+  await waitFor(() => sample(0.1)[1] > 100, '手动裁切');
+  await clickText('[aria-label="背景构图"] [role="radio"]', '完整显示');
+  await waitFor(() => sample(0.1)[0] > 100, '手动回到完整显示');
+  const photoMovie = (await exportClip()).moviePath;
+  await click('.app-sidebar__primary-item');
+  await getVisible('.create-hub');
+  await clickText('.app-sidebar__recent-item', '用这张图片作为');
+  await getVisible('.project-editor__engine-background[data-rendered="true"]');
+  const photoStage = (await api.musicVisual.getProject(row.id)).stage;
+  if (
+    photoStage.shaderId !== 'image-backdrop' ||
+    photoStage.backgroundImage?.fitMode !== 'contain' ||
+    !photoStage.customFragmentShader
+  )
+    throw new Error('重开后图片构图或叠加层丢失');
+  await sendPrompt('换成一个3D舞台，改为9:16竖屏', '.director-sidebar');
+  await waitFor(
+    async () => {
+      const { stage } = await api.musicVisual.getProject(row.id);
+      return (
+        stage.shaderId === 'custom-3d' && stage.aspectRatio === '9:16' && stage.custom3dScene.nodes[0].id === 'stage'
+      );
+    },
+    '三维舞台脱离镜头后自动修复',
+    30000
+  );
+  await click('.app-sidebar__primary-item');
+  await getVisible('.create-hub');
   await clickText('.app-sidebar__recent-item', '午夜慢板');
   await getVisible('.director-sidebar__version-card--active');
   await api.models.delete(profile.id);
@@ -707,6 +918,7 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
     cspViolations,
     csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content,
     moviePath,
+    photoMovie,
     flagshipMovies,
     silentMovie,
     slowedMovie,
@@ -861,6 +1073,7 @@ async function inspectPage(url, modelBaseUrl, fixtures) {
     return {
       ...outcome.info,
       moviePath: outcome.moviePath,
+      photoMovie: outcome.photoMovie,
       silentMovie: outcome.silentMovie,
       flagshipMovies: outcome.flagshipMovies,
       slowedMovie: outcome.slowedMovie,
@@ -910,14 +1123,103 @@ async function startProvider() {
       assert.equal(stream, true);
 
       const user = messages.at(-1).content;
+      if (user.startsWith('{')) {
+        const task = JSON.parse(user);
+        const { prompt, images } = task;
+        let plan;
+        if (prompt.startsWith('桌面并发验收')) plan = { visual: 'keep', tools: ['set_stage_params'] };
+        else if (prompt.startsWith('为这首慵懒')) plan = { visual: 'preset' };
+        else if (prompt.startsWith('午夜慢板')) plan = { visual: 'scene-3d', aspectRatio: '9:16' };
+        else if (prompt.startsWith('用烟雨江南')) plan = { visual: 'original' };
+        else if (prompt.startsWith('切换为 16:9')) {
+          requests.push('followup');
+          assert.deepEqual(images, [{ name: 'second-turn.png', role: 'reference' }]);
+          assert.equal(task.scene.mode, 'custom-3d');
+          assert.ok(task.history.some((item) => item.includes('午夜慢板')));
+          // 错误地把参考图识别为背景，宿主必须以用户手动选择为准。
+          plan = { visual: 'keep', photos: ['background'], aspectRatio: '16:9' };
+        } else if (prompt.startsWith('把场景换成横向珊瑚色光带')) plan = { visual: 'shader' };
+        else if (prompt.startsWith('用这张图做背景')) {
+          assert.deepEqual(images, [{ name: 'square.png', role: 'background' }]);
+          plan = { visual: 'shader', photos: ['reference'] };
+        } else if (prompt.startsWith('用这张图片作为')) {
+          assert.deepEqual(images, [{ name: 'square.png', role: 'auto' }]);
+          plan = requests.includes('photo') ? { visual: 'overlay' } : {};
+        } else if (prompt === '太大了吧') {
+          assert.equal(task.scene.mode, 'image-backdrop');
+          assert.equal(task.scene.hasOverlay, true);
+          assert.ok(task.lastEdits.includes('set_custom_shader'));
+          plan = { visual: 'image', frame: { scaleBy: 0.85 } };
+        } else if (prompt === '图片完整显示') plan = { visual: 'image', frame: { fitMode: 'contain' } };
+        else if (prompt.startsWith('换成一个3D舞台')) plan = { visual: 'scene-3d', replace: true, aspectRatio: '9:16' };
+        assert.ok(plan, '缺少本地编辑计划样例');
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(
+          'data: ' +
+            JSON.stringify({ choices: [{ delta: { content: JSON.stringify(plan) }, finish_reason: 'stop' }] }) +
+            '\n\ndata: [DONE]\n\n'
+        );
+        return;
+      }
       if (serveRace(req, res, user)) return;
       let action;
       let artifact = '';
       let versionSummary;
-      assert.doesNotMatch(messages[0].content, /jiangnan-rain|prism-aurora|set_shader|set_visual_preset/);
+      const selecting = user.startsWith('为这首慵懒');
+      if (!selecting)
+        assert.doesNotMatch(messages[0].content, /jiangnan-rain|prism-aurora|set_shader|set_visual_preset/);
       const isRepair = user.includes('宿主拒绝清单');
-      if (!isRepair) assert.match(messages[0].content, /set_custom_3d_scene/);
-      if (user.includes('用烟雨江南青石拱桥')) {
+      const pinned = user.startsWith('用这张图做背景');
+      const photo = pinned || user.startsWith('用这张图片作为');
+      if (!selecting && !isRepair && !photo && !user.startsWith('把场景换成横向珊瑚色光带'))
+        assert.match(messages[0].content, /set_custom_3d_scene/);
+      if (selecting) {
+        requests.push('select-scene');
+        const context = JSON.parse(user.split('宿主上下文：\n').at(-1));
+        assert.equal(context.audio.durationSec, 6);
+        assert.equal(context.editPlan.visual, 'preset');
+        assert.match(messages[0].content, /set_shader/);
+        assert.doesNotMatch(messages[0].content, /禁止检索|set_custom_shader/);
+        action = { tool: 'set_shader', args: { shaderId: 'velvet-bokeh' } };
+        versionSummary = '柔光散景';
+      } else if (user.includes('换成一个3D舞台')) {
+        assert.doesNotMatch(messages[0].content, /set_custom_shader|set_background_image/);
+        if (isRepair) {
+          requests.push('repair-camera');
+          assert.match(user, /9:16 静音首帧接近纯色/);
+          action = { tool: 'set_custom_3d_scene', args: { artifactKey: 'scene' }, repairIndex: 1 };
+          artifact = fenced('scene-3d', scene, 'scene');
+        } else {
+          requests.push('empty-camera');
+          // 3D 产物可以通过结构校验，但唯一物件在相机背后。
+          action = { tool: 'set_aspect_ratio', args: { aspectRatio: '9:16' } };
+          artifact = fenced(
+            'scene-3d',
+            {
+              camera: { position: [0, 0, 6], lookAt: [0, 0, 0], fov: 40 },
+              nodes: [{ kind: 'box', position: [0, 0, 10] }],
+            },
+            'scene'
+          );
+        }
+      } else if (photo) {
+        const retry = requests.includes('photo');
+        requests.push(pinned ? 'photo-pinned' : retry ? 'photo-retry' : 'photo');
+        const context = JSON.parse(user.split('宿主上下文：\n').at(-1));
+        assert.equal(context.audio.durationSec, 6);
+        assert.equal(context.imageAssets[0].width, 796);
+        assert.deepEqual(context.selectedImageIds, [context.backgroundRequest.assetId]);
+        assert.doesNotMatch(messages[0].content, /set_custom_3d_scene|set_background_image|set_stage_params/);
+        action = { tool: 'set_background_image', args: { assetId: 'wrong', zoom: 2.5, fitMode: 'cover', dim: 1 } };
+        const ticks = String.fromCharCode(96).repeat(3);
+        artifact =
+          ticks +
+          'glsl key=shader\n#version 300 es\nprecision highp float;\nout vec4 outColor;\nvoid main(){outColor=vec4(0.,0.,' +
+          (retry ? '1.' : '0.8') +
+          ',1.);}\n' +
+          ticks +
+          '\n';
+      } else if (user.includes('用烟雨江南的园林水榭')) {
         const context = JSON.parse(user.split('宿主上下文：\n').at(-1));
         assert.equal(context.visualIntent, 'create');
         assert.equal(context.audio.durationSec, 6);
@@ -954,19 +1256,6 @@ async function startProvider() {
         action = { tool: 'set_custom_3d_scene', args: { artifactKey: 'scene' }, repairIndex: 1 };
         artifact = fenced('scene-3d', scene, 'scene');
         versionSummary = '悬浮剧场';
-      } else if (user.startsWith('切换为 16:9 横屏')) {
-        requests.push('followup');
-        const context = JSON.parse(user.split('宿主上下文：\n').at(-1));
-        assert.equal(context.coverAvailable, false, '参考图不能自动遮盖画面');
-        assert.ok(
-          context.imageAssets.some(({ fileName }) => fileName === 'second-turn.png'),
-          '追问应含本轮已入库的封面'
-        );
-        assert.match(user, /custom3dScene/);
-        assert.match(user, /signal/);
-        assert.ok(messages.some(({ role, content }) => role === 'user' && content.includes('午夜慢板')));
-        action = { tool: 'set_aspect_ratio', args: { aspectRatio: '16:9' } };
-        versionSummary = '横屏构图';
       } else if (user.startsWith('把场景换成横向珊瑚色光带')) {
         requests.push('glsl');
         action = { tool: 'set_custom_shader', args: { artifactKey: 'shader' } };
@@ -987,7 +1276,8 @@ async function startProvider() {
         assert.equal(context.audio?.durationSec, 6, '首轮请求应包含六秒音轨时长');
         assert.ok(context.audio.sections.length > 0, '首轮请求应包含音频分析分段');
         assert.equal(context.lyrics.lineCount, 2, '首轮请求应包含已选择的 LRC');
-        assert.equal(context.scene.trackTitle, 'smoke-song', '首轮请求应包含本次导入的歌名');
+        assert.equal(context.scene.trackTitle, 'song', '首轮请求应包含从文件名解析的歌名');
+        assert.equal(context.scene.artist, 'smoke', '首轮请求应包含从文件名解析的歌手');
         action = { tool: 'set_custom_3d_scene', args: { artifactKey: 'scene' } };
         artifact = fenced('scene-3d', { nodes: [{ kind: '外部模型', url: 'invalid' }] }, 'scene');
         versionSummary = '悬浮剧场';
@@ -1079,7 +1369,7 @@ async function auditColdStart(url, restart) {
         await pick('.appearance-panel .base-segmented__option', '浅色美术纸');
         document.querySelector('.settings-dialog .base-dialog__close, .base-dialog__close--floating').click();
         await pick('.app-sidebar__recent-item', '午夜慢板');
-        await pick('.director-sidebar [role="radio"]', '精调');
+        await pick('.director-sidebar [role="radio"]', '手动调整');
         await pick('.controls-panel [role="tab"]', '歌词');
         if (!(await api.window.getState()).isMaximized) await api.window.maximize();
       }
@@ -1194,6 +1484,32 @@ try {
   assert.match(probe.stderr, /Video: h264/);
   assert.match(probe.stderr, /Audio: aac/);
   assert.match(probe.stderr, /Duration: 00:00:02/);
+  const frame = spawnSync(
+    encoder,
+    [
+      '-v',
+      'error',
+      '-i',
+      info.photoMovie,
+      '-frames:v',
+      '1',
+      '-vf',
+      'scale=160:90',
+      '-pix_fmt',
+      'rgb24',
+      '-f',
+      'rawvideo',
+      'pipe:1',
+    ],
+    { windowsHide: true, timeout: 30000 }
+  );
+  assert.equal(frame.status, 0, frame.stderr.toString());
+  const edge = (9 * 160 + 80) * 3;
+  const middle = (36 * 160 + 70) * 3;
+  assert.ok(
+    frame.stdout[edge] > 100 && frame.stdout[middle + 1] > 100 && frame.stdout[middle + 2] > 35,
+    '离线成片应同时保留红边、绿色主体和蓝色叠加层'
+  );
   const silent = spawnSync(encoder, ['-hide_banner', '-i', info.silentMovie, '-f', 'null', '-'], {
     encoding: 'utf8',
     windowsHide: true,
@@ -1280,19 +1596,25 @@ try {
     'reflect',
     'followup',
     'glsl',
+    'select-scene',
     'no-visual',
     'no-repair',
     'no-repair',
     'quick',
     'quick-repair',
     'regenerate',
+    'photo-pinned',
+    'photo',
+    'photo-retry',
+    'empty-camera',
+    'repair-camera',
   ]);
   const { version } = JSON.parse(await readFile(new URL('../../../../package.json', import.meta.url), 'utf8'));
   assert.equal(info.version, version);
   console.log(
     'PrismReel ' +
       info.version +
-      ' 免安装冒烟通过。六席 × 三画幅、28 次切换、双主题 1200×760、4 格式与 7 声场、首轮音轨与追问封面、4 次流式并发、取消重试、5 部 MP4 与冷启动恢复通过。'
+      ' 免安装冒烟通过。六席 × 三画幅、28 次切换、双主题 1200×760、4 格式与 7 声场、首轮音轨与追问封面、4 次流式并发、取消重试、图片双层合成、三维空镜头修复、6 部 MP4 与冷启动恢复通过。'
   );
 } catch (error) {
   if (logs) console.error(logs);

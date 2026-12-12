@@ -3,14 +3,16 @@ import { DIRECTOR_DEFAULT_FIRST_BYTE_TIMEOUT_MS, DIRECTOR_DEFAULT_STREAM_IDLE_TI
 import type { DirectorErrorCode, LlmFinishReason, LlmTokenUsage } from '@prismreel/shared';
 
 import type {
-  LlmChatMessage,
+  ChatStreamOptions,
+  ChatStreamResult,
+  ChatWireMessage,
   LlmStreamCallbacks,
   LlmStreamOptions,
-  LlmStreamResult,
   ResolvedModelCredentials,
 } from '@/types';
 
-import { buildLlmRequest, normalizeModelEvent } from './llm-provider';
+import { isPlainRecord } from './director-values';
+import { buildLlmRequest, createChatCallReader, normalizeModelEvent } from './llm-provider';
 import { readModelFrames } from './llm-response';
 import { createThinkSplitter } from './think-splitter';
 
@@ -31,6 +33,51 @@ export class LlmStreamError extends Error {
 
 const abortError = (): LlmStreamError => new LlmStreamError('已取消本次生成。', 'ABORTED');
 const retryableStatuses = new Set([500, 502, 503, 504]);
+
+/**
+ * 仅用于端点明确拒绝原生工具的情况。鉴权失败、参数校验失败或超时均走普通错误路径。
+ */
+export class ToolUnsupportedError extends LlmStreamError {
+  public constructor() {
+    super('当前模型不支持原生工具调用。', 'NETWORK_ERROR');
+    this.name = 'ToolUnsupportedError';
+  }
+}
+
+/**
+ * 仅读取有限长度的协议错误信息用于判别能力，不向上层暴露可能含有请求内容的响应正文。
+ */
+const rejectedTools = async (response: Response): Promise<boolean> => {
+  const reader = response.body?.getReader();
+  if (!reader) return false;
+  const decoder = new TextDecoder();
+  let text = '';
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (text.length + value.byteLength > 8192) return false;
+      text += decoder.decode(value, { stream: true });
+    }
+    const payload: unknown = JSON.parse(text + decoder.decode());
+    if (!isPlainRecord(payload) || !isPlainRecord(payload.error)) return false;
+    const { code, param, message } = payload.error;
+    if (code === 'tools_not_supported' || code === 'unsupported_tools') return true;
+    if (param && param !== 'tools') return false;
+    if (param === 'tools' && (code === 'unsupported_parameter' || code === 'unknown_parameter')) return true;
+    return (
+      typeof message === 'string' &&
+      /\b(?:tools|tool calling|function calling)['"]?\s+(?:is |are )?(?:not supported|unsupported)\b|\b(?:does not support|doesn't support|unsupported parameter:?|unknown parameter:?)\s+['"]?(?:tools|tool calling|function calling)\b(?!\[|\.\w)/i.test(
+        message
+      )
+    );
+  } catch {
+    return false;
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+};
 
 const responseError = (status: number, retryAfter?: string): LlmStreamError => {
   if (status >= 300 && status < 400) {
@@ -116,9 +163,11 @@ const readCompletion = async (
   response: Response,
   protocol: ReturnType<typeof buildLlmRequest>['protocol'],
   callbacks: LlmStreamCallbacks,
-  { onBytes, onFirstFrame, signal }: ReturnType<typeof createStreamDeadline>
-): Promise<LlmStreamResult> => {
+  { onBytes, onFirstFrame, signal }: ReturnType<typeof createStreamDeadline>,
+  nativeTools: boolean
+): Promise<ChatStreamResult> => {
   if (!response.body) throw new LlmStreamError('模型响应体为空。', 'NETWORK_ERROR', true);
+  const reader = nativeTools ? createChatCallReader() : undefined;
   let text = '';
   let reasoning = '';
   let finishReason: LlmFinishReason = 'unknown';
@@ -143,9 +192,14 @@ const readCompletion = async (
       completed = true;
       break;
     }
-    const event = normalizeModelEvent(protocol, JSON.parse(payload) as unknown);
+    const raw: unknown = JSON.parse(payload);
+    const event = normalizeModelEvent(protocol, raw);
     if (event.errorStatus) throw responseError(event.errorStatus);
-    if (!received && (event.reasoning || event.text || event.usage || event.finishReason || event.terminal)) {
+    const hasCalls = reader?.push(raw);
+    if (
+      !received &&
+      (hasCalls || event.reasoning || event.text || event.usage || event.finishReason || event.terminal)
+    ) {
       received = true;
       onFirstFrame();
     }
@@ -171,7 +225,7 @@ const readCompletion = async (
   ) {
     usage.totalTokens = usage.promptTokens + usage.completionTokens;
   }
-  return { text, reasoning, finishReason, ...(usage ? { usage } : {}) };
+  return { text, reasoning, finishReason, ...(usage ? { usage } : {}), ...reader?.finish() };
 };
 
 /**
@@ -179,11 +233,11 @@ const readCompletion = async (
  */
 export const streamLlmCompletion = async (
   credentials: ResolvedModelCredentials,
-  messages: readonly LlmChatMessage[],
+  messages: readonly ChatWireMessage[],
   callbacks: LlmStreamCallbacks,
   signal: AbortSignal,
-  options: LlmStreamOptions = {}
-): Promise<LlmStreamResult> => {
+  options: ChatStreamOptions = {}
+): Promise<ChatStreamResult> => {
   if (signal.aborted) throw abortError();
 
   let request: ReturnType<typeof buildLlmRequest>;
@@ -193,6 +247,8 @@ export const streamLlmCompletion = async (
     throw new LlmStreamError('模型接口地址无效。', 'NETWORK_ERROR');
   }
 
+  const nativeTools = Boolean(options.tools?.length);
+  if (nativeTools && request.protocol !== 'openai') throw new ToolUnsupportedError();
   const maxRetries = options.maxRetries === undefined || options.maxRetries >= 1 ? 1 : 0;
   let emitted = false;
   const forward: LlmStreamCallbacks = {
@@ -218,10 +274,13 @@ export const streamLlmCompletion = async (
         redirect: 'manual',
       });
       if (!response.ok) {
+        if (nativeTools && (response.status === 400 || response.status === 422) && (await rejectedTools(response))) {
+          throw new ToolUnsupportedError();
+        }
         await response.body?.cancel().catch(() => {});
         throw responseError(response.status, response.headers.get('retry-after') ?? undefined);
       }
-      return await readCompletion(response, request.protocol, forward, deadline);
+      return await readCompletion(response, request.protocol, forward, deadline, nativeTools);
     } catch (cause) {
       const error = deadline.classify(cause);
       if (emitted || !error.retryable || error.code === 'TIMEOUT' || attempt >= maxRetries) throw error;

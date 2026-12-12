@@ -66,7 +66,7 @@ const remove = async (template: MusicTemplateSummary): Promise<void> => {
   gap: 12px;
   h2 {
     margin: 0;
-    font-size: 16px;
+    font-size: var(--font-size-lg);
   }
   &__grid {
     display: grid;

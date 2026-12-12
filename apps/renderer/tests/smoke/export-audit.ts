@@ -10,7 +10,7 @@ const scene: MusicVisualScene = {
   shaderId: 'custom',
   foregroundMode: 'minimal-cinema',
   lyricStyle: 'hidden',
-  postFx: { preset: 'clean', bloom: 0, grain: 0, chromaticOnBeat: 0, cameraPunch: 0 },
+  postFx: { preset: 'clean', bloom: 0, grain: 0 },
   vignette: 36,
   customFragmentShader: `#version 300 es
 precision highp float;

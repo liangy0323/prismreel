@@ -1,4 +1,4 @@
-import type { EngineAudioFrame, TextLegibilityProfile } from '@/types';
+import type { TextLegibilityProfile } from '@/types';
 import { hexToRgba } from './foreground-utils';
 
 /**
@@ -15,7 +15,6 @@ export const drawLiquidGlowText = (
   fontSize: number,
   sweepProgress: number,
   accent: string,
-  audio: EngineAudioFrame,
   alpha: number,
   legibility: TextLegibilityProfile
 ): number => {
@@ -73,8 +72,8 @@ export const drawLiquidGlowText = (
     grad.addColorStop(1, `rgba(255, 255, 255, ${clampedAlpha.toFixed(3)})`);
   }
 
-  ctx.shadowColor = hexToRgba(accent, (0.58 + audio.beat * 0.24) * clampedAlpha);
-  ctx.shadowBlur = 12 + audio.beat * 8;
+  ctx.shadowColor = hexToRgba(accent, 0.58 * clampedAlpha);
+  ctx.shadowBlur = 12;
   ctx.shadowOffsetY = 0;
   ctx.fillStyle = grad;
   ctx.fillText(text, x, y, maxWidth);

@@ -112,7 +112,9 @@ export const useMusicProjects = defineStore('music-projects', () => {
     if (!api || removed.has(id)) return Promise.resolve();
     const clean = toIpcPayload({ ...patch, ...(patch.stage ? { stage: persistentStage(patch.stage) } : {}) });
     return queue(id, async () => {
-      await api.saveProject(id, clean);
+      const saved = await api.saveProject(id, clean);
+      if (clean.title !== undefined && sessions.value.find((item) => item.id === id)?.title !== saved.title)
+        replace(id, { title: saved.title });
     });
   };
   const commit = (projectId: string, signal: AbortSignal, prepare: () => CommitMusicDirectorTurnInput) =>

@@ -3,7 +3,7 @@ import type { EngineAudioFrame } from '@/types';
 import { hexToRgba, drawCoverImageFit } from './foreground-utils';
 
 /**
- * 绘制拟物旋转黑胶唱片主体（支持 8D 高光偏转、精细纹路与低频节拍呼吸）
+ * 绘制拟物旋转黑胶唱片主体（支持 8D 高光偏转与精细纹路）
  */
 export const drawVinylDisc = (
   ctx: CanvasRenderingContext2D,
@@ -22,7 +22,7 @@ export const drawVinylDisc = (
   // 背后氛围光晕（随低频轻柔呼吸）
   const glowScale = 1.46 + audio.bass * 0.14 * scene.intensity;
   const backGlow = ctx.createRadialGradient(0, 0, radius * 0.62, 0, 0, radius * glowScale);
-  backGlow.addColorStop(0, hexToRgba(accent, 0.28 + audio.beat * 0.12));
+  backGlow.addColorStop(0, hexToRgba(accent, 0.28));
   backGlow.addColorStop(0.65, hexToRgba(scene.palette.c1, 0.12));
   backGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = backGlow;
@@ -92,7 +92,7 @@ export const drawVinylDisc = (
   ctx.stroke();
 
   // 中央定制唱片厂牌圆标（开启智能封面时直接印制真实专辑封面盘贴）
-  const labelR = radius * 0.34 * (1 + audio.beat * 0.035);
+  const labelR = radius * 0.34;
   if (coverImage) {
     ctx.save();
     ctx.beginPath();

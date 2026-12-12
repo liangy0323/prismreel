@@ -18,6 +18,7 @@
     <div class="app-shell__stage">
       <slot name="background" />
       <app-titlebar
+        :is-project="isProjectView"
         :context-label="props.contextLabel"
         :context-meta="props.contextMeta"
         :show-back-action="props.activeTarget.kind !== 'create'"

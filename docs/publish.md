@@ -12,14 +12,15 @@
 - **只要向远端推送任意 `v*` 格式标签（如 `v0.1.2`）**，GitHub Actions 会立刻自动触发：
   1. 校验标签与仓库版本号一致性 + 全仓 `lint` / `format:check` / `typecheck` / `test`；
   2. 矩阵打包 **Windows x64**（`.exe` / `.zip`）、**macOS arm64**（`.dmg` / `.zip`）与 **macOS x64**（`.dmg` / `.zip`）；
-  3. 核对各平台发行包附带的 FFmpeg，生成许可证与源码说明、`SHA256SUMS.txt` 和更新清单 `latest.json`，随后发布 GitHub Release。[FFmpeg 分发说明](./ffmpeg.md)
+  3. 在 Windows 正式构建上执行桌面冒烟、导出审计及窗口生命周期检查，失败时阻止发布。
+  4. 核对各平台发行包附带的 FFmpeg，生成许可证与源码说明、`SHA256SUMS.txt` 和更新清单 `latest.json`，随后发布 GitHub Release。[FFmpeg 分发说明](./ffmpeg.md)
 - 客户端检查更新时读取最新公开发行版的 `latest.json`，用版本号、操作系统和 CPU 架构选择附件。清单返回 404 时会尝试从历史 Release 元数据中恢复更新信息。[更新流程](../apps/main/src/core/update-runner.ts)
 
 安装包按当前版本生成，例如 `PrismReel-<version>-win-x64-setup.exe`、`PrismReel-<version>-win-x64.zip` 以及 `PrismReel-<version>-mac-<arch>.dmg` / `.zip`。其中 macOS 的 `<arch>` 为 `arm64` 或 `x64`。Linux 的 AppImage 与 deb 已配置为本地打包目标，GitHub Release 工作流当前发布 Windows 和 macOS 的附件。[打包目标](../apps/main/electron-builder.base.yml) · [发布附件收集](../scripts/release-helper.mjs)
 
 ### 在验证分支验收发行包
 
-用 `gh workflow run release.yml --ref <验证分支> -f verify_only=true` 验收指定分支。流水线执行同一套版本检查、测试和三平台打包，在运行记录中保留安装包与 FFmpeg 报告，发布步骤会跳过。Windows 桌面全链路冒烟由该分支的 `CI` 工作流执行。默认分支包含该选项后，也可以在 GitHub Actions 的 `Run workflow` 表单中勾选 `verify_only`。
+用 `gh workflow run release.yml --ref <验证分支> -f verify_only=true` 验收指定分支。流水线执行同一套版本检查、测试和三平台打包，在运行记录中保留安装包与 FFmpeg 报告，发布步骤会跳过。`CI` 和 `Release` 都会运行 Windows 桌面冒烟、导出审计和窗口恢复检查。默认分支包含该选项后，也可以在 GitHub Actions 的 `Run workflow` 表单中勾选 `verify_only`。
 
 ---
 
@@ -170,12 +171,14 @@ pnpm typecheck
 pnpm test
 ```
 
-在 Windows 上同步验证实际桌面包。以下三条命令与 CI 的打包、FFmpeg 校验、桌面冒烟步骤一致。[Windows CI](../.github/workflows/ci.yml)
+在 Windows 上同步验证实际桌面包。以下命令与 CI 的打包和验收步骤一致。[Windows CI](../.github/workflows/ci.yml)
 
 ```powershell
 pnpm package --dir; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 node scripts/verify-packaged-ffmpeg.mjs; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 node apps/main/tests/smoke/packaged-app.mjs; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+node apps/main/tests/smoke/export-audit.mjs; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+node apps/main/tests/smoke/window-lifecycle.mjs; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 ```
 
 若任意一项失败，**立即停止发版流程**并向用户汇报完整报错信息，修复后再重新执行本步骤。

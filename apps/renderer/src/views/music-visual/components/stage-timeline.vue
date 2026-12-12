@@ -8,21 +8,19 @@
       </span>
 
       <div class="stage-timeline__ribbon-track">
-        <div
+        <button
+          type="button"
           v-for="section in props.storyboardSections"
           :key="section.id"
-          role="button"
-          tabindex="0"
           class="stage-timeline__ribbon-seg"
           :class="{ 'stage-timeline__ribbon-seg--active': section.id === props.activeSectionId }"
           :style="{ flexGrow: Math.max(1, section.endSec - section.startSec), '--seg-color': section.color }"
           :title="`${section.label} (${formatTimecode(section.startSec)}–${formatTimecode(section.endSec)}) · ${section.visualStyle}`"
           @click="emits('select-section', section)"
-          @keydown.enter.prevent="emits('select-section', section)"
         >
           <span class="stage-timeline__ribbon-dot" aria-hidden="true" />
           <span class="stage-timeline__ribbon-label">{{ section.shortLabel }}</span>
-        </div>
+        </button>
 
         <span class="stage-timeline__ribbon-cursor" :style="{ left: `${ribbonPct}%` }" aria-hidden="true" />
       </div>
@@ -35,17 +33,14 @@
     <!-- 播放传输与曲目信息栏 -->
     <div class="stage-timeline__head">
       <div class="stage-timeline__transport">
-        <div
-          role="button"
-          tabindex="0"
+        <button
+          type="button"
           class="stage-timeline__play-btn"
           :class="{ 'stage-timeline__play-btn--playing': props.isPlaying }"
           :title="props.isPlaying ? '暂停预览（Space）' : '播放预览（Space）'"
           :aria-label="props.isPlaying ? '暂停预览' : '播放预览'"
           :aria-pressed="props.isPlaying"
           @click="emits('toggle-play')"
-          @keydown.enter.prevent="emits('toggle-play')"
-          @keydown.space.stop.prevent="emits('toggle-play')"
         >
           <base-icon
             :icon="props.isPlaying ? 'Pause' : 'Play'"
@@ -55,7 +50,7 @@
             :class="{ 'stage-timeline__play-icon--nudge': !props.isPlaying }"
             aria-hidden="true"
           />
-        </div>
+        </button>
 
         <base-button
           variant="icon"

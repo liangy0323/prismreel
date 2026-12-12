@@ -2,7 +2,13 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { musicProjectBridge } from './music-project';
 import { musicAssetsBridge } from './music-assets';
 import { IPC_CHANNELS, PORT_BRIDGE_TAG } from '@prismreel/shared';
-import type { IpcBridge, PortBridgeWindowMessage, UpdateStateSnapshot, WindowState } from '@prismreel/shared';
+import type {
+  ActiveWindowCloseGuardReason,
+  IpcBridge,
+  PortBridgeWindowMessage,
+  UpdateStateSnapshot,
+  WindowState,
+} from '@prismreel/shared';
 
 /**
  * 将主进程传来的原生 MessagePort 移交至渲染主世界
@@ -68,6 +74,21 @@ const bridge: IpcBridge = {
     maximize: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MAXIMIZE),
     toggleAlwaysOnTop: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_TOGGLE_ALWAYS_ON_TOP),
     close: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_CLOSE),
+    setCloseGuard: (reason) => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_SET_CLOSE_GUARD, reason),
+    /**
+     * 订阅忙碌状态下的关闭拦截通知，返回当前订阅的注销函数。
+     */
+    onCloseRequested: (listener) => {
+      const channel = IPC_CHANNELS.WINDOW_CLOSE_REQUESTED;
+      const handler = (_event: Electron.IpcRendererEvent, reason: ActiveWindowCloseGuardReason): void =>
+        listener(reason);
+      ipcRenderer.on(channel, handler);
+
+      return () => {
+        ipcRenderer.off(channel, handler);
+      };
+    },
+    confirmClose: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_CONFIRM_CLOSE),
   },
 
   /**

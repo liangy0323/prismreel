@@ -1,5 +1,6 @@
 import {
   DEFAULT_MUSIC_STORYBOARD,
+  musicPlanTools,
   MUSIC_AUDIO_FX_PRESET_IDS,
   MUSIC_COVER_ANCHORS,
   MUSIC_COVER_STYLES,
@@ -23,8 +24,9 @@ import type {
   MusicVisualIntent,
 } from '@prismreel/shared';
 
-import { reduceStage, selectMusicShader } from './scene-reducer';
-import type { DirectorActionTraceRow, MusicStageParams, Reader, StageCompile } from '@/types';
+import { changePostFx, changeAudioFx, changeCover, reduceStage, selectMusicShader } from './scene-reducer';
+import { changeForeground } from './music-stage-controls';
+import type { DirectorActionTraceRow, MusicDirection, MusicStageParams, Reader, StageCompile } from '@/types';
 
 const labels: Record<string, string> = {
   set_shader: '选择舞台',
@@ -36,6 +38,7 @@ const labels: Record<string, string> = {
   set_palette: '配置氛围色板',
   set_aspect_ratio: '设置画幅',
   set_stage_params: '调整舞台参数',
+  set_foreground_visibility: '调整前景显示',
   set_post_fx: '配置电影后期',
   set_audio_fx: '配置声场',
   set_lyrics_style: '设置歌词排版',
@@ -115,7 +118,14 @@ const readStoryboard = (raw: unknown): MusicStoryboardSection[] => {
   });
 };
 
-const pureAction = (state: MusicStageParams, { tool, args }: DirectorToolCall): Partial<MusicStageParams> => {
+/**
+ * 兼容流程和原生工具使用相同的字段范围与校验，返回当前工具有权修改的增量。
+ */
+export const buildStagePatch = (
+  state: MusicStageParams,
+  { tool, args }: DirectorToolCall,
+  lines?: number
+): Partial<MusicStageParams> => {
   switch (tool) {
     case 'set_shader':
     case 'set_visual_preset': {
@@ -130,9 +140,11 @@ const pureAction = (state: MusicStageParams, { tool, args }: DirectorToolCall): 
       const { assetId: _assetId, ...parameters } = args;
       const patch = Object.keys(parameters).length
         ? fields<typeof backgroundImage>(parameters, {
+            fitMode: oneOf(['contain', 'cover']),
+            overlayOpacity: number(0, 0.45),
             focalX: number(0, 1),
             focalY: number(0, 1),
-            zoom: number(1, 2.5),
+            zoom: number(0.25, 3),
             dim: number(0, 1),
             blur: number(0, 1),
             drift: number(0, 1),
@@ -140,7 +152,10 @@ const pureAction = (state: MusicStageParams, { tool, args }: DirectorToolCall): 
             panParallax: number(0, 1),
           })
         : {};
-      return { shaderId: 'image-backdrop', backgroundImage: { ...backgroundImage, ...patch } };
+      const next = { ...backgroundImage, ...patch };
+      if (patch.fitMode && patch.zoom === undefined && patch.fitMode !== backgroundImage.fitMode) next.zoom = 1;
+      if (next.zoom < 1) next.fitMode = 'contain';
+      return { shaderId: 'image-backdrop', backgroundImage: next };
     }
     case 'patch_3d_camera': {
       if (state.shaderId !== 'custom-3d' || !state.custom3dScene) return error('当前没有可修改的 3D 舞台。');
@@ -154,39 +169,44 @@ const pureAction = (state: MusicStageParams, { tool, args }: DirectorToolCall): 
       };
     case 'set_aspect_ratio':
       return fields(args, { aspectRatio: oneOf(['16:9', '9:16', '1:1']) });
+    case 'set_foreground_visibility':
+      return changeForeground(state, args, lines);
     case 'set_stage_params':
       return fields(args, {
         intensity: number(0.2, 1.6),
         speed: number(0.3, 2),
-        exposure: number(-100, 100),
+        exposure: number(-30, 30),
         vignette: number(0, 100),
         enableSoundRail: bool,
         safeAreaPreset: oneOf(MUSIC_VISUAL_SAFE_AREA_PRESETS),
       });
-    case 'set_post_fx':
-      return {
-        postFx: {
-          ...state.postFx,
-          ...fields(args, {
-            preset: oneOf(MUSIC_POST_FX_PRESET_IDS),
-            bloom: number(0, 1),
-            grain: number(0, 1),
-            chromaticOnBeat: number(0, 1),
-            cameraPunch: number(0, 1),
-          }),
-        },
-      };
+    case 'set_post_fx': {
+      const patch = fields<MusicStageParams['postFx']>(args, {
+        preset: oneOf(MUSIC_POST_FX_PRESET_IDS),
+        bloom: number(0, 1),
+        grain: number(0, 1),
+      });
+      if (
+        (patch.preset ?? state.postFx.preset) === 'clean' &&
+        Object.values(patch).some((value) => typeof value === 'number' && value !== 0)
+      )
+        return error('纯净模式不运行后期，请先选择 cinema 或 live-punch。');
+      return changePostFx(state, patch);
+    }
     case 'set_audio_fx': {
       const { preset, intensity, playbackRate } = fields<{
         preset: MusicStageParams['audioFxPreset'];
         intensity: number;
         playbackRate: number;
-      }>(args, { preset: oneOf(MUSIC_AUDIO_FX_PRESET_IDS), intensity: number(0, 1), playbackRate: number(0.5, 1.5) });
-      return {
-        audioFxPreset: preset ?? state.audioFxPreset,
-        audioFxIntensity: intensity ?? state.audioFxIntensity,
-        playbackRate: playbackRate ?? state.playbackRate,
-      };
+      }>(args, { preset: oneOf(MUSIC_AUDIO_FX_PRESET_IDS), intensity: number(0, 1), playbackRate: number(0.78, 1) });
+      const slow = playbackRate !== undefined && playbackRate !== 1;
+      if (slow && (playbackRate > 0.94 || (preset && preset !== 'slowed-reverb')))
+        return error('仅 slowed-reverb 支持调整播放倍速，范围为 0.78 至 0.94。');
+      if (preset === 'slowed-reverb' && playbackRate === 1) return error('慢放不能同时指定原速。');
+      const restore = playbackRate === 1 && state.audioFxPreset === 'slowed-reverb';
+      const audioFxPreset = preset ?? (slow ? 'slowed-reverb' : restore ? 'off' : state.audioFxPreset);
+      if (audioFxPreset === 'off' && intensity) return error('请指定要调整强度的声场。');
+      return changeAudioFx(state, { audioFxPreset, audioFxIntensity: intensity, playbackRate });
     }
     case 'set_lyrics_style': {
       const { style, scale, offsetSec, enableLyricGuard } = fields<{
@@ -201,6 +221,7 @@ const pureAction = (state: MusicStageParams, { tool, args }: DirectorToolCall): 
         enableLyricGuard: bool,
       });
       return {
+        ...(style === 'hidden' && state.lyricStyle !== 'hidden' ? { lastLyricStyle: state.lyricStyle } : {}),
         lyricStyle: style ?? state.lyricStyle,
         lyricScale: scale ?? state.lyricScale,
         lyricOffsetSec: offsetSec ?? state.lyricOffsetSec,
@@ -216,17 +237,20 @@ const pureAction = (state: MusicStageParams, { tool, args }: DirectorToolCall): 
         scale: number(0.65, 1.35),
       });
       if (patch.enabled && !state.cover.dataUrl) return error('请先导入本地封面。');
-      return { cover: { ...state.cover, ...patch } };
+      if (patch.placementMode === 'auto-ai' && patch.anchor) return error('自动落位和手动锚点不能同时设置。');
+      return changeCover(state, patch);
     }
     case 'set_storyboard': {
       const current = state.storyboard ?? DEFAULT_MUSIC_STORYBOARD;
       if (!shape(args, { enabled: bool, transition: oneOf(MUSIC_TRANSITION_STYLES), sections: Array.isArray }))
         return error('无效分镜参数。');
       const sections = args.sections === undefined ? current.sections : readStoryboard(args.sections);
+      const enabled = typeof args.enabled === 'boolean' ? args.enabled : current.enabled;
+      if (enabled && !sections.length) return error('启用分镜前请先提供有效段落。');
       return {
         storyboard: {
           ...current,
-          enabled: typeof args.enabled === 'boolean' ? args.enabled : current.enabled,
+          enabled,
           sections: args.transition
             ? sections.map((row) => ({ ...row, transition: args.transition as MusicStoryboardSection['transition'] }))
             : sections,
@@ -246,13 +270,29 @@ export const reviewStageActions = async (
   state: MusicStageParams,
   compile: StageCompile,
   signal?: AbortSignal,
-  intent: MusicVisualIntent = !state.shaderId ? 'create' : 'edit-inspiration'
-): Promise<{ draft: MusicStageParams; diagnostics: DirectorReflectDiagnostic[]; trace: DirectorActionTraceRow[] }> => {
+  intent: MusicVisualIntent = !state.shaderId ? 'create' : 'edit-inspiration',
+  direction?: MusicDirection,
+  fulfilled: ReadonlySet<string> = new Set(),
+  lines?: number
+): Promise<{
+  draft: MusicStageParams;
+  diagnostics: DirectorReflectDiagnostic[];
+  trace: DirectorActionTraceRow[];
+  performed: ReadonlySet<string>;
+}> => {
   let draft = state;
   const diagnostics: DirectorReflectDiagnostic[] = [];
   const trace: DirectorActionTraceRow[] = [];
+  const plan = direction?.plan;
+  // 有计划时，主进程和制作台都以同一份工具清单授权。仅旧协议按工程入口回退。
   const blocked = (tool: string) =>
-    intent !== 'edit-inspiration' && (tool === 'set_shader' || tool === 'set_visual_preset');
+    !plan && intent !== 'edit-inspiration' && (tool === 'set_shader' || tool === 'set_visual_preset');
+  const allowed = plan ? musicPlanTools(plan) : undefined;
+  const outsidePlan = (tool: string) => {
+    if (!allowed || allowed.includes(tool)) return false;
+    trace.push({ tool, label: actionLabel(tool), status: 'skipped', detail: '不在本轮编辑范围内' });
+    return true;
+  };
   let requestedPreset = false;
   let authored = false;
   const addDiagnostic = (problem: Omit<DirectorReflectDiagnostic, 'index'>): void => {
@@ -276,6 +316,7 @@ export const reviewStageActions = async (
         ? 'set_custom_3d_scene'
         : 'set_custom_shader'
       : rejected.tool;
+    if (outsidePlan(tool)) continue;
     trace.push({ tool, status: 'rejected', label: actionLabel(tool), detail });
     addDiagnostic({
       kind: artifactKey ? 'artifact-compile' : 'action-validation',
@@ -304,8 +345,22 @@ export const reviewStageActions = async (
     if (artifact.fence === MUSIC_GLSL_FENCE) actions.push({ tool: 'set_custom_shader', args: { artifactKey: key } });
   }
 
-  for (const action of actions) {
+  // 先解析项目内的图片，再叠加光效。围栏和工具调用的先后顺序不决定图层关系。
+  const background = direction?.background;
+  const photoTool = 'set_background_image';
+  const authorized = actions.filter(({ tool }) => !outsidePlan(tool));
+  if (background) authorized.unshift({ tool: photoTool, args: { ...background } });
+  if (plan?.aspectRatio) authorized.unshift({ tool: 'set_aspect_ratio', args: { aspectRatio: plan.aspectRatio } });
+  const priority = (tool: string) => (tool === 'set_aspect_ratio' ? 0 : tool === photoTool ? 1 : 2);
+  authorized.sort((a, b) => priority(a.tool) - priority(b.tool));
+  const protectPhoto = plan
+    ? plan.visual === 'overlay'
+    : state.shaderId === 'image-backdrop' || authorized.some(({ tool }) => tool === photoTool);
+  const performed = new Set(fulfilled);
+  for (const action of authorized) {
     signal?.throwIfAborted();
+    if (action.tool === photoTool && action.args.assetId === undefined && draft.backgroundImage)
+      action.args = { ...action.args, assetId: draft.backgroundImage.assetId };
     const { tool, args } = action;
     if (blocked(tool)) {
       requestedPreset = true;
@@ -331,9 +386,21 @@ export const reviewStageActions = async (
         if (isShader) {
           const invalid = validateMusicFragment(source);
           if (invalid) error(invalid);
-          const result = compile.shader(source);
+          const replacing = protectPhoto ? draft.shaderId === 'image-backdrop' : draft.shaderId === 'custom';
+          const target = protectPhoto ? draft : { ...draft, shaderId: 'custom' as const };
+          const result = compile.shader(source, replacing ? draft.customFragmentShader : undefined, target);
           if (!result.ok) error(result.error ?? 'GLSL 编译失败。');
-          patch = { shaderId: 'custom', customFragmentShader: source };
+          patch =
+            protectPhoto && draft.shaderId === 'image-backdrop' && draft.backgroundImage
+              ? {
+                  customFragmentShader: source,
+                  backgroundImage: {
+                    ...draft.backgroundImage,
+                    overlayOpacity: draft.backgroundImage.overlayOpacity || 0.28,
+                    ...(source !== draft.customFragmentShader ? { overlayBlendMode: 'screen' as const } : {}),
+                  },
+                }
+              : { shaderId: 'custom', customFragmentShader: source };
         } else {
           const checked = sanitizeCustom3DScene(JSON.parse(source) as unknown);
           if (!checked.scene || checked.diagnostics.length)
@@ -349,7 +416,7 @@ export const reviewStageActions = async (
           previousId !== imageId &&
           compile.imageAsset;
         const source = needsImage ? { ...draft, backgroundImage: await needsImage(imageId) } : draft;
-        patch = pureAction(source, action);
+        patch = buildStagePatch(source, action, lines);
       }
       const providesVisual = is3d || isShader || tool === 'set_background_image';
       const candidate = reduceStage(draft, patch);
@@ -358,8 +425,11 @@ export const reviewStageActions = async (
         if (!result.ok) error(result.error ?? '3D 试绘失败。');
       }
       signal?.throwIfAborted();
-      if (providesVisual) authored = true;
       const changed = JSON.stringify(candidate) !== JSON.stringify(draft);
+      if (plan && (isShader || is3d) && !changed && !performed.has(tool))
+        error('提交的画面与当前版本完全一致，请仅修改目标内容。');
+      if (providesVisual) authored = true;
+      performed.add(tool);
       trace.push({
         tool,
         status: changed ? 'applied' : 'skipped',
@@ -380,12 +450,37 @@ export const reviewStageActions = async (
       });
     }
   }
-  if ((intent === 'create' || requestedPreset) && !authored && !diagnostics.some((item) => item.artifactKey)) {
-    const message =
-      '请根据用户构想现场创作，返回一个完整的 glsl 或 scene-3d 围栏，标注 key=visual。仅返回产物，宿主会自动应用。';
+  const missing3d = plan?.visual === 'scene-3d' && !performed.has('set_custom_3d_scene');
+  const missingOverlay = plan?.visual === 'overlay' && !performed.has('set_custom_shader');
+  const missingShader = plan?.visual === 'shader' && !performed.has('set_custom_shader');
+  const missingOriginal =
+    plan?.visual === 'original' && !performed.has('set_custom_shader') && !performed.has('set_custom_3d_scene');
+  if (
+    (missing3d ||
+      missingOverlay ||
+      missingShader ||
+      missingOriginal ||
+      (!plan && (intent === 'create' || requestedPreset) && !authored)) &&
+    !diagnostics.some((item) => item.artifactKey)
+  ) {
+    const message = missingShader
+      ? '请提交完整的二维 glsl key=visual 画面。'
+      : missing3d
+        ? '用户明确要求三维主体。仅返回一个完整 scene-3d key=visual 围栏，使用立体网格、材质和布光，不接受平面着色器。'
+        : missingOverlay
+          ? '保留指定图片。仅返回一个完整 glsl key=visual 围栏，为图片叠加轻量的音乐光效。'
+          : '请根据用户构想现场创作，返回一个完整的 glsl 或 scene-3d 围栏，标注 key=visual。仅返回产物，宿主会自动应用。';
     trace.push({ tool: 'visual', status: 'rejected', label: '缺少原创画面', detail: message });
     addDiagnostic({ kind: 'artifact-compile', artifactKey: 'visual', message });
   }
+  const requiredTools = [...(plan?.tools ?? [])] as string[];
+  if (plan?.visual === 'preset' && !performed.has('set_visual_preset')) requiredTools.push('set_shader');
+  for (const tool of requiredTools) {
+    if (performed.has(tool) || diagnostics.some((item) => item.tool === tool)) continue;
+    const message = '缺少已计划的操作，请仅补交「' + actionLabel(tool) + '」。';
+    trace.push({ tool, label: actionLabel(tool), status: 'rejected', detail: '导演未完成这项操作。' });
+    addDiagnostic({ kind: 'constraint-violation', tool, message });
+  }
   if (output.truncated && !diagnostics.length) addDiagnostic({ kind: 'artifact-compile', message: '模型输出被截断。' });
-  return { draft, diagnostics, trace };
+  return { draft, diagnostics, trace, performed };
 };

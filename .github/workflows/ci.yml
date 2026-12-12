@@ -28,3 +28,5 @@ jobs:
       - run: node scripts/verify-packaged-ffmpeg.mjs
       - name: Launch the unpacked desktop app
         run: node apps/main/tests/smoke/packaged-app.mjs
+      - run: node apps/main/tests/smoke/export-audit.mjs
+      - run: node apps/main/tests/smoke/window-lifecycle.mjs

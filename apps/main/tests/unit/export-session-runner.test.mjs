@@ -198,7 +198,77 @@ describe('主进程导出会话生命周期与安全回归（export-session-runn
       assert.equal(doneMsg.outputPath, targetMp4);
       assert.equal(doneMsg.fileSizeBytes, 'NEW-ENCODED-MP4-DATA'.length);
       assert.equal(manager.getLastExportedFilePath(), targetMp4);
+      assert.equal(manager.isRecentExportedFilePath(targetMp4), true);
+      assert.equal(manager.isRecentExportedFilePath(join(dir, 'other-unexported.mp4')), false);
       assert.equal(mockWin.listeners.size, 0, '完成后必须显式注销窗口 destroyed 监听');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('多任务连续导出后保留最近导出白名单，支持对历史完成项逐一打开文件位置并拒绝任意未导出路径', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'prismreel-exp-recent-list-'));
+    try {
+      const firstMp4 = join(dir, 'clip-1.mp4');
+      const secondMp4 = join(dir, 'clip-2.mp4');
+      const unexportedMp4 = join(dir, 'arbitrary.mp4');
+      writeFileSync(unexportedMp4, 'NOT-EXPORTED');
+
+      const mockWin = createMockWindow();
+      const ports = [];
+      const children = [];
+
+      const manager = createExportSessionManager({
+        resolveFfmpegPath: () => 'mock-ffmpeg',
+        getCapabilities: async () => ({
+          preferredEncoder: { encoder: 'libx264', label: 'CPU', isHardware: false },
+          availableHardwareEncoders: [],
+        }),
+        getDefaultExportDir: () => dir,
+        createChannel: () => {
+          const port = createMockPort();
+          ports.push(port);
+          return { mainPort: port, rendererPort: 'renderer-port' };
+        },
+        spawnFfmpeg: (_bin, args) => {
+          const child = createMockChild();
+          children.push(child);
+          const tempOut = args.at(-1) ?? '';
+          writeFileSync(tempOut, 'ENCODED-MP4');
+          return child;
+        },
+      });
+
+      const runOne = async (targetPath) => {
+        manager.registerApprovedSavePath(targetPath);
+        const started = await manager.startExportSession(mockWin.adapter, {
+          width: 320,
+          height: 320,
+          fps: 30,
+          durationSec: 1 / 30,
+          quality: 'high',
+          outputPath: targetPath,
+          audio: { mode: 'none' },
+        });
+        assert.equal(started.ok, true);
+        const port = ports.at(-1);
+        const child = children.at(-1);
+        child.stdin.resume();
+        port.emitIncoming({ type: 'frame', seq: 0, buffer: new ArrayBuffer(320 * 320 * 4) });
+        port.emitIncoming({ type: 'finish' });
+        await new Promise((resolve) => child.stdin.once('finish', resolve));
+        child.exitCode = 0;
+        child.emit('close', 0);
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      };
+
+      await runOne(firstMp4);
+      await runOne(secondMp4);
+
+      assert.equal(manager.getLastExportedFilePath(), secondMp4);
+      assert.equal(manager.isRecentExportedFilePath(firstMp4), true, '早先完成的队列任务仍应允许定位文件');
+      assert.equal(manager.isRecentExportedFilePath(secondMp4), true, '最新完成的队列任务应允许定位文件');
+      assert.equal(manager.isRecentExportedFilePath(unexportedMp4), false, '未由导出服务生成的路径必须被拒绝');
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

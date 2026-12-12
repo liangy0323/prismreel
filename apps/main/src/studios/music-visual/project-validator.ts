@@ -3,6 +3,7 @@ import {
   MUSIC_COVER_ANCHORS,
   MUSIC_COVER_SOURCES,
   MUSIC_COVER_STYLES,
+  MUSIC_FOREGROUND_SWITCHES,
   MUSIC_VISUAL_SHADER_IDS,
   MUSIC_VISUAL_LYRIC_STYLES,
   MUSIC_VISUAL_SAFE_AREA_PRESETS,
@@ -81,17 +82,42 @@ const checkJson = (value: unknown, limit: number): void => {
 };
 
 /**
+ * 旧工程和历史快照只恢复当前支持的后期参数，保留场景自身的动画设置。
+ */
+export const restoreStagePostFx = (stage: MusicStageParams): MusicStageParams => {
+  if (!stage?.postFx) return stage;
+  const { preset, bloom, grain } = stage.postFx;
+  return { ...stage, postFx: { preset, bloom, grain } };
+};
+
+/**
  * 仅持久化可恢复的场景数据。运行期 Blob URL 由宿主根据资产 ID 重新解析。
  */
 export const checkStage = (stage: MusicStageParams): MusicStageParams => {
   if (!stage?.cover || !stage.palette || !stage.postFx) invalid('舞台');
   const safe = {
-    ...stage,
+    ...restoreStagePostFx(stage),
     cover: { ...stage.cover, dataUrl: '' },
     backgroundImage: stage.backgroundImage && { ...stage.backgroundImage, url: '' },
   };
   checkJson(safe, 2 * 1024 * 1024);
   checkAspect(safe.aspectRatio);
+  const { foreground } = safe;
+  if (
+    foreground !== undefined &&
+    (!foreground ||
+      typeof foreground !== 'object' ||
+      Array.isArray(foreground) ||
+      Object.entries(foreground).some(
+        ([key, value]) => !MUSIC_FOREGROUND_SWITCHES.some((layer) => layer === key) || typeof value !== 'boolean'
+      ))
+  )
+    invalid('前景图层');
+  if (
+    safe.lastLyricStyle !== undefined &&
+    !MUSIC_VISUAL_LYRIC_STYLES.some((style) => style !== 'hidden' && style === safe.lastLyricStyle)
+  )
+    invalid('上次歌词排版');
   if (
     (safe.shaderId !== null && !MUSIC_VISUAL_SHADER_IDS.includes(safe.shaderId)) ||
     !MUSIC_AUDIO_FX_PRESET_IDS.includes(safe.audioFxPreset) ||
@@ -124,14 +150,7 @@ export const checkStage = (stage: MusicStageParams): MusicStageParams => {
   numberIn(safe.lyricOffsetSec, -60, 60);
   numberIn(safe.playbackRate, 0.25, 4);
   numberIn(safe.cover.scale, 0.1, 4);
-  for (const value of [
-    safe.audioFxIntensity,
-    safe.postFx.bloom,
-    safe.postFx.grain,
-    safe.postFx.chromaticOnBeat,
-    safe.postFx.cameraPunch,
-  ])
-    numberIn(value, 0, 1);
+  for (const value of [safe.audioFxIntensity, safe.postFx.bloom, safe.postFx.grain]) numberIn(value, 0, 1);
   if (safe.custom3dScene || safe.shaderId === 'custom-3d') {
     const result = sanitizeCustom3DScene(safe.custom3dScene);
     if (!result.scene || result.diagnostics.length) invalid('3D 舞台');
@@ -155,7 +174,13 @@ export const checkStage = (stage: MusicStageParams): MusicStageParams => {
       safe.backgroundImage.panParallax,
     ])
       numberIn(value, 0, 1);
-    numberIn(safe.backgroundImage.zoom, 1, 3);
+    numberIn(safe.backgroundImage.zoom, 0.25, 3);
+    if (
+      safe.backgroundImage.overlayBlendMode !== undefined &&
+      !['normal', 'screen'].includes(safe.backgroundImage.overlayBlendMode)
+    )
+      invalid('光效混合模式');
+    if (safe.backgroundImage.overlayOpacity !== undefined) numberIn(safe.backgroundImage.overlayOpacity, 0, 0.45);
   }
   if (safe.cover.assetId) checkId(safe.cover.assetId);
   if (
@@ -213,6 +238,29 @@ export const checkMessage = (message: MusicProjectMessage): MusicProjectMessage 
   checkId(message.id);
   if (!['user', 'director'].includes(message.role)) invalid('对话角色');
   checkText(message.content, 1024 * 1024, true);
+  if (message.imageInputs !== undefined) {
+    const images = message.imageInputs;
+    if (message.role !== 'user' || !Array.isArray(images) || images.length > 6) invalid('对话图片');
+    for (const image of images) {
+      if (!image || !['auto', 'background', 'reference'].includes(image.role)) invalid('对话图片用途');
+      checkId(image.assetId);
+      if (Object.keys(image).some((key) => key !== 'assetId' && key !== 'role')) invalid('对话图片字段');
+    }
+    if (images.filter(({ role }) => role === 'background').length > 1) invalid('对话背景');
+  }
+  if (message.backdropBaseline !== undefined) {
+    const base = message.backdropBaseline;
+    if (
+      message.role !== 'user' ||
+      !base ||
+      Object.keys(base).some((key) => key !== 'assetId' && key !== 'zoom' && key !== 'fitMode')
+    )
+      invalid('底图缩放起点');
+    if (base.fitMode !== undefined && !['contain', 'cover'].includes(base.fitMode)) invalid('底图适配方式');
+    checkId(base.assetId);
+    numberIn(base.zoom, 0.25, 3);
+  }
+  if (message.designNote !== undefined) checkText(message.designNote, 4096, true);
   if (message.reasoning !== undefined) checkText(message.reasoning, 1024 * 1024, true);
   if (message.actionTrace) checkTrace(message.actionTrace);
   const result = { ...message, snapshot: message.snapshot && checkStage(message.snapshot) };

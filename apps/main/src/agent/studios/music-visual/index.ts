@@ -1,4 +1,7 @@
 import {
+  MUSIC_EDIT_TASK,
+  musicPlanTools,
+  parseMusicEditPlan,
   MUSIC_GLSL_FENCE,
   MUSIC_SCENE_3D_FENCE,
   MUSIC_VISUAL_STUDIO_ID,
@@ -9,7 +12,8 @@ import {
 import type { StudioDirectorDefinition } from '@/types';
 
 import { formatMusicContext } from './context-formatter';
-import { glslSpec, musicInstructions, originalInstructions, threeSceneSpec } from './instructions';
+import { glslSpec, musicInstructions, originalInstructions, presetInstructions, threeSceneSpec } from './instructions';
+import { planMusicEdit } from './edit-planner';
 import { musicTools } from './tools';
 
 const originalTools = Object.fromEntries(
@@ -25,11 +29,29 @@ export const musicVisualDirector: StudioDirectorDefinition = {
   role: '你是音乐舞台和动态场景导演。通过受控场景数据或 GLSL 创作有主题的画面。',
   instructions: musicInstructions,
   tools: musicTools,
-  configureTurn: ({ visualIntent }) => {
-    if (visualIntent === 'edit-inspiration') return { tools: musicTools, instructions: musicInstructions };
+  tasks: { [MUSIC_EDIT_TASK]: planMusicEdit },
+  configureTurn: ({ visualIntent, editPlan }) => {
+    const inspiration = visualIntent === 'edit-inspiration';
+    const catalog = inspiration ? musicTools : originalTools;
+    const instructions = inspiration ? musicInstructions : originalInstructions(visualIntent === 'create');
+    if (editPlan === undefined) return { tools: catalog, instructions };
+    const plan = parseMusicEditPlan(editPlan);
+    const allowed = plan ? musicPlanTools(plan) : [];
+    const tools = Object.fromEntries(Object.entries(musicTools).filter(([key]) => allowed.includes(key)));
+    const scoped: string[] =
+      plan?.visual === 'answer' ? [] : [...(plan?.visual === 'preset' ? presetInstructions : instructions)];
+    if (plan?.visual === 'scene-3d') scoped.push('本轮只交付三维场景树。静音和强拍时都要保持主体入镜。');
+    if (plan?.visual === 'overlay') scoped.push('底图由宿主绑定和构图。仅生成一个稀疏的音乐光效层，留出主体空间。');
+    if (plan?.visual === 'answer') scoped.push('本轮只回答问题，结合当前实际参数解释，不会修改画面。');
     return {
-      tools: originalTools,
-      instructions: originalInstructions(visualIntent === 'create'),
+      tools,
+      instructions: scoped,
+      artifactFences: [
+        ...(allowed.includes('set_custom_shader') ? [{ name: MUSIC_GLSL_FENCE, description: glslSpec }] : []),
+        ...(allowed.includes('set_custom_3d_scene')
+          ? [{ name: MUSIC_SCENE_3D_FENCE, description: threeSceneSpec }]
+          : []),
+      ],
     };
   },
   artifactFences: [

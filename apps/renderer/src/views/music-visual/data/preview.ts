@@ -4,15 +4,7 @@ import {
   MUSIC_VISUAL_ARCHIVED_SHADER_IDS,
 } from '@prismreel/shared';
 import type { MusicVisualShaderId } from '@prismreel/shared';
-import type {
-  AspectRatio,
-  MusicAudioFxPreset,
-  MusicCoverAnchor,
-  MusicCoverStyle,
-  MusicPostFxConfig,
-  MusicPostFxPreset,
-  MusicScenePalette,
-} from '@/types';
+import type { AspectRatio, MusicAudioFxPreset, MusicCoverAnchor, MusicCoverStyle, MusicScenePalette } from '@/types';
 
 /**
  * 将秒数格式化为 mm:ss
@@ -189,34 +181,7 @@ export const AUDIO_FX_PRESETS: readonly {
   },
 ];
 
-/**
- * 3 档电影后期与虚拟镜头预设
- */
-export const POST_FX_PRESETS: readonly {
-  id: MusicPostFxPreset;
-  label: string;
-  subtitle: string;
-  defaults: Omit<MusicPostFxConfig, 'preset'>;
-}[] = [
-  {
-    id: 'clean',
-    label: '纯净原画',
-    subtitle: '零后期直出，极致清爽',
-    defaults: { bloom: 0, grain: 0, chromaticOnBeat: 0, cameraPunch: 0 },
-  },
-  {
-    id: 'cinema',
-    label: '电影胶片',
-    subtitle: '柔光泛光 · 35mm 颗粒',
-    defaults: { bloom: 0.44, grain: 0.28, chromaticOnBeat: 0.24, cameraPunch: 0.4 },
-  },
-  {
-    id: 'live-punch',
-    label: '高能现场',
-    subtitle: '强泛光 · 强拍色散脉冲',
-    defaults: { bloom: 0.78, grain: 0.34, chromaticOnBeat: 0.68, cameraPunch: 0.78 },
-  },
-];
+export { MUSIC_POST_FX_PRESETS as POST_FX_PRESETS } from '@prismreel/shared';
 
 /**
  * 3 种电影级智能封面前景融合形态

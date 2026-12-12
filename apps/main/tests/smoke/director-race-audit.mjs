@@ -67,7 +67,7 @@ export async function auditDirectorRaces({ waitFor, getVisible, click, clickText
   const openRecent = async (title) => {
     await clickText('.app-sidebar__recent-item', title);
     await waitFor(
-      () => document.querySelector('.app-titlebar__label')?.textContent.trim() === title,
+      () => document.querySelector('.project-title__name')?.textContent.trim() === title,
       '切换至 ' + title
     );
     await getVisible('.project-editor__stage-frame');
@@ -112,7 +112,7 @@ export async function auditDirectorRaces({ waitFor, getVisible, click, clickText
   await clickText('.demo-card', demoTitle);
   await click('.inspiration-preview__create');
   const temp = await waitFor(async () => {
-    if (document.querySelector('.app-titlebar__label')?.textContent.trim() !== demoTitle) return false;
+    if (document.querySelector('.project-title__name')?.textContent.trim() !== demoTitle) return false;
     return (await api.listProjects()).find(({ id }) => !projects.some((p) => p.id === id));
   }, '独立并发验收工程');
   const initial = await api.getProject(temp.id);
@@ -140,7 +140,7 @@ export async function auditDirectorRaces({ waitFor, getVisible, click, clickText
   )
     throw new Error('离开后待生成回合仍被写入');
   await start('手调');
-  await clickText('.director-sidebar [role="radio"]', '精调');
+  await clickText('.director-sidebar [role="radio"]', '手动调整');
   await clickText('.controls-panel [role="tab"]', '画面');
   const knob = await getVisible('.controls-visual input[aria-label="音画律动强度"]');
   knob.value = '1.45';

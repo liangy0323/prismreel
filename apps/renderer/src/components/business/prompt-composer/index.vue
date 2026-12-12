@@ -31,18 +31,28 @@
               aria-hidden="true"
             />
             <span class="prompt-composer__attachment-name" :title="item.localPath || item.name">{{ item.name }}</span>
-            <span v-if="item.size > 0" class="prompt-composer__attachment-size u-tabular">
+            <base-select
+              v-if="props.imageRoles && item.kind === 'image'"
+              class="prompt-composer__image-role"
+              variant="ghost"
+              size="sm"
+              :model-value="item.imageRole ?? 'auto'"
+              :options="imageRoleOptions"
+              :title="'图片用途 · ' + item.name"
+              @update:model-value="chooseImageRole(item, $event)"
+            />
+            <span v-else-if="item.size > 0" class="prompt-composer__attachment-size u-tabular">
               {{ formatFileSize(item.size) }}
             </span>
             <span v-else class="prompt-composer__attachment-size">本地路径</span>
-            <div
+            <button
+              type="button"
               class="prompt-composer__attachment-remove"
-              role="button"
               :aria-label="`移除附件 ${item.name}`"
               @click="handleRemoveAttachment(item.id)"
             >
               <base-icon icon="X" :size="12" aria-hidden="true" />
-            </div>
+            </button>
           </div>
         </div>
       </base-scrollbar>
@@ -148,10 +158,10 @@
           </template>
 
           <template #footer="{ close }">
-            <div class="prompt-composer__model-manage" @click="handleOpenModelSettings(close)">
+            <button type="button" class="prompt-composer__model-manage" @click="handleOpenModelSettings(close)">
               <base-icon icon="Settings" :size="13" aria-hidden="true" />
               <span>管理本地模型</span>
-            </div>
+            </button>
           </template>
         </base-select>
 
@@ -240,6 +250,11 @@ import { detectLocalImagePathsInText, removeDetectedPathFromText } from './utils
 const promptText = defineModel<string>({ default: '' });
 
 interface Props {
+  /**
+   * 为音乐工坊显示图片用途选择器
+   */
+  imageRoles?: boolean;
+
   /**
    * 占位提示文案
    */
@@ -414,6 +429,24 @@ const {
   maxFiles: () => props.maxFiles,
   maxFileSizeMb: () => props.maxFileSizeMb,
 });
+
+const imageRoleOptions = [
+  { value: 'auto', label: '自动' },
+  { value: 'background', label: '背景' },
+  { value: 'reference', label: '参考' },
+] as const;
+
+const chooseImageRole = (item: ComposerAttachment, value: unknown) => {
+  const role = imageRoleOptions.find((option) => option.value === value)?.value;
+  if (!role) return;
+  if (role === 'background') {
+    for (const other of attachmentList.value) {
+      if (other.id !== item.id && other.imageRole === 'background') other.imageRole = 'reference';
+    }
+  }
+  item.imageRole = role;
+  emits('filesChange', [...attachmentList.value]);
+};
 
 const providerLabelMap = new Map(MODEL_PROVIDER_PRESETS.map((preset) => [preset.id, preset.name]));
 
@@ -623,7 +656,7 @@ const handleSubmit = async (): Promise<void> => {
     const payload: ComposerSubmitPayload = {
       prompt: promptText.value.trim(),
       modelId: activeModel.value?.id ?? null,
-      attachments: [...attachmentList.value],
+      attachments: attachmentList.value.map((item) => ({ ...item })),
     };
 
     const ready =

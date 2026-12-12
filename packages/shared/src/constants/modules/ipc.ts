@@ -60,6 +60,21 @@ export const IPC_CHANNELS = {
   WINDOW_CLOSE: 'window:close',
 
   /**
+   * 上报当前渲染进程是否存在导出或生成中的高成本任务，用于关闭窗口前保护
+   */
+  WINDOW_SET_CLOSE_GUARD: 'window:set-close-guard',
+
+  /**
+   * 主进程在忙碌状态拦截关闭后，通知渲染进程弹出退出确认框
+   */
+  WINDOW_CLOSE_REQUESTED: 'window:close-requested',
+
+  /**
+   * 用户确认中断当前忙碌任务并关闭窗口
+   */
+  WINDOW_CONFIRM_CLOSE: 'window:confirm-close',
+
+  /**
    * 探测并返回当前主进程可用的 GPU 硬件编码器与导出能力
    */
   EXPORT_CAPABILITIES: 'export:capabilities',

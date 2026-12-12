@@ -1,3 +1,5 @@
+import type { WindowCloseGuardReason } from '@prismreel/shared';
+
 /**
  * 主进程持久化服务使用的 electron-store 方法。显式声明调用面，避免依赖 pnpm 对基类 conf 的类型解析。
  */
@@ -51,4 +53,26 @@ export interface WindowPlacement extends WindowArea {
    * 恢复后是否需要最大化
    */
   maximized: boolean;
+}
+
+/**
+ * 单窗口的关闭保护状态，用于空闲直退与忙碌二次确认。
+ */
+export interface WindowCloseGuardState {
+  /**
+   * 渲染进程上报的当前忙碌原因
+   */
+  reason: WindowCloseGuardReason;
+  /**
+   * 渲染进程是否已注册关闭确认监听
+   */
+  rendererReady: boolean;
+  /**
+   * 用户确认中断退出后放行本次关闭
+   */
+  allowBusyClose: boolean;
+  /**
+   * 兜底原生弹窗是否正在展示，防止重复弹出
+   */
+  promptingNative: boolean;
 }

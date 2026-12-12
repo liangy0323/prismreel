@@ -54,13 +54,13 @@ export async function prepareMediaFixtures(encoderPath, profile) {
   return { tracks, lyrics };
 }
 
-/** 通过原生文件 input、精调、舞台时间轴与真实 IPC 实测；调用方随后导出保留的裁剪工程。 */
+/** 通过原生文件 input、手动调整、舞台时间轴与真实 IPC 实测；调用方随后导出保留的裁剪工程。 */
 export async function auditMedia({ waitFor, getVisible, click, clickText, projectId: existingId }, fixtures) {
   const api = window.electronAPI.musicVisual;
   const input = () => document.querySelector('.project-editor > input[type=file]');
-  const attach = (target, file) => {
+  const attach = (target, ...selection) => {
     const files = new DataTransfer();
-    files.items.add(file);
+    for (const file of selection) files.items.add(file);
     target.files = files.files;
     target.dispatchEvent(new Event('change', { bubbles: true }));
   };
@@ -80,7 +80,7 @@ export async function auditMedia({ waitFor, getVisible, click, clickText, projec
   const projects = await api.listProjects();
   const projectId =
     existingId ??
-    projects.find((record) => record.title === document.querySelector('.app-titlebar__label')?.textContent.trim())?.id;
+    projects.find((record) => record.title === document.querySelector('.project-title__name')?.textContent.trim())?.id;
   if (!projectId) throw new Error('找不到当前工程的持久化编号');
   const waitTrack = async (track) => {
     await waitFor(
@@ -96,13 +96,13 @@ export async function auditMedia({ waitFor, getVisible, click, clickText, projec
     );
   };
   const [wav, mp3, flac, m4a] = fixtures.tracks;
-  const originalTitle = document.querySelector('.app-titlebar__label').textContent.trim();
+  const originalTitle = document.querySelector('.project-title__name').textContent.trim();
   const demoTitle = originalTitle === '流体丝绸极光' ? '烟雨江南' : '流体丝绸极光';
   await click('.app-sidebar__primary-item');
   await clickText('.demo-card', demoTitle);
   await click('.inspiration-preview__create');
   const testProject = await waitFor(async () => {
-    if (document.querySelector('.app-titlebar__label')?.textContent.trim() !== demoTitle) return false;
+    if (document.querySelector('.project-title__name')?.textContent.trim() !== demoTitle) return false;
     return (await api.listProjects()).find((project) => !projects.some(({ id }) => project.id === id));
   }, '独立图片导入工程');
   try {
@@ -132,7 +132,7 @@ export async function auditMedia({ waitFor, getVisible, click, clickText, projec
       if (track === wav && (await api.resolveLyrics(ref)).text !== fixtures.lyrics)
         throw new Error('同目录 LRC 未能恢复');
     }
-    await clickText('.director-sidebar [role="radio"]', '精调');
+    await clickText('.director-sidebar [role="radio"]', '手动调整');
     await clickText('.controls-panel [role="tab"]', '画面');
     await getVisible('.controls-visual');
     const imageInput = document.querySelector('.controls-visual input[type="file"]');
@@ -171,7 +171,7 @@ export async function auditMedia({ waitFor, getVisible, click, clickText, projec
       const evicted = [...allocated].filter((url) => revoked.has(url));
       if (evicted.length < 1 || allocated.size - evicted.length > 12)
         throw new Error('背景图片 LRU 没有释放第 13 张之前的位图');
-      document.querySelector('.app-sidebar__recent-item--active').querySelector('.app-sidebar__more').click();
+      document.querySelector('.app-sidebar__recent-item--active + .app-sidebar__more').click();
       await clickText('.app-sidebar__menu button', '删除作品');
       await clickText('[role="dialog"] button', '删除');
       await waitFor(async () => !(await api.getProject(testProject.id)), '工程和素材清理');
@@ -189,14 +189,40 @@ export async function auditMedia({ waitFor, getVisible, click, clickText, projec
     replaceAudio(track);
     await waitTrack(track);
   }
-  const before = (await api.getProject(projectId)).audioId;
-  attach(input(), new File(['损坏的音频'], 'damaged.mp3', { type: 'audio/mpeg' }));
+  const before = await waitFor(async () => {
+    const project = await api.getProject(projectId);
+    return project.lyrics.some((line) => line.text === '雨声') && project;
+  }, 'FLAC 标签及内嵌歌词完成保存');
+  attach(
+    input(),
+    new File(['损坏的音频'], 'damaged.mp3', { type: 'audio/mpeg' }),
+    new File(['[00:00.00]错误的歌词'], 'damaged.lrc', { type: 'text/plain' })
+  );
   await waitFor(() => document.body.textContent.includes('无法读取所选音频'), '损坏音频清晰提示');
-  if ((await api.getProject(projectId)).audioId !== before) throw new Error('损坏音频覆盖了已保存音轨');
+  // 强制发生后续工程保存，避免在防抖写入前读取旧记录而误判通过。
+  const ratio = before.stage.aspectRatio === '1:1' ? '16:9' : '1:1';
+  await clickText('[aria-label="画幅比例切换"] [role="radio"]', ratio);
+  const after = await waitFor(async () => {
+    const project = await api.getProject(projectId);
+    return project.stage.aspectRatio === ratio && project;
+  }, '损坏音频后继续编辑并落盘');
+  if (after.audioId !== before.audioId) throw new Error('损坏音频覆盖了已保存音轨');
+  if (
+    JSON.stringify(after.trim) !== JSON.stringify(before.trim) ||
+    JSON.stringify(after.lyrics) !== JSON.stringify(before.lyrics) ||
+    after.stage.trackTitle !== before.stage.trackTitle ||
+    after.stage.artist !== before.stage.artist
+  )
+    throw new Error('损坏音频改变了已保存的裁剪、歌词或歌曲信息');
+  await waitTrack(flac);
+  await click('[aria-label="播放预览"]');
+  await getVisible('[aria-label="暂停预览"]');
+  await click('[aria-label="暂停预览"]');
+  await clickText('[aria-label="画幅比例切换"] [role="radio"]', before.stage.aspectRatio);
   replaceAudio(flac);
   replaceAudio(m4a);
   await waitTrack(m4a);
-  await clickText('.director-sidebar [role="radio"]', '精调');
+  await clickText('.director-sidebar [role="radio"]', '手动调整');
   await clickText('.controls-panel [role="tab"]', '歌词');
   attach(
     document.querySelector('.controls-lyrics input[type=file]'),

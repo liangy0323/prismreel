@@ -1,15 +1,62 @@
 import {
   DEFAULT_MUSIC_VISUAL_SCENE,
+  MUSIC_AUDIO_FX_PRESETS,
   MUSIC_VISUAL_FLAGSHIPS,
   MUSIC_VISUAL_FLAGSHIP_SHADER_IDS,
 } from '@prismreel/shared';
 import type { MusicVisualScene } from '@prismreel/shared';
 
 import type { MusicStageParams } from '@/types';
+import { createPostFxForPreset } from '@/engine/webgl/post-fx';
 import { resolveAnchorCoordinates } from '@/engine/cover/cover-composer';
 
 /**
- * 从精调或导演切换旗舰时使用其定稿色板；重复选择当前场景保留用户已有调色。
+ * 预设切换统一继承该档默认值，单独微调保留其余参数。
+ */
+export const changePostFx = (
+  state: MusicStageParams,
+  patch: Partial<MusicStageParams['postFx']>
+): Pick<MusicStageParams, 'postFx'> => {
+  const base =
+    patch.preset && patch.preset !== state.postFx.preset ? createPostFxForPreset(patch.preset) : state.postFx;
+  return { postFx: { ...base, ...patch } };
+};
+
+/**
+ * 切换声场时同时更新强度和倍速。关闭音效时零强度也是有效的默认值。
+ */
+export const changeAudioFx = (
+  state: MusicStageParams,
+  patch: Partial<Pick<MusicStageParams, 'audioFxPreset' | 'audioFxIntensity' | 'playbackRate'>>
+): Pick<MusicStageParams, 'audioFxPreset' | 'audioFxIntensity' | 'playbackRate'> => {
+  const preset = patch.audioFxPreset ?? state.audioFxPreset;
+  const defaults =
+    preset === state.audioFxPreset ? undefined : MUSIC_AUDIO_FX_PRESETS.find((item) => item.id === preset);
+  return {
+    audioFxPreset: preset,
+    audioFxIntensity: patch.audioFxIntensity ?? defaults?.defaultIntensity ?? state.audioFxIntensity,
+    playbackRate: patch.playbackRate ?? defaults?.defaultPlaybackRate ?? state.playbackRate,
+  };
+};
+
+/**
+ * 手动指定锚点后清除自动定位残留的绝对坐标。
+ */
+export const changeCover = (
+  state: MusicStageParams,
+  patch: Partial<MusicStageParams['cover']>
+): Pick<MusicStageParams, 'cover'> => {
+  const cover = { ...state.cover, ...patch };
+  if (patch.anchor !== undefined || patch.placementMode === 'manual') {
+    cover.position = undefined;
+    cover.placementMode = 'manual';
+    cover.reason = '已按指定锚点落位，可点击「AI 重选位置」恢复自动避让';
+  }
+  return { cover };
+};
+
+/**
+ * 从手动调整或导演切换旗舰时使用其定稿色板；重复选择当前场景保留用户已有调色。
  */
 export const selectMusicShader = (
   state: MusicStageParams,
@@ -43,6 +90,7 @@ export const toVisualScene = (stage: MusicStageParams): MusicVisualScene => {
     vignette: stage.vignette,
     enableLyricGuard: stage.enableLyricGuard,
     foregroundMode: stage.enableSoundRail ? 'sound-rail' : 'minimal-cinema',
+    foreground: stage.foreground,
     lyricStyle: stage.lyricStyle,
     lyricOffsetSec: stage.lyricOffsetSec,
     lyricScale: stage.lyricScale,
@@ -70,7 +118,44 @@ export const toVisualScene = (stage: MusicStageParams): MusicVisualScene => {
 /**
  * 手动和导演修改都以同一个制作台场景快照提交。
  */
-export const reduceStage = (state: MusicStageParams, patch: Partial<MusicStageParams>): MusicStageParams => ({
-  ...state,
-  ...patch,
-});
+export const reduceStage = (state: MusicStageParams, patch: Partial<MusicStageParams>): MusicStageParams => {
+  const next = { ...state, ...patch };
+  const board = next.storyboard;
+  if (!board?.enabled) return next;
+  const replaced =
+    next.shaderId !== state.shaderId ||
+    (next.shaderId === 'image-backdrop' && next.backgroundImage?.assetId !== state.backgroundImage?.assetId) ||
+    (next.shaderId === 'custom' && next.customFragmentShader !== state.customFragmentShader) ||
+    (next.shaderId === 'custom-3d' && next.custom3dScene?.nodes !== state.custom3dScene?.nodes);
+  // 保留纯节奏分镜。旧分镜若指定了别的主体，暂停并保留分镜数据供用户恢复。
+  if (
+    replaced &&
+    (board.custom3dScene ||
+      board.sections.some(
+        ({ scenePatch: p }) =>
+          (p.shaderId && p.shaderId !== next.shaderId) || p.customShaderKey || p.backgroundImagePatch?.assetId
+      ))
+  ) {
+    next.storyboard = { ...board, enabled: false };
+    return next;
+  }
+  // 全局后期和前景调整不能再被逐段预设覆盖，保留分镜时长和其余独立参数。
+  if (board === state.storyboard) {
+    const post = JSON.stringify(state.postFx) !== JSON.stringify(next.postFx);
+    const rail = state.enableSoundRail !== next.enableSoundRail;
+    const speed = state.speed !== next.speed;
+    const intensity = state.intensity !== next.intensity;
+    if (post || rail || speed || intensity) {
+      const sections = board.sections.map((section) => {
+        const scenePatch = { ...section.scenePatch };
+        if (post) delete scenePatch.postFxPreset;
+        if (rail) delete scenePatch.foregroundMode;
+        if (speed) delete scenePatch.speed;
+        if (intensity) delete scenePatch.intensity;
+        return { ...section, scenePatch };
+      });
+      next.storyboard = { ...board, sections };
+    }
+  }
+  return next;
+};

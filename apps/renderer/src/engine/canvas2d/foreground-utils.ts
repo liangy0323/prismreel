@@ -49,15 +49,13 @@ export const computeHexLuminance = (hex: string, fallback: [number, number, numb
 };
 
 /**
- * 按场景色板亮度、着色器高亮特征、实时节拍能量与转场闪白强度，确定性推导前景文字可读性护航配置
+ * 按场景色板亮度、着色器高亮特征与转场闪白强度，确定性推导前景文字可读性护航配置
  *
  * @param scene 当前生效场景（含分镜覆盖后的着色器与色板）
- * @param audio 当前帧音频能量特征
  * @param transition 可选跨段转场描述符（用于 beat-flash 闪白瞬间瞬时托底）
  */
 export const computeTextLegibilityProtection = (
   scene: MusicVisualScene,
-  audio: Pick<EngineAudioFrame, 'bass' | 'mid' | 'high' | 'beat'>,
   transition?: ShaderTransitionSpec | null
 ): TextLegibilityProfile => {
   const bgLuma = computeHexLuminance(scene.palette.bg, [0.04, 0.06, 0.1]);
@@ -71,8 +69,6 @@ export const computeTextLegibilityProtection = (
     bgLuma * 0.26 + Math.max(c1Luma, c2Luma) * 0.38 + c3Luma * 0.12 + accentLuma * 0.24
   );
   const shaderRisk = HIGH_CONTRAST_SHADER_RISK[scene.shaderId] ?? 0.2;
-  const bandEnergy = Math.min(1, audio.bass * 0.45 + audio.mid * 0.35 + audio.high * 0.2);
-  const beatPressure = Math.min(1, audio.beat * 0.62 + bandEnergy * 0.38);
   const intensityFactor = Math.min(1.25, Math.max(0.75, 0.78 + scene.intensity * 0.26));
 
   let flashIntensity = 0;
@@ -80,10 +76,7 @@ export const computeTextLegibilityProtection = (
     flashIntensity = computeTransitionBlend(transition.progress, transition.style).flashIntensity;
   }
 
-  const basePressure = Math.min(
-    1,
-    (paletteBrightness * 0.44 + shaderRisk + beatPressure * 0.22) * intensityFactor + flashIntensity * 0.55
-  );
+  const basePressure = Math.min(1, (paletteBrightness * 0.44 + shaderRisk) * intensityFactor + flashIntensity * 0.55);
 
   const [bgR, bgG, bgB] = hexToRgb01(scene.palette.bg, [0.03, 0.05, 0.08]);
   // 衬底采用场景深暗色调与纯夜黑的 25/75 融合，确保羽化边缘自然融入画面、毫无脏块感

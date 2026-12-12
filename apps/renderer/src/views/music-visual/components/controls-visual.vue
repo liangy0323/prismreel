@@ -25,6 +25,44 @@
         />
       </div>
 
+      <template v-if="background">
+        <base-button v-if="props.params.shaderId !== 'image-backdrop'" size="xs" variant="ghost" @click="restoreImage"
+          >恢复图片背景</base-button
+        >
+        <template v-else>
+          <div class="controls-visual__field">
+            <span class="controls-visual__label">背景构图</span>
+            <base-segmented
+              label="背景构图"
+              :options="fitOptions"
+              :model-value="background.fitMode"
+              @update:model-value="patchImage({ fitMode: $event, zoom: 1, focalX: 0.5, focalY: 0.5 })"
+            />
+          </div>
+          <base-slider
+            label="图片缩放"
+            :model-value="background.zoom"
+            :min="0.25"
+            :max="3"
+            :step="0.01"
+            :readout="Math.round(background.zoom * 100) + '%'"
+            :reset-value="1"
+            @update:model-value="patchImage($event < 1 ? { zoom: $event, fitMode: 'contain' } : { zoom: $event })"
+          />
+          <base-slider
+            v-if="props.params.customFragmentShader"
+            label="光效叠加强度"
+            :model-value="background.overlayOpacity ?? 0"
+            :min="0"
+            :max="0.45"
+            :step="0.01"
+            :readout="Math.round((background.overlayOpacity ?? 0) * 100) + '%'"
+            :reset-value="0.28"
+            @update:model-value="patchImage({ overlayOpacity: $event })"
+          />
+        </template>
+      </template>
+
       <base-slider
         :model-value="props.params.intensity"
         label="音画律动强度"
@@ -49,12 +87,12 @@
 
       <label class="controls-visual__switch-row">
         <span class="controls-visual__switch-copy">
-          <span class="controls-visual__switch-title">声场光轨</span>
-          <span class="controls-visual__switch-desc">在画面底部叠加实时音频频谱律动条</span>
+          <span class="controls-visual__switch-title">实时频谱波形</span>
+          <span class="controls-visual__switch-desc">让波形随音乐律动，独立于 8D 声场</span>
         </span>
         <base-switch
           :model-value="props.params.enableSoundRail"
-          aria-label="底部声场光轨"
+          aria-label="实时频谱波形"
           @update:model-value="patchParams('enableSoundRail', $event)"
         />
       </label>
@@ -84,27 +122,52 @@
       </div>
     </section>
 
+    <section class="controls-visual__section" aria-label="画面前景">
+      <div class="controls-visual__head">
+        <span class="controls-visual__title">画面前景</span>
+        <span class="controls-visual__switch-desc">预览与导出同步</span>
+      </div>
+      <div class="controls-visual__layers">
+        <label v-for="layer in MUSIC_FOREGROUND_SWITCHES" :key="layer" class="controls-visual__layer">
+          <span>{{ MUSIC_FOREGROUND_LABELS[layer] }}</span>
+          <base-switch
+            :model-value="props.params.foreground?.[layer] !== false"
+            :aria-label="'显示' + MUSIC_FOREGROUND_LABELS[layer]"
+            @update:model-value="patchParams('foreground', { ...props.params.foreground, [layer]: $event })"
+          />
+        </label>
+      </div>
+      <span class="controls-visual__switch-desc"
+        >水印仅显示你在「歌词」中填写的频道文字。8D 光轨随「8D 环绕声场」启用。</span
+      >
+    </section>
+
     <!-- 2. 电影后期与镜头 -->
     <section class="controls-visual__section" aria-label="电影后期与镜头">
       <div class="controls-visual__head">
         <span class="controls-visual__title">电影后期与镜头</span>
       </div>
 
-      <div class="controls-visual__preset-grid" role="radiogroup" aria-label="电影后期档位">
-        <div
+      <div
+        class="controls-visual__preset-grid"
+        role="radiogroup"
+        @keydown="handleChoiceKeydown"
+        aria-label="电影后期档位"
+      >
+        <button
+          type="button"
           v-for="item in POST_FX_PRESETS"
           :key="item.id"
           role="radio"
-          tabindex="0"
+          :tabindex="props.params.postFx.preset === item.id ? 0 : -1"
           class="controls-visual__preset-card"
           :class="{ 'controls-visual__preset-card--active': props.params.postFx.preset === item.id }"
           :aria-checked="props.params.postFx.preset === item.id"
           @click="emits('select-post-fx-preset', item.id)"
-          @keydown.enter.prevent="emits('select-post-fx-preset', item.id)"
         >
           <span class="controls-visual__preset-name">{{ item.label }}</span>
           <span class="controls-visual__preset-desc">{{ item.subtitle }}</span>
-        </div>
+        </button>
       </div>
 
       <base-slider
@@ -151,28 +214,6 @@
           :reset-value="0.44"
           @update:model-value="emits('update-post-fx', { bloom: $event })"
         />
-
-        <base-slider
-          :model-value="props.params.postFx.chromaticOnBeat"
-          label="强拍色散"
-          :min="0"
-          :max="1"
-          :step="0.02"
-          :readout="`${Math.round(props.params.postFx.chromaticOnBeat * 100)}%`"
-          :reset-value="0.24"
-          @update:model-value="emits('update-post-fx', { chromaticOnBeat: $event })"
-        />
-
-        <base-slider
-          :model-value="props.params.postFx.cameraPunch"
-          label="镜头脉冲"
-          :min="0"
-          :max="1"
-          :step="0.02"
-          :readout="`${Math.round(props.params.postFx.cameraPunch * 100)}%`"
-          :reset-value="0.4"
-          @update:model-value="emits('update-post-fx', { cameraPunch: $event })"
-        />
       </template>
     </section>
 
@@ -198,26 +239,20 @@
           class="controls-visual__sb-row"
           :class="{ 'controls-visual__sb-row--active': sec.id === props.activeSectionId }"
         >
-          <div
-            role="button"
-            tabindex="0"
-            class="controls-visual__sb-jump"
-            @click="emits('seek-section', sec)"
-            @keydown.enter.prevent="emits('seek-section', sec)"
-          >
+          <button type="button" class="controls-visual__sb-jump" @click="emits('seek-section', sec)">
             <span class="controls-visual__sb-dot" :style="{ backgroundColor: sec.color }" aria-hidden="true" />
-            <div class="controls-visual__sb-info">
-              <div class="controls-visual__sb-top">
+            <span class="controls-visual__sb-info">
+              <span class="controls-visual__sb-top">
                 <span class="controls-visual__sb-name">{{ sec.label }}</span>
                 <span class="controls-visual__sb-time u-tabular">
                   {{ formatTimecode(sec.startSec) }}–{{ formatTimecode(sec.endSec) }}
                 </span>
-              </div>
+              </span>
               <span class="controls-visual__sb-style">{{
                 availableShaders.find((item) => item.value === sec.visualStyle)?.label ?? '延续当前舞台'
               }}</span>
-            </div>
-          </div>
+            </span>
+          </button>
 
           <base-button
             v-if="idx > 0"
@@ -236,7 +271,11 @@
 </template>
 
 <script setup lang="ts">
+import { handleChoiceKeydown } from '@/utils';
 import {
+  DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS,
+  MUSIC_FOREGROUND_LABELS,
+  MUSIC_FOREGROUND_SWITCHES,
   MUSIC_VISUAL_FLAGSHIPS,
   MUSIC_VISUAL_FLAGSHIP_SHADER_IDS,
   MUSIC_VISUAL_ARCHIVED_SHADER_IDS,
@@ -306,7 +345,7 @@ interface Emits {
    */
   'reset-palette': [];
   /**
-   * 还原全部精调参数
+   * 还原全部手动调整参数
    */
   'reset-all': [];
   /**
@@ -318,6 +357,25 @@ interface Emits {
 const props = defineProps<Props>();
 const emits = defineEmits<Emits>();
 const backgroundInput = useTemplateRef<HTMLInputElement>('backgroundInput');
+const background = computed(() => props.params.backgroundImage);
+const fitOptions = [
+  { value: 'contain', label: '完整显示' },
+  { value: 'cover', label: '铺满裁切' },
+] as const;
+const patchImage = (patch: Partial<NonNullable<MusicStageParams['backgroundImage']>>) => {
+  if (!background.value) return;
+  emits('update:params', {
+    ...props.params,
+    shaderId: 'image-backdrop',
+    backgroundImage: { ...background.value, ...patch },
+  });
+};
+const restoreImage = () => {
+  patchImage({
+    ...DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS,
+    overlayOpacity: background.value?.overlayOpacity ?? (props.params.shaderId === 'custom' ? 0.28 : 0),
+  });
+};
 const shaderOptions = [
   { value: 'neon-stage', label: '霓虹舞台' },
   { value: 'velvet-bokeh', label: '天鹅绒散景' },

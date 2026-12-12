@@ -1,4 +1,5 @@
 import type { DirectorActionTraceItem } from './director';
+import type { MusicImageInput } from './music-edit';
 import type { AspectRatio, Custom3DCameraPatch, Custom3DSceneSpec } from './scene';
 import type {
   AudioTrimRange,
@@ -7,6 +8,7 @@ import type {
   MusicCoverSource,
   MusicCoverStyle,
   MusicCoverAnchor,
+  MusicForegroundVisibility,
   MusicPostFxConfig,
   MusicVisualBackgroundImage,
   MusicVisualShaderId,
@@ -155,6 +157,10 @@ export interface MusicStageParams {
    */
   storyboard?: MusicVisualStoryboard;
   /**
+   * 前景独立开关。封面和歌词各自沿用已有的显示设置。
+   */
+  foreground?: MusicForegroundVisibility;
+  /**
    * 是否绘制前景声轨可视化
    */
   enableSoundRail: boolean;
@@ -186,6 +192,10 @@ export interface MusicStageParams {
    * 歌词在舞台上的排版和显示方式
    */
   lyricStyle: MusicVisualLyricStyle;
+  /**
+   * 导演隐藏歌词前使用的排版，重新显示时恢复。
+   */
+  lastLyricStyle?: Exclude<MusicVisualLyricStyle, 'hidden'>;
   /**
    * 歌词字号相对于默认排版的倍率
    */
@@ -366,6 +376,18 @@ export interface MusicProjectMessage {
    * 展示给用户的对话正文
    */
   content: string;
+  /**
+   * 用户本轮随指令提交的图片，按原附件顺序保存
+   */
+  imageInputs?: MusicImageInput[];
+  /**
+   * 原指令开始时的底图和倍率。重开后重新生成时沿用，不以已经缩放过的结果再次计算。
+   */
+  backdropBaseline?: { assetId: string; zoom: number; fitMode?: 'contain' | 'cover' };
+  /**
+   * 模型的设计说明，与宿主验证的执行回执分开存储。
+   */
+  designNote?: string;
   /**
    * 模型返回的独立推理内容
    */

@@ -22,11 +22,11 @@ export const loadFlagshipRenderer = async (id: FlagshipSceneId): Promise<Flagshi
     case 'starry-piano-3d':
       return (await import(/* webpackChunkName: "starry-piano" */ './starry-piano')).StarryPianoRenderer;
     case 'summer-train':
-      return (await import(/* webpackChunkName: "summer-train" */ './summer-train')).SummerTrainRenderer;
+      return (await import(/* webpackChunkName: "summer-train" */ './summer-train')).loadSummerTrainRenderer();
     case 'prism-wave-3d':
       return (await import(/* webpackChunkName: "prism-wave" */ './prism-wave')).PrismWaveSceneRenderer;
     case 'jiangnan-rain':
-      return (await import(/* webpackChunkName: "jiangnan-rain" */ './jiangnan-stage')).JiangnanRainSceneRenderer;
+      return (await import(/* webpackChunkName: "jiangnan-rain" */ './jiangnan-stage')).loadJiangnanRenderer();
     case 'dj-stage-3d':
       return (await import(/* webpackChunkName: "dj-stage" */ './dj-stage')).DjStageRenderer;
     case 'cassette-deck-3d':

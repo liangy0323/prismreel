@@ -30,7 +30,21 @@ export const drawSmartCover = (
   const rawCy = h * Math.min(0.88, Math.max(0.1, cover.placement.yRatio));
 
   if (cover.style === 'corner-badge') {
-    drawCoverCornerBadge(ctx, coverImg, overlay, audio, rawCx, rawCy, w, h, unit, accent, isPortrait, scale);
+    drawCoverCornerBadge(
+      ctx,
+      coverImg,
+      overlay,
+      audio,
+      rawCx,
+      rawCy,
+      w,
+      h,
+      unit,
+      accent,
+      isPortrait,
+      scale,
+      scene.foreground?.title !== false
+    );
     return;
   }
 
