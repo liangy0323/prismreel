@@ -131,10 +131,24 @@ export const useMusicAssets = (projectId: string, stage: Ref<MusicStageParams>) 
     { immediate: true }
   );
 
-  onBeforeUnmount(() => {
+  // 先让制作台在 beforeUnmount 中保存草稿，再回收运行时 URL。
+  onUnmounted(() => {
     disposed = true;
     for (const img of cache.values()) URL.revokeObjectURL(img.src);
     cache.clear();
   });
-  return { importFile, resolve, summaries };
+  const importReference = async (source: File | string) => {
+    if (typeof source !== 'string') return importFile(source);
+    const api = getElectronApi()?.musicVisual;
+    if (!api) throw new Error('当前工程素材不可用。');
+    const summary = await api.importImageAsset({
+      projectId,
+      sourcePath: source,
+      fileName: source.split(/[\\/]/).pop() ?? 'reference.png',
+    });
+    const image = await resolve(summary.assetId);
+    summaries.value = [...summaries.value.filter((item) => item.assetId !== summary.assetId), summary];
+    return { summary, image };
+  };
+  return { importReference, importFile, resolve, summaries };
 };

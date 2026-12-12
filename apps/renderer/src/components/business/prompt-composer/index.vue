@@ -87,6 +87,7 @@ interface Props {
    * 发送前是否校验本地已配置可用模型
    */
   requireModel?: boolean;
+  allowAttachmentOnly?: boolean;
 
   /**
    * 是否处于 AI 生成中状态
@@ -388,7 +389,9 @@ const handleSubmit = async (): Promise<void> => {
       attachments: [...attachmentList.value],
     };
 
-    const ready = await ensureLocalModelReady();
+    const ready =
+      (props.allowAttachmentOnly && !payload.prompt && payload.attachments.length > 0) ||
+      (await ensureLocalModelReady());
     if (!ready) {
       stageBlockedSubmit(payload);
       return;
@@ -436,11 +439,7 @@ onMounted(() => {
   void nextTick(syncTextareaHeight);
 });
 
-defineExpose({
-  focus,
-  reset,
-  addFiles,
-});
+defineExpose({ ensureLocalModelReady, focus, reset, addFiles });
 </script>
 
 <template>
@@ -585,10 +584,10 @@ defineExpose({
             </span>
           </template>
 
-          <template #empty>
+          <template #empty="{ close }">
             <div class="prompt-composer__model-empty">
               <span>暂无可用模型</span>
-              <base-button variant="ghost" size="xs" @click="handleOpenModelSettings()">去设置中配置</base-button>
+              <base-button variant="ghost" size="xs" @click="handleOpenModelSettings(close)">去设置中配置</base-button>
             </div>
           </template>
 

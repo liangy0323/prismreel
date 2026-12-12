@@ -18,7 +18,7 @@ const sessionFrom = (record: MusicProjectSummary): WorkspaceSession => ({
   ...record,
   sourceLabel: '本地工程',
   studioLabel: '音乐视效',
-  durationLabel: '00:00',
+  durationLabel: '',
 });
 
 /** 仅保存受控图片的描述和标识。 */
@@ -66,7 +66,7 @@ export const useMusicProjects = defineStore('music-projects', () => {
   const hydrate = async (id: string) => {
     const api = bridge();
     if (!api) return;
-    await writes.get(id);
+    await writes.get(id)?.catch(report);
     const [record, messages] = await Promise.all([api.getProject(id), api.listMessages(id)]);
     if (!record) return;
     const draft: MusicSessionDraft = {

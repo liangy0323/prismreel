@@ -81,11 +81,10 @@ it('按原始 LRC 精度匹配播放位置，忽略元数据和无时间戳歌�
   expect(lines).toEqual([
     { timeSec: 1.1, text: '同一句' },
     { timeSec: 3.356, text: '同一句' },
-    { timeSec: 4.9, text: '' },
   ]);
   expect(findLyricIndex(lines, 0)).toBe(-1);
   expect(findLyricIndex(lines, 1.1)).toBe(0);
-  expect(findLyricIndex(lines, 4.9)).toBe(2);
+  expect(findLyricIndex(lines, 4.9)).toBe(1);
 });
 
 it('从多声道 PCM 得到静音和强弱不同的波形峰值', () => {
@@ -104,6 +103,15 @@ it('立项时只采纳无冲突的明确画幅', () => {
 it('同一毫秒出现的原文与译文在同一字幕提示中保存，空行不会覆盖原文', () => {
   expect(parseLrc('[00:00.123]雨落\n[00:00.123]Rain falls\n[00:00.123]\n[00:01.001]')).toEqual([
     { timeSec: 0.123, text: '雨落', translation: 'Rain falls' },
-    { timeSec: 1.001, text: '' },
   ]);
+});
+
+it('统一解析增强逐字、偏移、翻译和纯文本，前奏没有当前句', () => {
+  const lines = parseLrc('[offset:250]\n[00:02.00]<00:02.00>江<00:02.50>南<00:03.00>\n[00:02.00]South');
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toMatchObject({ timeSec: 1.75, text: '江南', translation: 'South' });
+  expect(lines[0]?.words?.[0]?.startSec).toBe(1.75);
+  expect(findLyricIndex(lines, 1)).toBe(-1);
+  expect(findLyricIndex(lines, 1.75)).toBe(0);
+  expect(parseLrc('灯火\n小桥').map((x) => x.text)).toEqual(['灯火', '小桥']);
 });

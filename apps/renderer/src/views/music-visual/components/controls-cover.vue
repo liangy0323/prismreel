@@ -52,6 +52,8 @@ const coverSourceLabel = computed(() => {
       return '同目录图';
     case 'itunes':
       return '曲库高清';
+    case 'wikimedia':
+      return '维基共享资源';
     case 'openverse':
       return 'CC 意境图';
     case 'custom':
@@ -110,7 +112,7 @@ const handleSearchSubmit = (): void => {
 
     <div v-if="!props.cover.enabled" class="controls-cover__gate">
       <p class="controls-cover__gate-desc">
-        完整保留当前背景光影。开启后自动执行 4 级零 Key 找图（内嵌 / 曲库 / CC 意境图），由 AI
+        完整保留当前背景光影。开启后自动执行 检索内嵌封面、同目录封面和 CC 意境图，由 AI
         感知暗区与安全区智能择位叠加前景封面或旋转黑胶封套。
       </p>
       <base-button variant="primary" size="sm" :loading="props.isResolvingCover" @click="emit('enable-smart-cover')">
@@ -235,7 +237,7 @@ const handleSearchSubmit = (): void => {
           role="button"
           tabindex="0"
           class="controls-cover__cand-item"
-          :class="{ 'controls-cover__cand-item--active': cand.dataUrl === props.cover.dataUrl }"
+          :class="{ 'controls-cover__cand-item--active': cand.id === props.cover.candidateId }"
           :title="cand.attribution ? `${cand.title} · ${cand.attribution}` : cand.title"
           @click="emit('select-cover-candidate', cand)"
           @keydown.enter.prevent="emit('select-cover-candidate', cand)"

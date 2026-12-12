@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { useMusicProjects } from '@/stores/modules/music-projects';
+import { useMusicPersistence } from './composables/use-music-persistence';
+import { persistentStage, useMusicProjects } from '@/stores/modules/music-projects';
 import { createDefaultStageParams } from '@/data/music-inspirations';
 import { resolveEffectivePlaybackRate, resolveExportedClipDurationSec } from '@/engine/audio/audio-fx-graph';
 import { useMusicExport } from './composables/use-music-export';
 import { sampleSyntheticAudioFrame } from '@/engine/audio/synthetic-audio';
-import { WebAudioMusicPlayer } from '@/engine/audio/web-audio-player';
+import { resolveEffectiveClipBounds } from '@/engine/audio/clip-bounds';
 import { buildRuleBasedStoryboard } from '@/engine/storyboard/storyboard-engine';
 import { detectAudioSections } from '@/engine/audio/song-segmenter';
 import ExportDialog from '@/components/business/export-dialog/index.vue';
@@ -13,13 +14,10 @@ import SaveTemplate from './components/save-template.vue';
 import { toast } from '@/composables/use-toast';
 import type { AspectRatio, MusicSessionDraft, WorkspaceSession } from '@/layouts/types';
 import type {
-  AudioTrimRange,
-  ComposerAttachment,
   ComposerSubmitPayload,
   EditorControlSection,
   ExportDialogAudioSummary,
   MusicAudioFxPreset,
-  MusicLyricLine,
   MusicPostFxConfig,
   MusicPostFxPreset,
   MusicSafeAreaPreset,
@@ -37,9 +35,9 @@ import { useMusicEngine } from './composables/use-music-engine';
 import { useMusicCover } from './composables/use-music-cover';
 import { useMusicDirector } from './composables/use-music-director';
 import { reduceStage, toVisualScene } from './domain/scene-reducer';
-import { findCompanionLrc, findLyricIndex, parseLrc } from './data/lyrics';
+import { findLyricIndex } from './data/lyrics';
 import { AUDIO_FX_PRESETS, POST_FX_PRESETS, formatTimecode, resolveDefaultPalette } from './data/preview';
-
+import { useMusicImport } from './composables/use-music-import';
 interface Props {
   /**
    * 当前打开的工程或灵感预设会话
@@ -49,15 +47,13 @@ interface Props {
 
 const props = defineProps<Props>();
 const emit = defineEmits<{
-  'audio-id-change': [audioId: string];
   'aspect-ratio-change': [sessionId: string, aspectRatio: AspectRatio];
   'save-draft': [sessionId: string, draft: MusicSessionDraft];
 }>();
 
-const audioInputRef = useTemplateRef<HTMLInputElement>('audioInputRef');
 const backgroundCanvas = useTemplateRef<HTMLCanvasElement>('backgroundCanvas');
 const foregroundCanvas = useTemplateRef<HTMLCanvasElement>('foregroundCanvas');
-const player = new WebAudioMusicPlayer();
+
 const safeAreaBtnRef = useTemplateRef<HTMLDivElement>('safeAreaBtnRef');
 const trimBtnRef = useTemplateRef<HTMLDivElement>('trimBtnRef');
 
@@ -67,32 +63,36 @@ const activeControlSection = ref<EditorControlSection>('audio');
 const activePopover = ref<'safe-area' | 'trim' | null>(null);
 const isStageDragOver = ref(false);
 
-const audioName = ref('');
-const audioDurationSec = ref(0);
-const hasLocalAudio = ref(false);
-const audioFailed = ref(false);
-let companionLrc: File | undefined;
-let currentAudioFile: File | undefined;
-let currentAudioId: string | undefined;
-let lyricRevision = 0;
-const waveformPeaks = ref<number[]>([]);
-const waveformStatus = ref('');
-let audioGeneration = 0;
-const showStoryboard = computed(() => Boolean(stageParams.value.storyboard?.enabled));
-const lyrics = ref<MusicLyricLine[]>([]);
-
-const isPlaying = ref(false);
-const isMuted = ref(false);
-const currentTimeSec = ref(0);
-
-const trim = ref<AudioTrimRange>({
-  startSec: 0,
-  endSec: 0,
-  fadeInSec: 0,
-  fadeOutSec: 0,
-});
-
 const stageParams = ref<MusicStageParams>(createDefaultStageParams(props.session));
+const media = useMusicImport(props, stageParams, isStageDragOver, {
+  flushEdits: (force): Promise<void> => flushEdits(force),
+  cancelCoverLookup: (): void => cancelCoverLookup(),
+  resetTrackCover: (): void => resetTrackCover(),
+  importReference: (source): Promise<unknown> => importReference(source),
+  handleUploadBackgroundImage: (file): Promise<void> => handleUploadBackgroundImage(file),
+});
+const {
+  playback,
+  audioName,
+  audioDurationSec,
+  hasLocalAudio,
+  audioFailed,
+  waveformPeaks,
+  waveformStatus,
+  lyrics,
+  handleAutoMatchLyrics,
+  handleUpdateLyrics,
+  handleTriggerAudioPick,
+  releaseLocalAudio,
+  applyLocalAudioFile,
+  waitForAudio,
+  applyAttachments,
+  prepareDirectorContext,
+  handleAudioFileChange,
+  handleStageDrop,
+} = media;
+const { player, trim, isPlaying, isMuted, currentTimeSec, handleSeek, handleTogglePlay, previewDurationSec } = playback;
+const showStoryboard = computed(() => Boolean(stageParams.value.storyboard?.enabled));
 const storyboardSections = computed<MusicStoryboardSection[]>(() => {
   const { storyboard, palette } = stageParams.value;
   return (storyboard?.sections ?? []).map((section) => ({
@@ -106,12 +106,6 @@ const storyboardSections = computed<MusicStoryboardSection[]>(() => {
 
 /* ==================== 高清 MP4 导出状态机 ==================== */
 const isExportDialogOpen = ref(false);
-
-/* ==================== 60fps 播放引擎（12fps 节流同步 UI） ==================== */
-let rafId: number | null = null;
-let lastFrameTs = 0;
-let lastUiSyncTs = 0;
-let internalTimeSec = 0;
 
 const aspectRatioOptions: readonly SegmentedOption<AspectRatio>[] = [
   { value: '16:9', label: '16:9' },
@@ -193,9 +187,10 @@ const popoverMeta = computed(() => {
 
 const exportAudioSummary = computed<ExportDialogAudioSummary | undefined>(() => {
   if (!hasLocalAudio.value || !audioDurationSec.value) return undefined;
+  const { trimStartSec, trimEndSec } = resolveEffectiveClipBounds(audioDurationSec.value, trim.value);
   const clipLen = resolveExportedClipDurationSec(
-    trim.value.startSec,
-    trim.value.endSec,
+    trimStartSec,
+    trimEndSec,
     stageParams.value.audioFxPreset,
     stageParams.value.playbackRate
   );
@@ -209,7 +204,7 @@ const exportAudioSummary = computed<ExportDialogAudioSummary | undefined>(() => 
   return {
     trackTitle: audioName.value,
     durationSec: clipLen,
-    rangeLabel: `${formatTimecode(trim.value.startSec)} — ${formatTimecode(trim.value.endSec)}（成片 ${clipLen.toFixed(1)}s）`,
+    rangeLabel: `${formatTimecode(trimStartSec)} — ${formatTimecode(trimEndSec)}（成片 ${clipLen.toFixed(1)}s）`,
     summaryLabel: `${audioName.value}（AAC 192kbps${fxNote}${fadeDesc ? ' · ' + fadeDesc : ''}）`,
   };
 });
@@ -219,92 +214,6 @@ const suggestedFileName = computed(() => {
   return `${safeName}-${stageParams.value.aspectRatio.replace(':', 'x')}.mp4`;
 });
 
-const stopPlaybackLoop = (): void => {
-  if (rafId !== null) {
-    cancelAnimationFrame(rafId);
-    rafId = null;
-  }
-};
-
-// 空舞台也有独立预览时钟；音轨导入后以播放器为准。
-const previewDurationSec = 5;
-let clockState = { playing: false, hasAudio: false, start: 0, end: previewDurationSec, enable8D: false };
-watchEffect(
-  () => {
-    clockState = {
-      playing: isPlaying.value,
-      hasAudio: hasLocalAudio.value,
-      start: trim.value.startSec,
-      end: trim.value.endSec,
-      enable8D: stageParams.value.audioFxPreset === '8d-orbit',
-    };
-  },
-  { flush: 'sync' }
-);
-const tickPlayback = (now: number): void => {
-  if (!clockState.playing) return;
-  if (clockState.hasAudio) {
-    internalTimeSec = player.getCurrentTime();
-    if (!player.isPlaying) {
-      pausePlayback();
-      return;
-    }
-    if (internalTimeSec >= clockState.end - 0.01) {
-      player.seek(clockState.start);
-      internalTimeSec = clockState.start;
-    }
-  } else {
-    const dtSec = lastFrameTs ? Math.min(0.1, (now - lastFrameTs) / 1000) : 0;
-    lastFrameTs = now;
-    internalTimeSec += dtSec;
-    if (internalTimeSec >= clockState.end) internalTimeSec = clockState.start;
-  }
-  if (now - lastUiSyncTs >= 80) {
-    currentTimeSec.value = Math.round(internalTimeSec * 100) / 100;
-    lastUiSyncTs = now;
-  }
-  rafId = requestAnimationFrame(tickPlayback);
-};
-const startPlaybackLoop = (): void => {
-  if (isPlaying.value) return;
-  isPlaying.value = true;
-  lastFrameTs = performance.now();
-  lastUiSyncTs = lastFrameTs;
-  rafId = requestAnimationFrame(tickPlayback);
-};
-
-const pausePlayback = (): void => {
-  isPlaying.value = false;
-  stopPlaybackLoop();
-  currentTimeSec.value = Math.round(internalTimeSec * 100) / 100;
-};
-
-const handleTogglePlay = async (): Promise<void> => {
-  if (isPlaying.value) {
-    player.pause();
-    pausePlayback();
-    return;
-  }
-  if (!hasLocalAudio.value) {
-    startPlaybackLoop();
-    return;
-  }
-  if (!player.hasLoadedTrack) {
-    toast.info('请等待音轨加载完成。');
-    return;
-  }
-  try {
-    if (await player.play(internalTimeSec)) startPlaybackLoop();
-  } catch {
-    toast.error('无法播放所选音轨。');
-  }
-};
-
-const handleSeek = (nextSec: number): void => {
-  const target = Math.min(audioDurationSec.value, Math.max(0, nextSec));
-  internalTimeSec = hasLocalAudio.value && player.hasLoadedTrack ? player.seek(target) : target;
-  currentTimeSec.value = Math.round(internalTimeSec * 100) / 100;
-};
 const handleSelectSection = (section: MusicStoryboardSection): void => {
   handleSeek(section.startSec);
 };
@@ -372,43 +281,6 @@ const handleCycleTransition = (sectionId: string): void => {
   stageParams.value = reduceStage(stage, { storyboard: { ...storyboard, sections } });
 };
 
-const handleAutoMatchLyrics = async (): Promise<void> => {
-  const file = companionLrc;
-  if (!file) {
-    if (currentAudioId) {
-      const revision = ++lyricRevision;
-      try {
-        const raw = await getElectronApi()?.musicVisual.resolveLyrics({
-          projectId: props.session.id,
-          audioId: currentAudioId,
-        });
-        if (revision !== lyricRevision) return;
-        if (raw) {
-          lyrics.value = parseLrc(raw);
-          return;
-        }
-      } catch {
-        if (revision !== lyricRevision) return;
-      }
-    }
-    toast.info('可以同时选择音频和 .lrc，或在此直接导入歌词文件。');
-    return;
-  }
-  const revision = ++lyricRevision;
-  try {
-    const parsed = parseLrc(await file.text());
-    if (revision !== lyricRevision) return;
-    if (parsed.length === 0) {
-      toast.warning('歌词文件中没有可用的 LRC 时间戳。');
-      return;
-    }
-    lyrics.value = parsed;
-    toast.success(`已同步歌词「${file.name}」`);
-  } catch {
-    if (revision === lyricRevision) toast.error('无法读取本地歌词文件。');
-  }
-};
-
 const handleResetPalette = (): void => {
   stageParams.value = {
     ...stageParams.value,
@@ -417,139 +289,28 @@ const handleResetPalette = (): void => {
   toast.info('已还原默认氛围色板');
 };
 
-const handleUpdateLyrics = (next: MusicLyricLine[]): void => {
-  lyricRevision += 1;
-  lyrics.value = next;
-};
-
 const handleResetAllParams = (): void => {
-  stageParams.value = createDefaultStageParams(props.session);
-  toast.info('已恢复当前作品默认画面参数');
-};
-
-const handleTriggerAudioPick = (): void => {
-  audioInputRef.value?.click();
-};
-
-const releaseLocalAudio = (): void => {
-  audioGeneration += 1;
-  player.clearTrack();
-  pausePlayback();
-  hasLocalAudio.value = false;
-  currentAudioFile = undefined;
-  currentAudioId = undefined;
-  companionLrc = undefined;
-  lyricRevision += 1;
-};
-
-const applyLocalAudioFile = (file: File, savedTrim?: AudioTrimRange, savedAudioId?: string | null): void => {
-  releaseLocalAudio();
-  currentAudioFile = file;
-  currentAudioId = savedAudioId ?? undefined;
-  const generation = audioGeneration;
-  const previousLyricRevision = lyricRevision;
-  const api = getElectronApi();
-  const projectId = props.session.id;
-  const sourcePath = api?.file.getPathForFile(file);
-  hasLocalAudio.value = true;
-  audioName.value = file.name;
-  audioFailed.value = false;
-  audioDurationSec.value = 0;
-  waveformPeaks.value = [];
-  internalTimeSec = currentTimeSec.value = 0;
-  waveformStatus.value = '正在分析音频…';
-  void file
-    .arrayBuffer()
-    .then(async (bytes) => {
-      if (generation !== audioGeneration) return;
-      const track = await player.loadAudioBytes(bytes, file.type);
-      if (generation !== audioGeneration) return;
-      if (!savedTrim) {
-        stageParams.value = { ...stageParams.value, trackTitle: file.name.replace(/\.[^/.]+$/, '') };
-        if (lyricRevision === previousLyricRevision) lyrics.value = [];
-      }
-      if (!savedAudioId && api?.musicVisual) {
-        const persist = async () => {
-          const { audioId } = await api.musicVisual.importAudioAsset({
-            projectId,
-            fileName: file.name,
-            ...(sourcePath ? { sourcePath } : { bytes: new Uint8Array(bytes) }),
-          });
-          if (generation !== audioGeneration) return;
-          currentAudioId = audioId;
-          emit('audio-id-change', audioId);
-          if (companionLrc || lyrics.value.length) return;
-          const revision = lyricRevision;
-          const raw = await api.musicVisual.resolveLyrics({ projectId, audioId });
-          if (raw && generation === audioGeneration && revision === lyricRevision) lyrics.value = parseLrc(raw);
-        };
-        void persist().catch(() => {
-          if (generation === audioGeneration) toast.warning('音频素材或伴随歌词无法保存。');
-        });
-      }
-      audioDurationSec.value = track.durationSec;
-      waveformPeaks.value = Array.from(track.waveformPeaks);
-      trim.value = savedTrim ?? { startSec: 0, endSec: track.durationSec, fadeInSec: 0, fadeOutSec: 0 };
-      waveformStatus.value = track.waveformPeaks.length ? '' : '离线波形分析不可用';
-    })
-    .catch(() => {
-      if (generation !== audioGeneration) return;
-      currentAudioFile = undefined;
-      audioFailed.value = true;
-      waveformStatus.value = '';
-      toast.error('无法读取所选音频。');
-    });
-};
-
-watch(trim, (value) => player.setTrimRange(value), { deep: true });
-watch(isMuted, (value) => player.setMuted(value));
-watchEffect(() =>
-  player.setAudioFx({
-    preset: stageParams.value.audioFxPreset,
-    intensity: stageParams.value.audioFxIntensity,
-    playbackRate: stageParams.value.playbackRate,
-  })
-);
-
-const applyAttachments = (attachments: readonly ComposerAttachment[]): void => {
-  const audio = attachments.find(({ kind, file }) => kind === 'audio' && file)?.file;
-  const cover = attachments.find(({ kind, file }) => kind === 'image' && file)?.file;
-  if (audio) applyLocalAudioFile(audio);
-  if (cover) handleUploadCustomCover(cover);
-  const lyricsFile = findCompanionLrc(attachments, audioName.value);
-  if (lyricsFile) {
-    companionLrc = lyricsFile;
-    void handleAutoMatchLyrics();
-  }
-};
-
-const handleAudioFileChange = (event: Event): void => {
-  const input = event.target as HTMLInputElement | null;
-  const file = input?.files?.[0];
-  if (file) {
-    applyLocalAudioFile(file);
-  }
-  if (input) {
-    input.value = '';
-  }
-};
-
-const handleStageDrop = (event: DragEvent): void => {
-  isStageDragOver.value = false;
-  const file = event.dataTransfer?.files?.[0];
-  if (!file) return;
-  if (file.type.startsWith('audio/') || /\.(mp3|wav|flac|m4a|ogg|aac)$/i.test(file.name)) {
-    applyLocalAudioFile(file);
-  } else if (/\.(png|jpe?g|webp)$/i.test(file.name)) {
-    void handleUploadBackgroundImage(file);
-  } else {
-    toast.info('请拖入音频、PNG、JPEG 或 WebP 图片。');
-  }
+  const { intensity, speed, enableSoundRail, exposure, vignette, postFx } = createDefaultStageParams(props.session);
+  stageParams.value = {
+    ...stageParams.value,
+    intensity,
+    speed,
+    enableSoundRail,
+    exposure,
+    vignette,
+    postFx,
+    palette: resolveDefaultPalette(stageParams.value.shaderId),
+  };
+  toast.info('已恢复当前舞台的光影、律动与后期参数');
 };
 
 const handleToggleStoryboard = (enabled: boolean): void => {
   const stage = stageParams.value;
   const track = player.track;
+  if (!stage.shaderId) {
+    toast.info('生成画面或选择舞台后可开启分镜。');
+    return;
+  }
   if (enabled && !track && !stage.storyboard?.sections.length) {
     toast.info('导入音轨后可生成整曲分镜。');
     return;
@@ -563,22 +324,27 @@ const handleToggleStoryboard = (enabled: boolean): void => {
 };
 
 const engine = useMusicEngine({
+  resolveImage: (id): Promise<HTMLImageElement> => resolveImage(id),
   background: backgroundCanvas,
   foreground: foregroundCanvas,
   stage: stageParams,
   lyrics,
-  time: () => internalTimeSec,
+  time: () => playback.time,
   audio: (time) =>
     player.sampleFrame(time, player.isPlaying) ??
     sampleSyntheticAudioFrame(time, {
-      animated: clockState.playing,
-      enable8D: clockState.enable8D,
+      animated: playback.clockState.playing,
+      enable8D: playback.clockState.enable8D,
       durationSec: previewDurationSec,
     }),
 });
 const {
+  cancelCoverLookup,
+  resetTrackCover,
+  importReference,
   assetSummaries,
   resolveBackgroundAsset,
+  resolveImage,
   coverCandidates,
   isResolvingCover,
   coverStatusMessage,
@@ -595,36 +361,33 @@ const {
   handleApplyCoverPalette,
 } = useMusicCover(
   props.session.id,
-  () => currentAudioId,
+  async () => {
+    await waitForAudio();
+    return media.currentAudioId;
+  },
   stageParams,
   () => lyrics.value.length > 0,
-  engine.sampleComposition
+  engine.sampleComposition,
+  () => audioDurationSec.value
 );
 const projects = useMusicProjects();
 const supportsTemplates = Boolean(getElectronApi()?.musicVisual);
-let saveTimer: ReturnType<typeof setTimeout> | undefined;
-let dirty = false;
-const flushEdits = async (force = false): Promise<void> => {
-  clearTimeout(saveTimer);
-  const writing = director.waitForCommit();
-  if (writing) await writing;
-  if (!dirty && !force) return;
-  dirty = false;
-  try {
-    await projects.save(props.session.id, {
-      stage: stageParams.value,
-      lyrics: lyrics.value,
-      trim: trim.value,
-      activeVersionId: director.activeVersionId.value,
-    });
-  } catch (error) {
-    dirty = true;
-    throw error;
-  }
-};
+const { flush: flushEdits, start: watchPersistence } = useMusicPersistence(
+  props.session.id,
+  () => ({
+    audioId: media.currentAudioId ?? null,
+    stage: stageParams.value,
+    lyrics: lyrics.value,
+    trim: trim.value,
+    activeVersionId: director.activeVersionId.value,
+  }),
+  (): Promise<unknown> | undefined => director.waitForCommit()
+);
 const director = useMusicDirector({
   projectId: props.session.id,
+  original: Boolean(props.session.prompt.trim()),
   flushEdits,
+  prepareContext: prepareDirectorContext,
   stage: stageParams,
   compile: { ...engine.compile, imageAsset: resolveBackgroundAsset },
   context: () => {
@@ -659,18 +422,24 @@ const {
   startedAt,
   generatingTitle,
 } = director;
-const isStagePreparing = computed(() => isGenerating.value && activeVersionId.value === null);
+const hasVisual = computed(() => Boolean(stageParams.value.shaderId));
 const handleDirectorSubmit = (payload: ComposerSubmitPayload): void => {
-  applyAttachments(payload.attachments);
+  if (!payload.prompt.trim()) {
+    void applyAttachments(payload.attachments).catch(projects.report);
+    return;
+  }
   void director.submit(payload);
 };
 const handleRegenerate = (): void => {
   const latest = [...messages.value].reverse().find(({ role }) => role === 'user');
-  void director.submit({
-    modelId: props.session.modelId ?? null,
-    prompt: latest?.content ?? props.session.prompt,
-    attachments: [],
-  });
+  void director.submit(
+    {
+      modelId: null,
+      prompt: latest?.content ?? props.session.prompt,
+      attachments: [],
+    },
+    true
+  );
 };
 /**
  * 导出弹窗独立探测桌面能力，由下一阶段的渲染管线承接开始回调。
@@ -694,8 +463,10 @@ const {
   trim: trim.value,
   track: player.track,
   audio: player.decodedBuffer,
+  sourceAsset: media.currentAudioId ? { projectId: props.session.id, audioId: media.currentAudioId } : undefined,
   hasAudio: hasLocalAudio.value,
   overlay: engine.getOverlay(),
+  resolveImage,
   suggestedFileName: suggestedFileName.value,
 }));
 
@@ -706,7 +477,7 @@ const handleKeydownSpace = (event: KeyboardEvent): void => {
     target instanceof HTMLElement &&
     (target.isContentEditable ||
       target.closest(
-        'input, textarea, select, button, a, [role="button"], [role="radio"], [role="slider"], [role="tab"], [role="dialog"]'
+        'input, textarea, select, button, summary, [role="combobox"], a, [role="button"], [role="radio"], [role="slider"], [role="tab"], [role="dialog"]'
       ))
   )
     return;
@@ -730,7 +501,7 @@ const initSessionState = (session: WorkspaceSession): void => {
   trim.value = { startSec: 0, endSec: duration, fadeInSec: 0, fadeOutSec: 0 };
 
   isPlaying.value = false;
-  internalTimeSec = 0;
+  playback.time = 0;
   currentTimeSec.value = 0;
   activePopover.value = null;
   isResolvingCover.value = false;
@@ -744,33 +515,40 @@ const initSessionState = (session: WorkspaceSession): void => {
     if (saved.audio) applyLocalAudioFile(saved.audio, saved.trim, session.audioId);
     else if (session.audioId) {
       const audioId = session.audioId;
-      const generation = audioGeneration;
-      void getElectronApi()
-        ?.musicVisual.readAudioFile({ projectId: session.id, audioId })
-        .then(({ data, fileName }) => {
-          if (generation !== audioGeneration) return;
-          const previousLyrics = lyrics.value;
-          const previousStage = stageParams.value;
-          applyLocalAudioFile(new File([Uint8Array.from(data)], fileName), saved.trim, audioId);
-          lyrics.value = previousLyrics;
-          stageParams.value = previousStage;
-        })
-        .catch(() => {
-          if (generation === audioGeneration) toast.warning('无法恢复本地音频。');
-        });
+      const readFile = async () => {
+        const api = getElectronApi()?.musicVisual;
+        if (!api) throw new Error('本地素材服务不可用。');
+        const { data, fileName } = await api.readAudioFile({ projectId: session.id, audioId });
+        return new File([Uint8Array.from(data)], fileName);
+      };
+      applyLocalAudioFile(readFile(), saved.trim, audioId);
     }
-    stageParams.value = saved.stage;
+    // 早期版本在首轮失败时会把默认极光写进工程。保留真实版本与手选舞台。
+    const legacyFailure =
+      session.prompt.trim() &&
+      saved.stage.shaderId === 'prism-aurora' &&
+      !saved.activeVersionId &&
+      !saved.messages.some((message) => message.snapshot) &&
+      saved.messages.some(
+        (message) =>
+          message.content.startsWith('本轮产物未通过检查，当前舞台已保留。') &&
+          message.actionTrace?.some((action) => action.status === 'rejected')
+      );
+    stageParams.value = legacyFailure ? { ...saved.stage, shaderId: null } : saved.stage;
     lyrics.value = saved.lyrics;
-    companionLrc = saved.companionLrc;
+    media.companionLrc = saved.companionLrc;
     director.loadHistory(saved.messages, saved.activeVersionId);
     return;
   }
   stageParams.value = createDefaultStageParams(session);
 
-  applyAttachments(session.attachments ?? []);
   void nextTick(() => {
     if (props.session.id === session.id)
-      void director.submit({ modelId: session.modelId ?? null, prompt: session.prompt, attachments: [] });
+      void director.submit({
+        modelId: session.modelId ?? null,
+        prompt: session.prompt,
+        attachments: session.attachments ?? [],
+      });
   });
 };
 
@@ -788,16 +566,7 @@ watch(
   { flush: 'post' }
 );
 
-watch(
-  [stageParams, lyrics, trim, director.activeVersionId],
-  () => {
-    dirty = true;
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => void flushEdits().catch(projects.report), 180);
-  },
-  { deep: true }
-);
-
+watchPersistence();
 const clearHistory = async () => {
   director.stop();
   await projects.clearMessages(props.session.id);
@@ -812,11 +581,11 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydownSpace);
   void flushEdits().catch(projects.report);
   emit('save-draft', props.session.id, {
-    stage: stageParams.value,
+    stage: persistentStage(stageParams.value),
     messages: [...messages.value],
     activeVersionId: activeVersionId.value,
-    audio: currentAudioFile,
-    companionLrc,
+    audio: media.currentAudioFile,
+    companionLrc: media.companionLrc,
     lyrics: lyrics.value,
     trim: trim.value,
   });
@@ -830,7 +599,8 @@ onBeforeUnmount(() => {
     <input
       ref="audioInputRef"
       type="file"
-      accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg,.aac"
+      multiple
+      accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg,.aac,.lrc"
       hidden
       @change="handleAudioFileChange"
     />
@@ -952,6 +722,7 @@ onBeforeUnmount(() => {
                 class="project-editor__tool-btn"
                 :class="{ 'project-editor__tool-btn--active': isTrimActive }"
                 aria-label="片段裁剪"
+                :disabled="!hasLocalAudio"
                 @click="togglePopover('trim')"
               >
                 <base-icon icon="Scissors" :size="14" aria-hidden="true" />
@@ -963,12 +734,18 @@ onBeforeUnmount(() => {
           <span class="project-editor__bar-sep" aria-hidden="true" />
 
           <save-template
-            v-if="supportsTemplates"
+            v-if="supportsTemplates && hasVisual"
             :project-id="props.session.id"
             :title="props.session.title"
             :flush-edits="() => flushEdits(true)"
           />
-          <base-button variant="primary" size="sm" class="project-editor__export-btn" @click="handleOpenExportDialog">
+          <base-button
+            variant="primary"
+            size="sm"
+            class="project-editor__export-btn"
+            :disabled="!hasVisual"
+            @click="handleOpenExportDialog"
+          >
             <base-icon icon="Download" :size="14" aria-hidden="true" />
             <span>导出 MP4</span>
           </base-button>
@@ -1024,25 +801,60 @@ onBeforeUnmount(() => {
         <div
           class="project-editor__stage-frame"
           :class="stageFrameRatioClass"
-          :style="{ backgroundColor: stageParams.palette.bg }"
+          :style="{ backgroundColor: hasVisual ? stageParams.palette.bg : '#101012' }"
         >
           <canvas
-            v-show="engine.renderedFrame.value"
+            v-show="hasVisual && engine.renderedFrame.value"
             ref="backgroundCanvas"
             class="project-editor__engine-background"
-            :data-rendered="engine.renderedFrame.value"
+            :data-rendered="engine.currentFrameReady.value"
           />
           <canvas
-            v-show="engine.renderedFrame.value"
+            v-show="hasVisual && engine.renderedFrame.value"
             ref="foregroundCanvas"
             class="project-editor__engine-foreground"
             :aria-label="lyrics[activeLyricIndex]?.text || '舞台前景'"
           />
-          <div v-if="isStagePreparing" class="project-editor__stage-preparing" role="status">
-            <base-spark-loading :size="26" :duration="1600" label="" />
-            <span class="project-editor__preparing-title">{{ generatingTitle }}</span>
+          <div v-if="!hasVisual" class="project-editor__stage-preparing" role="status">
+            <svg class="project-editor__prism" viewBox="0 0 260 110" fill="none" aria-hidden="true">
+              <g stroke="#73e6d5" stroke-width=".8">
+                <ellipse
+                  cx="130"
+                  cy="58"
+                  rx="72"
+                  ry="27"
+                  transform="rotate(-16 130 58)"
+                  stroke-dasharray="2 4"
+                  opacity=".65"
+                />
+                <path d="M130 10 85 86 136 101 177 75Z" fill="#62e2cd0b" />
+                <path
+                  d="M130 10 136 101M85 86 177 75M15 64H55L60 59 65 72 70 44 76 82 83 53 91 64H111L116 59 120 67 124 36 130 77 136 53 141 64H175L182 50 186 76 191 43 196 67 201 57 205 64H245"
+                  opacity=".85"
+                />
+                <circle cx="130" cy="10" r="2.3" fill="#fff" />
+                <circle cx="196" cy="34" r="2" fill="#86ebdf" />
+              </g>
+            </svg>
+            <base-spark-loading v-if="isGenerating" :size="26" :duration="1600" label="" />
+            <span class="project-editor__preparing-title">{{ isGenerating ? generatingTitle : '尚未生成画面' }}</span>
+            <span v-if="!isGenerating" class="project-editor__preparing-sub">可重新生成，或在精调中手动选择舞台</span>
+            <button
+              v-if="!isGenerating"
+              type="button"
+              @click="
+                isPanelCollapsed = false;
+                activePanelTab = 'controls';
+                activeControlSection = 'visual';
+              "
+            >
+              选择舞台
+            </button>
           </div>
-          <safe-area-overlay :preset="stageParams.safeAreaPreset" />
+          <div v-else-if="engine.renderError.value" class="project-editor__stage-preparing" role="alert">
+            {{ engine.renderError.value }}
+          </div>
+          <safe-area-overlay v-else :preset="stageParams.safeAreaPreset" />
         </div>
       </div>
 
@@ -1053,7 +865,9 @@ onBeforeUnmount(() => {
         :current-time-sec="currentTimeSec"
         :duration-sec="audioDurationSec"
         :audio-name="audioName"
-        :effective-rate="resolveEffectivePlaybackRate(stageParams.audioFxPreset, stageParams.playbackRate)"
+        :effective-rate="
+          hasLocalAudio ? resolveEffectivePlaybackRate(stageParams.audioFxPreset, stageParams.playbackRate) : 1
+        "
         :trim="trim"
         :waveform-peaks="waveformPeaks"
         :waveform-status="waveformStatus"

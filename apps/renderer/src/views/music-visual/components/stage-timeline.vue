@@ -89,11 +89,22 @@ const trimEndPct = computed(() => Math.min(100, Math.max(0, (props.trim.endSec /
 
 const isTrimmed = computed(() => props.trim.startSec > 0.15 || props.trim.endSec < safeDuration.value - 0.15);
 
+const ribbonPct = computed(() =>
+  Math.min(
+    100,
+    Math.max(
+      0,
+      ((props.currentTimeSec - props.trim.startSec) /
+        Math.max(0.001, (props.trim.endSec || safeDuration.value) - props.trim.startSec)) *
+        100
+    )
+  )
+);
 const trimBadgeLabel = computed(() => {
-  const len = Math.max(1, Math.round(props.trim.endSec - props.trim.startSec));
+  const len = Math.max(1, Math.round(clipDuration.value));
   return isTrimmed.value
     ? `裁剪 ${formatTimecode(props.trim.startSec)}–${formatTimecode(props.trim.endSec)} (${len}s)`
-    : `全曲 ${formatTimecode(safeDuration.value)}`;
+    : `全曲 ${formatTimecode(clipDuration.value)}`;
 });
 
 const activeSectionSummary = computed(() => {
@@ -240,7 +251,7 @@ onBeforeUnmount(() => {
           <span class="stage-timeline__ribbon-label">{{ section.shortLabel }}</span>
         </div>
 
-        <span class="stage-timeline__ribbon-cursor" :style="{ left: `${playheadPct}%` }" aria-hidden="true" />
+        <span class="stage-timeline__ribbon-cursor" :style="{ left: `${ribbonPct}%` }" aria-hidden="true" />
       </div>
 
       <span v-if="activeSectionSummary" class="stage-timeline__ribbon-summary">
@@ -261,6 +272,7 @@ onBeforeUnmount(() => {
           :aria-pressed="props.isPlaying"
           @click="emit('toggle-play')"
           @keydown.enter.prevent="emit('toggle-play')"
+          @keydown.space.stop.prevent="emit('toggle-play')"
         >
           <base-icon
             :icon="props.isPlaying ? 'Pause' : 'Play'"
@@ -306,6 +318,7 @@ onBeforeUnmount(() => {
       ref="trackBoxRef"
       class="stage-timeline__wave-track"
       role="slider"
+      @keydown.space.stop.prevent="emit('toggle-play')"
       tabindex="0"
       aria-label="音频波形时间轴"
       :aria-valuemin="0"

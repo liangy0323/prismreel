@@ -1,6 +1,7 @@
 import { expect, it, rs } from '@rstest/core';
 import { DEFAULT_MUSIC_VISUAL_SCENE } from '@prismreel/shared';
-import { flagshipTextureExposure, usesLinearFlagshipOutput } from '../../src/engine/flagship/flagship-color';
+import { configureFlagshipColorOutput } from '../../src/engine/flagship/three-output';
+import { ACESFilmicToneMapping, SRGBColorSpace, type WebGLRenderer } from 'three';
 import { FlagshipSceneHost } from '../../src/engine/flagship/flagship-host';
 import type { FlagshipConstructor } from '../../src/engine/flagship/flagship-loader';
 import type { FlagshipRenderer, FlagshipSceneId } from '../../src/engine/flagship/types';
@@ -98,7 +99,7 @@ it('原型直通与宿主电影后期的颜色域保持同步，手动曝光仅�
   const scene = { ...DEFAULT_MUSIC_VISUAL_SCENE, shaderId: 'vinyl-turntable-3d' as const, exposure: 40, vignette: 36 };
   const zero = { preset: 'cinema' as const, bloom: 0, grain: 0, cameraPunch: 0, chromaticOnBeat: 0 };
   await host.prepare(scene.shaderId);
-  for (const [postFx, vignette, linear] of [
+  for (const [postFx, vignette] of [
     [undefined, 36, true],
     [zero, 36, false],
     [{ ...zero, preset: 'clean' }, 36, false],
@@ -108,9 +109,11 @@ it('原型直通与宿主电影后期的颜色域保持同步，手动曝光仅�
     const frame = { ...scene, postFx, vignette };
     host.renderAt(frame, 0, audio, 480, 270);
     const params = vinyl.renderAt.mock.calls.at(-1)![2];
-    expect(usesLinearFlagshipOutput(params.postFx.enabled, params.vignette)).toBe(linear);
-    expect(flagshipTextureExposure(frame)).toBe(linear ? 2 : 1);
-    expect(flagshipTextureExposure({ ...frame, shaderId: 'jiangnan-rain' })).toBe(1);
+    expect(params.exposure).toBe(40);
+    const renderer = {} as WebGLRenderer;
+    configureFlagshipColorOutput(renderer);
+    expect(renderer.outputColorSpace).toBe(SRGBColorSpace);
+    expect(renderer.toneMapping).toBe(ACESFilmicToneMapping);
   }
   host.dispose();
 });

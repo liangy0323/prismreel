@@ -56,3 +56,30 @@ it('音乐视效插件公布工具与两类产物，拒绝无效 3D 和 GLSL', (
   assert.equal(bad.rejectedActions?.length, 2);
   assert.match(bad.rejectedActions[0].detail, /geometry.url/);
 });
+
+it('原创首轮、追问和修复都不提供成品工具，只有灵感编辑能使用', () => {
+  for (const visualIntent of ['create', 'edit-original', undefined]) {
+    const definition = { ...musicVisualDirector, ...musicVisualDirector.configureTurn({ visualIntent }) };
+    for (const mode of ['turn', 'reflect']) {
+      const prompt = buildDirectorSystemPrompt(definition, mode);
+      assert.doesNotMatch(prompt, /set_shader|set_visual_preset|prism-aurora|jiangnan-rain|vinyl-turntable-3d/);
+      assert.match(prompt, /envPreset/);
+      assert.match(prompt, /orbitSpeed/);
+    }
+    const result = parseDirectorOutput(
+      '',
+      [
+        {
+          fence: 'director-actions',
+          meta: '',
+          closed: true,
+          content: JSON.stringify({ actions: [{ tool: 'set_shader', args: { shaderId: 'jiangnan-rain' } }] }),
+        },
+      ],
+      definition.tools
+    );
+    assert.equal(result.actions.length, 0);
+    assert.equal(result.rejectedActions?.[0].tool, 'set_shader');
+  }
+  assert.ok(musicVisualDirector.configureTurn({ visualIntent: 'edit-inspiration' }).tools.set_shader);
+});

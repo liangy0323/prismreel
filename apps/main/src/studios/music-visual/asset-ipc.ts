@@ -9,15 +9,17 @@ import { resolveMusicCover, searchMusicCover } from './cover-service';
 /**
  * 经可信顶层窗口守卫挂载工坊媒体与封面服务。
  */
-export const registerMusicAssetHandlers = (exists: (id: string) => boolean): void => {
+export const registerMusicAssetHandlers = (exists: (id: string) => boolean, ready: Promise<unknown>): void => {
   const requireProject = (id: string) => {
     if (!exists(id)) throw new Error('工程不存在。');
   };
   const writeFor = <T>(id: string, task: () => Promise<T>): Promise<T> =>
-    withOwnerAssets(id, () => {
-      requireProject(id);
-      return task();
-    });
+    ready.then(() =>
+      withOwnerAssets(id, () => {
+        requireProject(id);
+        return task();
+      })
+    );
   handleRendererRequest(
     channels.MUSIC_IMPORT_AUDIO_ASSET,
     (_win, input: Parameters<MusicAssetsAPI['importAudioAsset']>[0]) =>
@@ -25,14 +27,16 @@ export const registerMusicAssetHandlers = (exists: (id: string) => boolean): voi
   );
   handleRendererRequest(
     channels.MUSIC_READ_AUDIO_FILE,
-    (_win, input: Parameters<MusicAssetsAPI['readAudioFile']>[0]) => {
+    async (_win, input: Parameters<MusicAssetsAPI['readAudioFile']>[0]) => {
+      await ready;
       requireProject(input.projectId);
       return readLocalAudioFile(input);
     }
   );
   handleRendererRequest(
     channels.MUSIC_RESOLVE_LYRICS,
-    (_win, input: Parameters<MusicAssetsAPI['resolveLyrics']>[0]) => {
+    async (_win, input: Parameters<MusicAssetsAPI['resolveLyrics']>[0]) => {
+      await ready;
       requireProject(input.projectId);
       return resolveMusicLyrics(input);
     }
@@ -44,14 +48,16 @@ export const registerMusicAssetHandlers = (exists: (id: string) => boolean): voi
   );
   handleRendererRequest(
     channels.MUSIC_READ_IMAGE_ASSET,
-    (_win, input: Parameters<MusicAssetsAPI['readImageAsset']>[0]) => {
+    async (_win, input: Parameters<MusicAssetsAPI['readImageAsset']>[0]) => {
+      await ready;
       requireProject(input.projectId);
       return readProjectImageAsset(input);
     }
   );
   handleRendererRequest(
     channels.MUSIC_LIST_IMAGE_ASSETS,
-    (_win, input: Parameters<MusicAssetsAPI['listImageAssets']>[0]) => {
+    async (_win, input: Parameters<MusicAssetsAPI['listImageAssets']>[0]) => {
+      await ready;
       requireProject(input);
       return listProjectImageAssets(input);
     }
@@ -62,6 +68,7 @@ export const registerMusicAssetHandlers = (exists: (id: string) => boolean): voi
   handleRendererRequest(
     channels.MUSIC_RESOLVE_COVER,
     async (_win, input: Parameters<MusicAssetsAPI['resolveCover']>[0]) => {
+      await ready;
       requireProject(input.projectId);
       const localPath = input.audioId
         ? (await locateAudio({ projectId: input.projectId, audioId: input.audioId })).path

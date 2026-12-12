@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { decodeLrcBytes } from '@prismreel/shared';
 import { toast } from '@/composables/use-toast';
 import type { MusicLyricLine, MusicLyricStyle, MusicStageParams, SegmentedOption } from '@/types';
 
@@ -25,9 +26,12 @@ interface Emits {
 const props = defineProps<Props>();
 const emit = defineEmits<Emits>();
 
+const allowOnline = ref(localStorage.getItem('prismreel.lyrics.online') === 'true');
+watch(allowOnline, (value) => localStorage.setItem('prismreel.lyrics.online', String(value)));
 const lrcInputRef = useTemplateRef<HTMLInputElement>('lrcInputRef');
 const rawLrcText = ref('');
-let isEditing = false;
+let lastInput: MusicLyricLine[] | undefined;
+let revision = 0;
 
 const lyricStyleOptions: readonly SegmentedOption<MusicLyricStyle>[] = [
   { value: 'focus-depth', label: '景深流光' },
@@ -40,6 +44,7 @@ const patchParams = <K extends keyof MusicStageParams>(key: K, value: MusicStage
   emit('update:params', {
     ...props.params,
     [key]: value,
+    ...(key === 'artist' ? { manualArtist: true } : key === 'trackTitle' ? { manualTrackTitle: true } : {}),
   });
 };
 
@@ -56,7 +61,7 @@ const handleStepOffset = (delta: number): void => {
 
 const formatLyricsToLrc = (lines: readonly MusicLyricLine[]): string =>
   lines
-    .flatMap(({ timeSec, text, translation }) => {
+    .flatMap(({ timeSec, text, translation, words }) => {
       const milliseconds = Math.round(timeSec * 1000);
       const stamp =
         '[' +
@@ -64,16 +69,21 @@ const formatLyricsToLrc = (lines: readonly MusicLyricLine[]): string =>
         ':' +
         ((milliseconds % 60000) / 1000).toFixed(3).padStart(6, '0') +
         ']';
-      return translation ? [stamp + text, stamp + translation] : [stamp + text];
+      const original = words?.length
+        ? words
+            .map(
+              (word) => '<' + Math.floor(word.startSec / 60) + ':' + (word.startSec % 60).toFixed(3) + '>' + word.text
+            )
+            .join('')
+        : text;
+      return translation ? [stamp + original, stamp + translation] : [stamp + original];
     })
     .join('\n');
 
 const handleLrcInput = (): void => {
-  isEditing = true;
-  emit('update:lyrics', parseLrc(rawLrcText.value));
-  queueMicrotask(() => {
-    isEditing = false;
-  });
+  revision++;
+  lastInput = parseLrc(rawLrcText.value);
+  emit('update:lyrics', lastInput);
 };
 
 const handleTriggerLrcPick = (): void => {
@@ -85,7 +95,9 @@ const handleLrcFileChange = async (event: Event): Promise<void> => {
   const file = input?.files?.[0];
   if (!file) return;
   try {
-    const content = await file.text();
+    const token = ++revision;
+    const content = decodeLrcBytes(new Uint8Array(await file.arrayBuffer()));
+    if (token !== revision) return;
     const parsed = parseLrc(content);
     if (parsed.length === 0) {
       toast.warning('歌词文件中没有可用的 LRC 时间戳。');
@@ -106,7 +118,8 @@ const handleLrcFileChange = async (event: Event): Promise<void> => {
 watch(
   () => props.lyrics,
   (list) => {
-    if (isEditing) return;
+    if (toRaw(list) === lastInput) return;
+    revision++;
     rawLrcText.value = formatLyricsToLrc(list);
   },
   { immediate: true }
@@ -115,9 +128,12 @@ watch(
 
 <template>
   <div class="controls-lyrics">
+    <label><input type="checkbox" v-model="allowOnline" /> 导入时允许通过 LRCLIB 查询缺失歌词（仅发送曲目信息）</label>
     <input ref="lrcInputRef" type="file" accept=".lrc,.txt,text/plain" hidden @change="handleLrcFileChange" />
 
-    <!-- 1. 画面文案 -->
+    <base-button v-if="!props.lyrics.length" variant="ghost" size="sm" @click="emit('auto-match-lyrics')"
+      >自动匹配歌词 · 本地未找到时查询 LRCLIB</base-button
+    >
     <section class="controls-lyrics__section" aria-label="曲目文案信息">
       <span class="controls-lyrics__title">曲目与文案</span>
 
@@ -177,8 +193,8 @@ watch(
       <base-slider
         :model-value="props.params.lyricScale"
         label="歌词字号缩放"
-        :min="0.75"
-        :max="1.5"
+        :min="0.7"
+        :max="1.6"
         :step="0.05"
         :disabled="props.params.lyricStyle === 'hidden'"
         :readout="`${Math.round(props.params.lyricScale * 100)}%`"
@@ -204,7 +220,7 @@ watch(
       <div class="controls-lyrics__head">
         <span class="controls-lyrics__title">同步时间轴（{{ props.lyrics.length }} 句）</span>
         <div class="controls-lyrics__head-actions">
-          <base-button variant="ghost" size="xs" @click="emit('auto-match-lyrics')">匹配随附歌词</base-button>
+          <base-button variant="ghost" size="xs" @click="emit('auto-match-lyrics')">自动匹配歌词</base-button>
           <base-button variant="ghost" size="xs" @click="handleTriggerLrcPick">导入 .lrc</base-button>
         </div>
       </div>

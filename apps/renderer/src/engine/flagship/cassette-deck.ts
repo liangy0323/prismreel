@@ -1,3 +1,4 @@
+import { tintFlagshipColor } from './flagship-color';
 import { configureFlagshipColorOutput } from './three-output';
 import { POST_FX_HEADER } from '../webgl/post-fx';
 import { MUSIC_VISUAL_FLAGSHIPS } from '@prismreel/shared';
@@ -1466,7 +1467,7 @@ export class CassetteDeckSceneRenderer implements FlagshipRenderer {
     if (this.frontFillLight) {
       if (this.fillColorKey !== state.palette.c1) {
         this.fillColorKey = state.palette.c1;
-        this.frontFillLight.color.set(state.palette.c1).add(this.originalFill).sub(this.defaultFill);
+        tintFlagshipColor(this.frontFillLight.color.set(state.palette.c1), this.originalFill, this.defaultFill);
       }
       this.frontFillLight.intensity = 1.48 + audio.mid * 0.15 * state.intensity;
     }
@@ -1593,7 +1594,7 @@ export class CassetteDeckSceneRenderer implements FlagshipRenderer {
 
     // 黄金 3/4 商业微距机位（四周留出充裕高级暗房画幅呼吸空间，底部从容托举白色歌词）
     const aspect = targetW / targetH;
-    const baseDist = aspect < 1 ? 12.2 : aspect < 1.35 ? 9.5 : 8.15;
+    const baseDist = aspect < 1 ? 16.5 : aspect < 1.35 ? 11.5 : 8.15;
     const camPunch = state.postFx.enabled ? state.postFx.cameraPunch : 0;
     const dist = baseDist - (audio.beat * 0.13 + audio.bass * 0.07) * camPunch * scaledIntensity;
 
@@ -1608,7 +1609,7 @@ export class CassetteDeckSceneRenderer implements FlagshipRenderer {
     this.tmpTarget.set(0.0, 0.92, 0.02);
     this.camera.lookAt(this.tmpTarget);
 
-    configureFlagshipColorOutput(renderer, state);
+    configureFlagshipColorOutput(renderer);
     renderer.toneMappingExposure = 1.18 * Math.pow(2, state.exposure * 0.025);
 
     renderer.setRenderTarget(null);

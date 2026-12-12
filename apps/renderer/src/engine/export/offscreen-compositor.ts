@@ -21,7 +21,7 @@ import { computeYuv420PackDimensions, YUV420_PACK_FRAGMENT_SHADER } from './yuv-
  * 优先走全 GPU 高速路径：
  * 1. WebGL2 离屏纹理渲染背景（支持按画质档位自适应 Pass 1 体积渲染倍率，Pass 2 胶片颗粒与前景文字始终 100% 原生分辨率）；
  * 2. 预乘 Alpha 上传前景 HiDPI Canvas 2D 纹理（消除文字半透明暗边）；
- * 3. 单 Pass GPU 合成并打包 BT.601 YUV420p，直接 `gl.readPixels` 读出；
+ * 3. 单 Pass GPU 合成并打包 BT.709 YUV420p，直接 `gl.readPixels` 读出；
  * 4. 极端驱动不支持 FBO 时自动无感降级为原有 RGBA 软件合成路径，保证 100% 稳定。
  */
 export class OffscreenMusicCompositor {
@@ -81,7 +81,7 @@ export class OffscreenMusicCompositor {
   }
 
   /**
-   * 高速 GPU 路径：单 Pass 在 GPU 内完成背景 + 前景预乘 Alpha 合成并直接读出紧致 BT.601 YUV420p 字节流
+   * 高速 GPU 路径：单 Pass 在 GPU 内完成背景 + 前景预乘 Alpha 合成并直接读出紧致 BT.709 YUV420p 字节流
    */
   public renderYuvFrame(
     timeSec: number,
@@ -133,7 +133,7 @@ export class OffscreenMusicCompositor {
       throw new Error('无法分配 GPU YUV420p 打包帧缓冲。');
     }
 
-    // 4. 单 Pass 在 GPU 内完成背景 + 前景预乘 Alpha 合成 + BT.601 YUV420p 打包
+    // 4. 单 Pass 在 GPU 内完成背景 + 前景预乘 Alpha 合成 + BT.709 YUV420p 打包
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.yuvTarget!.framebuffer);
     gl.viewport(0, 0, packDims.packWidth, packDims.packHeight);
     gl.bindVertexArray(vao);
@@ -236,7 +236,6 @@ export class OffscreenMusicCompositor {
 
     this.bgRenderer.dispose();
     this.fgRenderer.dispose();
-    gl?.getExtension('WEBGL_lose_context')?.loseContext();
     this.bgCanvas.width = 0;
     this.bgCanvas.height = 0;
     this.fgCanvas.width = 0;

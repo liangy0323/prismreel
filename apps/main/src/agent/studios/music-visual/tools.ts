@@ -31,6 +31,6 @@ export const musicTools = {
   ),
   set_cover_overlay: tool('args 可包含 enabled、style、placementMode、anchor、scale。仅可使用已导入的封面。'),
   set_storyboard: tool(
-    'args 可包含 enabled、transition (crossfade、beat-flash、zoom-cut) 或完整 sections 数组（id、kind、label、startSec、endSec、transition、patch）。'
+    'args 可包含 enabled、transition (crossfade、beat-flash、zoom-cut) 或完整 sections 数组（id、kind、label、startSec、endSec、transition、patch）。patch 可省略或用空对象，非空仅允许 intensity（0.2 至 1.6）和 speed（0.3 至 2.0）。'
   ),
 } as const;

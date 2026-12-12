@@ -1,3 +1,4 @@
+import { resolveSourceAsset } from './export-source';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { isAbsolute, join, normalize } from 'node:path';
@@ -199,6 +200,10 @@ const exportSessionManager = createExportSessionManager({
   resolveFfmpegPath: resolveFfmpegBinaryPath,
   getCapabilities: getExportCapabilities,
   getDefaultExportDir: resolveDefaultExportDir,
+  resolveSourceAsset: async (ref) => {
+    if (!resolveSourceAsset) throw new Error('音频素材服务不可用');
+    return resolveSourceAsset(ref);
+  },
   getSourceAssetsRoot: () => join(app.getPath('userData'), 'assets'),
   createChannel: () => {
     const { port1, port2 } = new MessageChannelMain();

@@ -37,11 +37,14 @@
 
 图片入口检查 PNG、JPEG 或 WebP 的字节签名及实际解码结果，原始文件上限 50 MiB。最长边超过 2560 像素时等比缩小。主进程生成资产编号与磁盘文件名，验证归属目录和文件路径。归属目录内的 `manifest.json` 记录显示文件名、实际 MIME、尺寸、字节数及可用署名。新清单先写同目录临时文件，再原子替换。提交清单失败会回滚本次新增的图片。模板复制时使用 `tpl-<模板编号>` 作为独立归属。[图片规范化](../apps/main/src/studios/music-visual/asset-service.ts) · [资产导入](../apps/main/src/studios/music-visual/asset-store.ts) · [清单与路径规则](../apps/main/src/studios/music-visual/asset-manifest.ts)
 
-## 四级免 Key 封面检索
+## 歌词来源
+
+随音轨指定的歌词优先。未指定时先读内嵌标签，再查找同名文件。默认不联网检索歌词。手动点击匹配或开启导入时在线匹配后，本地无结果时可向 [LRCLIB](https://lrclib.net/docs) 发送歌名、歌手、专辑与时长。不会上传音频或本地路径。[元数据解析与搜索](../apps/main/src/studios/music-visual/lyrics.ts)
+
+## 三级免 Key 封面检索
 
 1. **本地音轨。** 优先读取内嵌封面，例如 MP3 的 APIC、FLAC 的 PICTURE、M4A 的 covr，再检查同目录已有图片。
-2. **发行曲目候选。** 允许联网时，iTunes Search 按歌名、艺人及可用时长匹配。候选自带可接受的许可声明才会进入下载阶段。未标明许可则继续搜索。
-3. **开放图库。** Openverse 与 Wikimedia Commons 检索意境词。在线候选仅接受明确匹配的 CC0、PDM、CC BY、CC BY-SA 标记，过滤缺失、未知或受限的许可。选用图片时保留可用的标题、作者、许可及来源页，供发布者核对署名和许可条件。
-4. **无匹配结果。** 主进程返回空候选与提示，制作台保留现有画面。用户可换用本地图片或调整关键词。关闭联网检索时仅执行本地查找。
+2. **开放图库。** Openverse 与 Wikimedia Commons 检索意境词。在线候选仅接受明确匹配的 CC0、PDM、CC BY、CC BY-SA 标记，过滤缺失、未知或受限的许可。选用图片时保留可用的标题、作者、许可及来源页，供发布者核对署名和许可条件。
+3. **无匹配结果。** 主进程返回空候选与提示，制作台保留现有画面。用户可换用本地图片或调整关键词。关闭联网检索时仅执行本地查找。
 
-[检索顺序](../apps/main/src/studios/music-visual/cover-service.ts) · [曲库校验](../apps/main/src/studios/music-visual/cover-itunes.ts) · [许可识别与下载](../apps/main/src/studios/music-visual/cover-request.ts) · [制作台选图](../apps/renderer/src/views/music-visual/composables/use-music-cover.ts)
+[检索顺序](../apps/main/src/studios/music-visual/cover-service.ts) · [许可识别与下载](../apps/main/src/studios/music-visual/cover-request.ts) · [制作台选图](../apps/renderer/src/views/music-visual/composables/use-music-cover.ts)

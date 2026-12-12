@@ -102,7 +102,7 @@ export const runMp4Export = (options: Mp4ExportOptions): ExportTaskHandle => {
   const exportApi = window.electronAPI?.export;
   const { width, height, fps, durationSec, pixelFormat } = options.start;
   const totalFrames = Math.max(1, Math.round(durationSec * fps));
-  const startedAt = performance.now();
+  let startedAt = performance.now();
   let lastProgressAt = -Infinity;
   let encodedFrames = 0;
   let encoder: ExportVideoEncoderInfo | undefined;
@@ -235,6 +235,7 @@ export const runMp4Export = (options: Mp4ExportOptions): ExportTaskHandle => {
       });
       port.start();
       await ready.promise;
+      startedAt = performance.now();
       report('encoding', true);
 
       for (let seq = 0; seq < totalFrames; seq += 1) {

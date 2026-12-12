@@ -22,7 +22,7 @@ export const computeYuv420PackDimensions = (width: number, height: number): Yuv4
 };
 
 /**
- * GLSL 300 es 单 Pass 前背景 Alpha 合成 + ITU-R BT.601 TV Range 紧致 YUV420p (I420) 打包着色器
+ * GLSL 300 es 单 Pass 前背景 Alpha 合成 + ITU-R BT.709 TV Range 紧致 YUV420p (I420) 打包着色器
  *
  * 坐标约定：
  * - `uBgTex` 来自 WebGL2 渲染目标（Y 轴向上，`v = 1.0` 为画面顶边）
@@ -47,15 +47,15 @@ vec3 sampleComposite(vec2 pxCoord, vec2 invSize) {
 }
 
 float rgbToY(vec3 c) {
-  return (16.0 / 255.0) + dot(c, vec3(65.481, 128.553, 24.966) / 255.0);
+  return (16.0 / 255.0) + dot(c, vec3(46.5594, 156.6288, 15.8118) / 255.0);
 }
 
 float rgbToU(vec3 c) {
-  return (128.0 / 255.0) + dot(c, vec3(-37.797, -74.203, 112.0) / 255.0);
+  return (128.0 / 255.0) + dot(c, vec3(-25.6642, -86.3358, 112.0) / 255.0);
 }
 
 float rgbToV(vec3 c) {
-  return (128.0 / 255.0) + dot(c, vec3(112.0, -93.786, -18.214) / 255.0);
+  return (128.0 / 255.0) + dot(c, vec3(112.0, -101.7303, -10.2697) / 255.0);
 }
 
 void main() {

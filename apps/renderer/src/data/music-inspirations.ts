@@ -3,12 +3,15 @@ import type { WorkspaceSession } from '@/layouts/types';
 import type { MusicStageParams } from '@/types';
 
 export const createDefaultStageParams = (
-  session: Pick<WorkspaceSession, 'title' | 'aspectRatio'>
+  session: Pick<WorkspaceSession, 'title' | 'aspectRatio'> & Partial<Pick<WorkspaceSession, 'prompt'>>
 ): MusicStageParams => {
-  const defaultPalette = { ...MUSIC_VISUAL_FLAGSHIPS['prism-aurora'].palette };
+  const pending = Boolean(session.prompt?.trim());
+  const defaultPalette = pending
+    ? { bg: '#101012', c1: '#44444a', c2: '#96969c', accent: '#e2e2e6' }
+    : { ...MUSIC_VISUAL_FLAGSHIPS['prism-aurora'].palette };
   return {
     aspectRatio: session.aspectRatio,
-    shaderId: 'prism-aurora',
+    shaderId: pending ? null : 'prism-aurora',
     enableSoundRail: false,
     intensity: 1,
     speed: 1,

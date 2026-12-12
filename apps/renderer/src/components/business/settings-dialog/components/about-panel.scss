@@ -288,3 +288,8 @@
     gap: 8px;
   }
 }
+
+.about-panel__error {
+  color: var(--color-danger);
+  overflow-wrap: anywhere;
+}

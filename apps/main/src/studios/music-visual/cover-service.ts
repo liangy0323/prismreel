@@ -1,5 +1,4 @@
 import { queryFreeCcMoodCovers } from './cover-online';
-import { queryItunesCover } from './cover-itunes';
 import type { HttpFetcher } from './cover-request';
 import { performHttpFetch, buildMoodSearchQuery } from './cover-request';
 import { validateLocalAudioPath, tryReadEmbeddedCoverFromFile, tryReadSiblingCover } from './cover-local';
@@ -11,11 +10,10 @@ import type {
 } from '@prismreel/shared';
 
 /**
- * 执行 4 级零 Key 智能封面解析瀑布流（由用户主动开启智能封面后调用）：
+ * 执行 3 级零 Key 智能封面解析瀑布流（由用户主动开启智能封面后调用）：
  * 1. 离线秒读本地音频内嵌封面（MP3 APIC / FLAC PICTURE / M4A covr）与同目录封面图；
- * 2. 若允许联网且未命中本地封面，检索免 Key iTunes 曲库高清封面（防串歌时长校验）；
- * 3. 若为无曲库记录的 Demo 小样或仍无封面，自动用英文摄影意境词检索免 Key Openverse CC 候选图；
- * 4. 全部未命中时返回 `source: 'none'`，由渲染内核无感降级为离线艺术封套兜底。
+ * 2. 若为无曲库记录的 Demo 小样或仍无封面，自动用英文摄影意境词检索免 Key Openverse CC 候选图；
+ * 3. 全部未命中时返回 `source: 'none'`，由渲染内核无感降级为离线艺术封套兜底。
  *
  * @param rawInput 音频路径、歌名、歌手、时长与意境关键词
  */
@@ -24,8 +22,6 @@ export const resolveMusicCover = async (rawInput: unknown): Promise<ResolvedMusi
   const allowOnline = input.allowOnline !== false;
   const trackTitle = typeof input.trackTitle === 'string' ? input.trackTitle.trim() : '';
   const artist = typeof input.artist === 'string' ? input.artist.trim() : '';
-  const durationSec =
-    typeof input.durationSec === 'number' && Number.isFinite(input.durationSec) ? input.durationSec : 0;
   const moodKeywords = typeof input.moodKeywords === 'string' ? input.moodKeywords.trim() : '';
   const searchQuery = buildMoodSearchQuery(moodKeywords, trackTitle, artist);
 
@@ -56,22 +52,7 @@ export const resolveMusicCover = async (rawInput: unknown): Promise<ResolvedMusi
     }
   }
 
-  // 第 2 级：正规歌曲免 Key iTunes 高清专辑封面
-  if (allowOnline && trackTitle) {
-    const itunesCover = await queryItunesCover(trackTitle, artist, durationSec);
-    if (itunesCover) {
-      candidates.push(itunesCover);
-      return {
-        primary: itunesCover,
-        candidates,
-        source: 'itunes',
-        searchQuery,
-        message: '已从曲库匹配高清专辑封面（可随时切换意境图或本地换图）',
-      };
-    }
-  }
-
-  // 第 3 级：Demo 小样 / 非曲库曲目免 Key 开源 CC 意境图并行检索（Openverse + Wikimedia Commons）
+  // 第 2 级：Demo 小样 / 非曲库曲目免 Key 开源 CC 意境图并行检索（Openverse + Wikimedia Commons）
   if (allowOnline) {
     // 自动封面仍可降级为本地艺术封套；显式搜图则向导演回传真实的联网失败。
     const moodList = await queryFreeCcMoodCovers(searchQuery, 4).catch(() => []);

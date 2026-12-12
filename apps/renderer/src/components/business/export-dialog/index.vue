@@ -72,6 +72,9 @@ const selectedQuality = ref<ExportQualityPreset>('high');
 const preferHardwareEncoder = ref(true);
 const noAudioDurationSec = ref(15);
 const customOutputPath = ref('');
+watch([visible, () => props.suggestedFileName, () => props.aspectRatio], () => {
+  customOutputPath.value = '';
+});
 const exportApi = getElectronApi()?.export;
 const capabilities = shallowRef<ExportCapabilities>();
 const isProbing = ref(false);
@@ -362,6 +365,9 @@ const handleConfirmStart = (): void => {
               :title="customOutputPath || defaultPathPlaceholder"
               @click="handlePickPath"
             />
+            <base-button v-if="customOutputPath" size="xs" variant="ghost" @click="customOutputPath = ''"
+              >恢复默认目录</base-button
+            >
             <base-button variant="secondary" size="sm" @click="handlePickPath">
               <base-icon icon="FolderOpen" :size="13" aria-hidden="true" />
               <span>另选位置</span>
@@ -455,7 +461,14 @@ const handleConfirmStart = (): void => {
       </template>
 
       <template v-else-if="props.status === 'done'">
-        <base-button variant="secondary" @click="emits('reset')">再次导出</base-button>
+        <base-button
+          variant="secondary"
+          @click="
+            customOutputPath = '';
+            emits('reset');
+          "
+          >再次导出</base-button
+        >
         <base-button variant="secondary" @click="visible = false">完成</base-button>
         <base-button v-if="props.result" variant="primary" @click="handleReveal(props.result.outputPath)">
           <base-icon icon="FolderOpen" :size="14" aria-hidden="true" />

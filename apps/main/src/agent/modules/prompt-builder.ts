@@ -105,7 +105,15 @@ export const buildDirectorSystemPrompt = (
     sections.push(
       '提出动作时单独使用以下闭合围栏。JSON 根对象包含 actions 数组，每个动作都含 tool 和对象 args。versionSummary 为可选版本说明。',
       delimiter + DIRECTOR_ACTIONS_FENCE,
-      JSON.stringify({ actions: [{ tool: tools[0][0], args: {}, ...(mode === 'reflect' ? { repairIndex: 1 } : {}) }] }),
+      JSON.stringify({
+        actions: [
+          {
+            tool: tools[0][0],
+            args: tools[0][1].artifactFence ? { artifactKey: '<键>' } : {},
+            ...(mode === 'reflect' ? { repairIndex: 1 } : {}),
+          },
+        ],
+      }),
       delimiter
     );
   }
@@ -170,14 +178,23 @@ export const buildDirectorReflectMessages = (
   definition: StudioDirectorDefinition,
   input: StudioReflectRequest
 ): LlmChatMessage[] => {
+  const artifactsOnly = input.diagnostics.every((item) => item.artifactKey && !item.tool);
   const lines = ['用户原始请求：', input.originalPrompt.trim(), '', '宿主拒绝清单：'];
   for (const item of input.diagnostics) {
     const target = [item.kind, item.tool, item.artifactKey && 'key=' + item.artifactKey].filter(Boolean).join(' · ');
     lines.push(item.index + '. [' + target + '] ' + item.message);
     if (item.repairSource !== undefined) lines.push('原始产物：\n' + item.repairSource);
   }
+  const prompt = buildDirectorSystemPrompt(
+    artifactsOnly ? { ...definition, tools: {} } : definition,
+    'reflect',
+    input.options
+  );
   return [
-    { role: 'system', content: buildDirectorSystemPrompt(definition, 'reflect', input.options) },
+    {
+      role: 'system',
+      content: artifactsOnly ? prompt + '\n本次仅授权补交产物。只返回对应键的完整产物围栏，禁止输出动作。' : prompt,
+    },
     { role: 'user', content: lines.join('\n') + formatContext(definition, input.context) },
   ];
 };

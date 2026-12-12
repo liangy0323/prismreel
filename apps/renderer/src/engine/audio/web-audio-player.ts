@@ -72,6 +72,46 @@ export class WebAudioMusicPlayer {
   private startedOffsetSec = 0;
   private loadGeneration = 0;
   private isDisposed = false;
+  private modulation?: ReturnType<typeof setInterval>;
+  private playRevision = 0;
+  /** 在音频时钟上预排两秒的声像与淡入淡出，后台或空画面不依赖绘制帧。 */
+  private scheduleEffects(): void {
+    clearInterval(this.modulation);
+    const ctx = this.audioCtx,
+      pan = this.fxChain?.pannerNode.pan,
+      fade = this.fadeGain?.gain;
+    if (!ctx || !pan || !fade || !this.analyzedTrack || !this.isPlayingState) return;
+    const bounds = resolveEffectiveClipBounds(this.analyzedTrack.durationSec, this.trim);
+    const rate = this.fxState.playbackRate,
+      span = Math.max(0.001, bounds.trimEndSec - bounds.trimStartSec);
+    const fi = Math.min(this.trim.fadeInSec, (span / rate) * 0.35),
+      fo = Math.min(this.trim.fadeOutSec, (span / rate) * 0.35);
+    const depth = computeAudioFxDspParameters(this.fxState).spatialPanDepth;
+    const tick = () => {
+      const now = ctx.currentTime,
+        offset = this.getCurrentTime() - bounds.trimStartSec;
+      pan.cancelScheduledValues(now);
+      fade.cancelScheduledValues(now);
+      for (let i = 0; i <= 120; i++) {
+        const dt = i / 60,
+          t = (offset + rate * dt) % span;
+        const gain = Math.max(
+          0.001,
+          Math.min(1, fi > 0.05 ? t / rate / fi : 1, fo > 0.05 ? (span - t) / rate / fo : 1)
+        );
+        const p = Math.sin((bounds.trimStartSec + t) * Math.PI * 2 * this.fxState.panSpeedHz) * depth;
+        if (i === 0) {
+          pan.setValueAtTime(p, now);
+          fade.setValueAtTime(gain, now);
+        } else {
+          pan.linearRampToValueAtTime(p, now + dt);
+          fade.linearRampToValueAtTime(gain, now + dt);
+        }
+      }
+    };
+    tick();
+    if (depth || fi || fo) this.modulation = setInterval(tick, 750);
+  }
 
   /**
    * 返回当前是否已成功加载真实音频（支持 PCM 解码态或 HTMLAudioElement 降级态）
@@ -129,6 +169,7 @@ export class WebAudioMusicPlayer {
     this.fxChain?.stopVinylNoise();
     this.releaseFallbackMedia();
     this.isPlayingState = false;
+    clearInterval(this.modulation);
 
     const ctx = this.ensureAudioGraph();
 
@@ -164,6 +205,7 @@ export class WebAudioMusicPlayer {
     this.fxChain?.stopVinylNoise();
     this.releaseFallbackMedia();
     this.isPlayingState = false;
+    clearInterval(this.modulation);
     this.audioBuffer = null;
     this.analyzedTrack = null;
     this.pausedOffsetSec = 0;
@@ -195,7 +237,12 @@ export class WebAudioMusicPlayer {
    * @param nextTrim 最新音频裁剪配置
    */
   public setTrimRange(nextTrim: AudioTrimRange): void {
+    const sameRange = this.trim.startSec === nextTrim.startSec && this.trim.endSec === nextTrim.endSec;
     this.trim = { ...nextTrim };
+    if (sameRange) {
+      this.scheduleEffects();
+      return;
+    }
     if (!this.analyzedTrack) {
       return;
     }
@@ -249,7 +296,7 @@ export class WebAudioMusicPlayer {
       if (this.sourceNode && ctx) {
         const now = ctx.currentTime;
         this.sourceNode.playbackRate.cancelScheduledValues(now);
-        this.sourceNode.playbackRate.setTargetAtTime(nextState.playbackRate, now, 0.04);
+        this.sourceNode.playbackRate.setValueAtTime(nextState.playbackRate, now);
       }
       if (this.fallbackMediaEl) {
         this.applyFallbackPlaybackRate(this.fallbackMediaEl, nextState.playbackRate);
@@ -258,6 +305,7 @@ export class WebAudioMusicPlayer {
 
     if (this.fxChain) {
       const dsp = this.fxChain.applyState(nextState, true);
+      this.scheduleEffects();
       if (this.isPlayingState && dsp.vinylNoiseGain > 0.001) {
         this.fxChain.ensureVinylNoiseRunning(ctx?.currentTime ?? 0);
       } else {
@@ -283,6 +331,8 @@ export class WebAudioMusicPlayer {
    * @param fromSec 可选指定起播时刻（原曲秒数）
    */
   public async play(fromSec?: number): Promise<boolean> {
+    const generation = this.loadGeneration,
+      revision = ++this.playRevision;
     if (!this.hasLoadedTrack || !this.analyzedTrack || this.isDisposed) {
       return false;
     }
@@ -296,6 +346,8 @@ export class WebAudioMusicPlayer {
       }
     }
 
+    if (this.isDisposed || this.loadGeneration !== generation || revision !== this.playRevision || !this.analyzedTrack)
+      return false;
     const bounds = resolveEffectiveClipBounds(this.analyzedTrack.durationSec, this.trim);
     const requested = fromSec !== undefined ? fromSec : this.pausedOffsetSec;
     const startSec =
@@ -323,11 +375,18 @@ export class WebAudioMusicPlayer {
       this.applyFallbackPlaybackRate(this.fallbackMediaEl, this.fxState.playbackRate);
       this.fallbackMediaEl.currentTime = startSec;
       try {
-        await this.fallbackMediaEl.play();
+        const media = this.fallbackMediaEl;
+        await media.play();
+        if (this.isDisposed || generation !== this.loadGeneration || revision !== this.playRevision) {
+          if (media !== this.fallbackMediaEl || !this.isPlayingState) media.pause();
+          return false;
+        }
         this.isPlayingState = true;
+        this.scheduleEffects();
         return true;
       } catch {
         this.isPlayingState = false;
+        clearInterval(this.modulation);
         this.fxChain?.stopVinylNoise();
         return false;
       }
@@ -335,6 +394,7 @@ export class WebAudioMusicPlayer {
 
     this.startBufferFrom(startSec);
     this.isPlayingState = true;
+    this.scheduleEffects();
     return true;
   }
 
@@ -342,6 +402,7 @@ export class WebAudioMusicPlayer {
    * 暂停真实音频播放并记录精确停顿时刻
    */
   public pause(): void {
+    this.playRevision++;
     if (!this.isPlayingState) {
       return;
     }
@@ -353,6 +414,7 @@ export class WebAudioMusicPlayer {
       this.stopSourceNode();
     }
     this.isPlayingState = false;
+    clearInterval(this.modulation);
   }
 
   /**
@@ -422,37 +484,11 @@ export class WebAudioMusicPlayer {
     const dspParams = computeAudioFxDspParameters(this.fxState);
     const analyzedFrame = sampleAnalyzedAudioFrame(track, timeSec, {
       enable8D: is8D,
+      spatialPanDepth: dspParams.spatialPanDepth,
       panSpeedHz: this.fxState.panSpeedHz,
       trim: this.trim,
       animated,
     });
-
-    const ctx = this.audioCtx;
-    if (this.isPlayingState && ctx && this.fxChain && this.fadeGain) {
-      const now = ctx.currentTime;
-      const panTarget =
-        dspParams.spatialPanDepth > 0.001
-          ? Math.sin(timeSec * Math.PI * 2 * this.fxState.panSpeedHz) * dspParams.spatialPanDepth
-          : 0;
-      this.fxChain.pannerNode.pan.setTargetAtTime(panTarget, now, 0.04);
-
-      const rate = Math.max(0.5, this.fxState.playbackRate);
-      const outputClipLen = Math.max(0.001, (analyzedFrame.trimEndSec - analyzedFrame.trimStartSec) / rate);
-      const maxFade = outputClipLen * 0.35;
-      const fadeIn = Math.min(maxFade, Math.max(0, this.trim.fadeInSec));
-      const fadeOut = Math.min(maxFade, Math.max(0, this.trim.fadeOutSec));
-      const fromStartWall = Math.max(0, (timeSec - analyzedFrame.trimStartSec) / rate);
-      const toEndWall = Math.max(0, (analyzedFrame.trimEndSec - timeSec) / rate);
-
-      let gain = 1;
-      if (fadeIn > 0.05 && fromStartWall < fadeIn) {
-        gain = Math.min(gain, Math.max(0.12, fromStartWall / fadeIn));
-      }
-      if (fadeOut > 0.05 && toEndWall < fadeOut) {
-        gain = Math.min(gain, Math.max(0.08, toEndWall / fadeOut));
-      }
-      this.fadeGain.gain.setTargetAtTime(gain, now, 0.03);
-    }
 
     const bassBoost = dspParams.visualBassBoost;
     const applyVisualFx = (frame: EngineAudioFrame): EngineAudioFrame => {
@@ -516,6 +552,7 @@ export class WebAudioMusicPlayer {
     this.fxChain = null;
     this.releaseFallbackMedia();
     this.isPlayingState = false;
+    clearInterval(this.modulation);
     this.audioBuffer = null;
     this.analyzedTrack = null;
 
@@ -605,6 +642,10 @@ export class WebAudioMusicPlayer {
     this.fallbackBlobUrl = blobUrl;
     this.audioBuffer = null;
 
+    if (!Number.isFinite(mediaEl.duration) || mediaEl.duration <= 0) {
+      this.releaseFallbackMedia();
+      throw new Error('音轨时长无效。');
+    }
     const fallbackTrack = buildUnanalyzedTrack(mediaEl.duration);
     this.analyzedTrack = fallbackTrack;
     const bounds = resolveEffectiveClipBounds(fallbackTrack.durationSec, this.trim);
@@ -674,10 +715,10 @@ export class WebAudioMusicPlayer {
     const masterGain = ctx.createGain();
     masterGain.gain.value = this.isMutedState ? 0 : this.volume;
 
-    // 拓扑：source -> analyser -> fadeGain -> fxChain (EQ + 混响 + 8D + 黑胶纹理 + 限幅) -> masterGain -> destination
-    analyser.connect(fadeGain);
-    fadeGain.connect(fxChain.inputNode);
-    fxChain.outputNode.connect(masterGain);
+    // 拓扑：source -> analyser -> fxChain (EQ + 混响 + 8D + 黑胶纹理 + 限幅) -> fadeGain -> masterGain -> destination
+    analyser.connect(fxChain.inputNode);
+    fxChain.outputNode.connect(fadeGain);
+    fadeGain.connect(masterGain);
     masterGain.connect(ctx.destination);
 
     this.audioCtx = ctx;
@@ -714,6 +755,7 @@ export class WebAudioMusicPlayer {
     this.sourceNode = source;
     this.startedContextAt = this.audioCtx.currentTime;
     this.startedOffsetSec = safeStart;
+    this.scheduleEffects();
   }
 
   /**

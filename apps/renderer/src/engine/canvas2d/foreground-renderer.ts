@@ -129,7 +129,26 @@ export class ForegroundCanvasRenderer {
       drawSmartCover(ctx, scene, overlay, timeSec, audio, w, h, unit, accent, isPortrait);
     }
 
-    drawTrackEditorial(ctx, scene, overlay, centerX, titleY, w, unit, accent, isPortrait, legibility);
+    const compactTitle = [
+      'vinyl-turntable-3d',
+      'prism-wave-3d',
+      'jiangnan-rain',
+      'cassette-deck-3d',
+      'prism-aurora',
+    ].includes(scene.shaderId);
+    if (overlay.trackTitle.trim())
+      drawTrackEditorial(
+        ctx,
+        scene,
+        overlay,
+        centerX,
+        compactTitle ? h * 0.12 : titleY,
+        w,
+        compactTitle ? unit * 0.57 : unit,
+        accent,
+        isPortrait,
+        legibility
+      );
 
     if (hasVisibleLyrics) {
       drawLyrics(ctx, scene, overlay, timeSec, audio, centerX, w, h, unit, accent, isPortrait, legibility);
@@ -139,7 +158,7 @@ export class ForegroundCanvasRenderer {
       ctx.restore();
     }
 
-    drawProgressTrack(ctx, timeSec, audio, centerX, w, h, unit, accent, isPortrait);
+    drawProgressTrack(ctx, timeSec, audio, centerX, w, h, unit, accent, isPortrait, overlay.effectiveRate);
 
     ctx.restore();
     return true;

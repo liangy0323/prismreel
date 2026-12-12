@@ -197,7 +197,7 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
     audioInput.dispatchEvent(new Event('change', { bubbles: true }));
     await waitFor(() => document.querySelector('.stage-timeline')?.textContent.includes('00:02'), '2 秒导出音轨');
   };
-  const exportClip = async (resolution = '720p', cancelFirst = false) => {
+  const exportClip = async (resolution = '720p', cancelFirst = false, silent = false) => {
     await clickText('.project-editor__stage-bar button', '导出 MP4');
     const savePath = (await getVisible('#export-output-path')).placeholder;
     const encoder = await waitFor(() => {
@@ -207,6 +207,7 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
 
     await clickText('.export-dialog [role="radio"]', resolution);
     await clickText('.export-dialog [role="radio"]', '30 fps');
+    if (silent) await clickText('.export-dialog [role="radio"]', '5 秒');
     await clickText('[role="dialog"] button', '开始导出 MP4');
     if (cancelFirst) {
       await waitFor(
@@ -236,6 +237,7 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
     return { moviePath, savePath, encoder };
   };
   const flagshipMovies = [];
+  let silentMovie;
   const colors = new Set();
   for (const [title, shaderId] of [
     ['3D 复古黑胶唱片机', 'vinyl-turntable-3d'],
@@ -322,6 +324,16 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
         45000
       );
     }
+    if (shaderId === 'prism-aurora') {
+      await clickText('.director-sidebar [role="radio"]', '精调');
+      await clickText('.controls-panel [role="tab"]', '声场');
+      await clickText('.controls-audio [role="radio"]', 'Slowed');
+      await waitFor(
+        () => document.querySelector('.stage-timeline__timecode')?.textContent.includes('00:05.00'),
+        '无音轨预览保持原速'
+      );
+      silentMovie = (await exportClip('720p', false, true)).moviePath;
+    }
     if (shaderId === 'vinyl-turntable-3d' || shaderId === 'jiangnan-rain') {
       await importShortAudio();
       if (shaderId === 'jiangnan-rain') {
@@ -402,7 +414,20 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
     () => document.querySelector('.director-sidebar__user-bubble')?.textContent.trim() === editorPrompt,
     '制作台保留起手提示词'
   );
+  const expectEmptyStage = async () => {
+    await getVisible('.project-editor__stage-preparing');
+    if (
+      [...document.querySelectorAll('.project-editor__engine-background,.project-editor__engine-foreground')].some(
+        visible
+      ) ||
+      document.querySelector('.project-editor__engine-background')?.dataset.rendered !== 'false' ||
+      !document.querySelector('.project-editor__export-btn:disabled')
+    ) {
+      throw new Error('原创画面提交前不得渲染或导出默认场景');
+    }
+  };
   await getVisible('.director-reasoning');
+  await expectEmptyStage();
   await waitFor(
     () => document.querySelector('.director-sidebar__version-card--active')?.textContent.includes('悬浮剧场'),
     '反思修复后提交场景'
@@ -467,6 +492,19 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
     );
   };
   await expectAspect('9:16', 'portrait');
+  const coverFiles = new DataTransfer();
+  const coverCanvas = document.createElement('canvas');
+  coverCanvas.getContext('2d').fillRect(0, 0, coverCanvas.width, coverCanvas.height);
+  coverFiles.items.add(
+    new File([await new Promise((done) => coverCanvas.toBlob(done))], 'second-turn.png', { type: 'image/png' })
+  );
+  const coverInput = await waitFor(
+    () => document.querySelector('.director-sidebar .prompt-composer input[type=file]'),
+    '追问附件输入'
+  );
+  coverInput.files = coverFiles.files;
+  coverInput.dispatchEvent(new Event('change', { bubbles: true }));
+  await getVisible('.director-sidebar .prompt-composer__attachment-chip');
   await sendPrompt('切换为 16:9 横屏', '.director-sidebar');
   await expectAspect('16:9', 'landscape');
   await click('.director-sidebar__version-card button:not(:disabled)');
@@ -493,7 +531,7 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
   await clickText('.director-sidebar [role="radio"]', '精调');
   await clickText('.controls-panel [role="tab"]', '画面');
   for (const shader of [
-    '棱镜极光',
+    '流体丝绸极光',
     '霓虹舞台',
     '天鹅绒散景',
     '熔融黑曜石',
@@ -537,13 +575,95 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
     async () => (await api.musicVisual.getProject(edited.id)).stage.audioFxPreset === 'bass-boost',
     '手调声场已保存'
   );
+  await clickText('.controls-panel [role="tab"]', '画面');
+  const beforeReset = (await api.musicVisual.getProject(edited.id)).stage;
+  await click('.controls-visual [aria-label="底部声场光轨"]');
+  await waitFor(
+    async () => (await api.musicVisual.getProject(edited.id)).stage.enableSoundRail !== beforeReset.enableSoundRail,
+    '切换底部声场光轨'
+  );
+  await clickText('.controls-visual button', '恢复默认');
+  await waitFor(async () => {
+    const { stage } = await api.musicVisual.getProject(edited.id);
+    if (stage.enableSoundRail) return false;
+    for (const key of ['shaderId', 'customFragmentShader', 'trackTitle', 'audioFxPreset', 'cover']) {
+      if (JSON.stringify(stage[key]) !== JSON.stringify(beforeReset[key])) throw new Error('恢复画面参数误改了 ' + key);
+    }
+    return true;
+  }, '恢复画面参数并保留当前作品');
   await directorAudit({ waitFor, getVisible, click, clickText, sendPrompt, projectId: edited.id });
   const audit = await mediaAudit({ waitFor, getVisible, click, clickText, projectId: edited.id }, fixtures);
   const slowedMovie = (await exportClip('720p', true)).moviePath;
+  await click('.app-sidebar__primary-item');
+  await getVisible('.create-hub');
+  await clickText('.app-sidebar__recent-item', '午夜慢板');
+  await waitFor(
+    () =>
+      document.querySelector('.stage-timeline__timecode')?.textContent.includes('00:06.25') &&
+      document.querySelector('.stage-timeline__wave-track')?.getAttribute('aria-valuenow') === '1',
+    '重开工程后恢复慢放裁剪时长与 1 秒播放起点'
+  );
+  await clickText('.director-sidebar [role="radio"]', '精调');
   await clickText('.controls-panel [role="tab"]', '声场');
   await clickText('.controls-audio [role="radio"]', '原声高保真');
   await importShortAudio();
   const { moviePath, savePath, encoder } = await exportClip();
+
+  await click('.app-sidebar__primary-item');
+  await getVisible('.create-hub');
+  await click('.studio-card--ready');
+  const quickInput = await waitFor(
+    () => document.querySelector('.music-studio input[type="file"]'),
+    '快捷创作选择音轨'
+  );
+  const quickAudio = new DataTransfer();
+  quickAudio.items.add(new File([tone], 'quick-song.wav', { type: 'audio/wav' }));
+  quickAudio.items.add(new File(['[00:00.35]小桥流水'], 'quick-song.lrc'));
+  quickInput.files = quickAudio.files;
+  quickInput.dispatchEvent(new Event('change', { bubbles: true }));
+  await waitFor(
+    () => document.querySelectorAll('.music-studio .prompt-composer__attachment-chip').length === 2,
+    '快捷创作附件'
+  );
+  await clickText('.music-studio__chip', '烟雨江南');
+  const quickPrompt = (await getVisible('.music-studio .prompt-composer__textarea')).value;
+  if (!quickPrompt.startsWith('用烟雨江南')) throw new Error('快捷提示未填入输入框');
+  await click('.music-studio .prompt-composer__send-btn:not(:disabled)');
+  await getVisible('.director-reasoning');
+  await expectEmptyStage();
+  await waitFor(
+    () => document.querySelector('.project-editor__stage-preparing')?.textContent.includes('尚未生成画面'),
+    '首轮失败保留空舞台'
+  );
+  await expectEmptyStage();
+  const failedRow = (await api.musicVisual.listProjects()).find((item) => item.prompt === quickPrompt);
+  const failedProject = await api.musicVisual.getProject(failedRow.id);
+  if (
+    failedProject.stage?.shaderId !== null ||
+    failedProject.activeVersionId ||
+    document.querySelector('.director-sidebar__version-card')
+  )
+    throw new Error('失败工程不能保存默认画面或创建版本');
+  await clickText('.director-sidebar__session-btn', '重新生成');
+  const quickStage = async (label) => {
+    await waitFor(
+      () => document.querySelector('.director-sidebar__version-card--active')?.textContent.includes(label),
+      label
+    );
+    await getVisible('.project-editor__engine-background[data-rendered="true"]');
+    const row = (await api.musicVisual.listProjects()).find((item) => item.prompt === quickPrompt);
+    const { stage } = await api.musicVisual.getProject(row.id);
+    if (stage.shaderId !== 'custom-3d') throw new Error('快捷创作未使用自定义场景');
+    return JSON.stringify(stage.custom3dScene);
+  };
+  const firstStage = await quickStage('v1');
+  await clickText('.director-sidebar__session-btn', '重新生成');
+  const secondStage = await quickStage('v2');
+  if (firstStage === secondStage) throw new Error('重复生成未应用新的模型产物');
+  await click('.app-sidebar__primary-item');
+  await getVisible('.create-hub');
+  await clickText('.app-sidebar__recent-item', '午夜慢板');
+  await getVisible('.director-sidebar__version-card--active');
   await api.models.delete(profile.id);
 
   return {
@@ -560,6 +680,7 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
     csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content,
     moviePath,
     flagshipMovies,
+    silentMovie,
     slowedMovie,
     slowedDuration: audit.durationSec,
     deletedAssetOwner: audit.deletedOwner,
@@ -712,6 +833,7 @@ async function inspectPage(url, modelBaseUrl, fixtures) {
     return {
       ...outcome.info,
       moviePath: outcome.moviePath,
+      silentMovie: outcome.silentMovie,
       flagshipMovies: outcome.flagshipMovies,
       slowedMovie: outcome.slowedMovie,
       slowedDuration: outcome.slowedDuration,
@@ -729,8 +851,8 @@ async function startProvider() {
   const requests = [];
   const errors = [];
   const scene = {
-    environment: { bgColor: '#11243a', envPreset: 'cool-neon' },
-    camera: { position: [4, 3, 6], lookAt: [0, 0, 0], fov: 38 },
+    environment: { bgColor: '#11243a', preset: 'cool-neon', fog: { density: 0.01, color: '#11243a' } },
+    camera: { position: [4, 3, 6], lookAt: [0, 0, 0], fov: 38, motion: { type: 'orbit', speed: 0.1 } },
     nodes: [
       {
         id: 'stage',
@@ -758,13 +880,47 @@ async function startProvider() {
       assert.equal(req.url, '/v1/chat/completions');
       const { messages, stream } = JSON.parse(Buffer.concat(body).toString('utf8'));
       assert.equal(stream, true);
-      assert.match(messages[0].content, /set_custom_3d_scene/);
+
       const user = messages.at(-1).content;
       if (serveRace(req, res, user)) return;
       let action;
       let artifact = '';
       let versionSummary;
-      if (user.includes('宿主拒绝清单')) {
+      assert.doesNotMatch(messages[0].content, /jiangnan-rain|prism-aurora|set_shader|set_visual_preset/);
+      const isRepair = user.includes('宿主拒绝清单');
+      if (!isRepair) assert.match(messages[0].content, /set_custom_3d_scene/);
+      if (user.includes('用烟雨江南青石拱桥')) {
+        const context = JSON.parse(user.split('宿主上下文：\n').at(-1));
+        assert.equal(context.visualIntent, 'create');
+        assert.equal(context.audio.durationSec, 6);
+        if (!requests.includes('no-visual')) {
+          requests.push('no-visual');
+          action = { tool: 'set_stage_params', args: { speed: 1.2 } };
+        } else if (isRepair && !requests.includes('quick')) {
+          requests.push('no-repair');
+          assert.match(user, /key=visual/);
+        } else if (isRepair) {
+          requests.push('quick-repair');
+          assert.match(user, /key=visual/);
+          assert.doesNotMatch(messages[0].content, /工具目录/);
+          artifact = fenced('scene-3d', scene, 'visual');
+        } else if (!requests.includes('quick')) {
+          requests.push('quick');
+          assert.equal(context.scene.shaderId, undefined);
+          action = { tool: 'set_shader', args: { shaderId: 'jiangnan-rain' } };
+        } else {
+          requests.push('regenerate');
+          action = { tool: 'set_custom_3d_scene', args: { artifactKey: 'scene' } };
+          artifact = fenced(
+            'scene-3d',
+            {
+              ...scene,
+              nodes: [...scene.nodes, { kind: 'plane', position: [0, -1, 0], geometry: { size: [8, 8, 0] } }],
+            },
+            'scene'
+          );
+        }
+      } else if (isRepair) {
         requests.push('reflect');
         assert.match(user, /nodes/);
         action = { tool: 'set_custom_3d_scene', args: { artifactKey: 'scene' }, repairIndex: 1 };
@@ -772,6 +928,12 @@ async function startProvider() {
         versionSummary = '悬浮剧场';
       } else if (user.startsWith('切换为 16:9 横屏')) {
         requests.push('followup');
+        const context = JSON.parse(user.split('宿主上下文：\n').at(-1));
+        assert.equal(context.coverAvailable, false, '参考图不能自动遮盖画面');
+        assert.ok(
+          context.imageAssets.some(({ fileName }) => fileName === 'second-turn.png'),
+          '追问应含本轮已入库的封面'
+        );
         assert.match(user, /custom3dScene/);
         assert.match(user, /signal/);
         assert.ok(messages.some(({ role, content }) => role === 'user' && content.includes('午夜慢板')));
@@ -792,6 +954,8 @@ async function startProvider() {
       } else {
         requests.push('turn');
         const context = JSON.parse(user.split('宿主上下文：\n').at(-1));
+        assert.equal(context.visualIntent, 'create');
+        assert.equal(context.scene.shaderId, undefined);
         assert.equal(context.audio?.durationSec, 6, '首轮请求应包含六秒音轨时长');
         assert.ok(context.audio.sections.length > 0, '首轮请求应包含音频分析分段');
         assert.equal(context.lyrics.lineCount, 2, '首轮请求应包含已选择的 LRC');
@@ -808,7 +972,9 @@ async function startProvider() {
       res.write(send({ content: '我会调整舞台构图。\n' }));
       await delay(240);
       res.end(
-        send({ content: artifact + fenced('director-actions', { actions: [action], versionSummary }) }) +
+        send({
+          content: artifact + (action ? fenced('director-actions', { actions: [action], versionSummary }) : ''),
+        }) +
           send({}, 'stop') +
           'data: [DONE]\n\n'
       );
@@ -883,6 +1049,10 @@ async function auditColdStart(url, restart) {
         };
         await pick('.settings-dialog__nav-item', '外观与主题');
         await pick('.appearance-panel .base-segmented__option', '浅色美术纸');
+        document.querySelector('.settings-dialog .base-dialog__close, .base-dialog__close--floating').click();
+        await pick('.app-sidebar__recent-item', '午夜慢板');
+        await pick('.director-sidebar [role="radio"]', '精调');
+        await pick('.controls-panel [role="tab"]', '歌词');
         if (!(await api.window.getState()).isMaximized) await api.window.maximize();
       }
       const project = (await api.musicVisual.listProjects()).find((item) => item.prompt?.includes('午夜慢板'));
@@ -891,6 +1061,14 @@ async function auditColdStart(url, restart) {
         Date.now() < deadline
       )
         await new Promise((r) => setTimeout(r, 50));
+      if (!project) throw new Error('找不到关窗测试工程');
+      if (!checkRestored) {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        if ((await api.musicVisual.getProject(project.id)).updatedAt !== project.updatedAt)
+          throw new Error('仅打开工程触发了自动保存');
+      } else if ((await api.musicVisual.getProject(project.id)).stage.channelWatermark !== '关窗保存验证') {
+        throw new Error('关窗丢失最后一次编辑');
+      }
       return {
         maximized: (await api.window.getState()).isMaximized,
         theme: document.documentElement.dataset.theme,
@@ -898,6 +1076,29 @@ async function auditColdStart(url, restart) {
       };
     };
     const replies = on(socket, 'message', { signal });
+    // CDP 列出文件地址时，旧的空白文档可能还在卸载。仅轮询无副作用的就绪探针。
+    let ready = false;
+    while (!ready) {
+      socket.send(
+        JSON.stringify({
+          id: 0,
+          method: 'Runtime.evaluate',
+          params: {
+            expression:
+              "location.protocol === 'file:' && document.readyState === 'complete' && !!document.querySelector('.app-shell')",
+            returnByValue: true,
+          },
+        })
+      );
+      const {
+        value: [event],
+      } = await replies.next();
+      const probe = JSON.parse(event.data);
+      if (probe.error && !/Execution context was destroyed|Cannot find context/.test(probe.error.message))
+        throw new Error(probe.error.message);
+      ready = probe.result?.result?.value === true;
+      if (!ready) await delay(50);
+    }
     socket.send(
       JSON.stringify({
         id: 1,
@@ -921,7 +1122,19 @@ async function auditColdStart(url, restart) {
         JSON.stringify({
           id: 2,
           method: 'Runtime.evaluate',
-          params: { expression: 'window.electronAPI.window.close()' },
+          params: {
+            expression: restart
+              ? 'window.electronAPI.window.close()'
+              : `
+            (()=>{
+              const field=document.querySelector('input#lyrics-channel-mark');
+              if(!field)throw new Error('未找到频道印记输入框');
+              field.value='关窗保存验证';
+              field.dispatchEvent(new Event('input',{bubbles:true}));
+              queueMicrotask(()=>window.electronAPI.window.close());
+            })()
+          `,
+          },
         })
       );
       const [code] = await closed;
@@ -953,12 +1166,47 @@ try {
   assert.match(probe.stderr, /Video: h264/);
   assert.match(probe.stderr, /Audio: aac/);
   assert.match(probe.stderr, /Duration: 00:00:02/);
+  const silent = spawnSync(encoder, ['-hide_banner', '-i', info.silentMovie, '-f', 'null', '-'], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 60000,
+  });
+  assert.equal(silent.status, 0, silent.stderr);
+  assert.match(silent.stderr, /Video: h264/);
+  assert.doesNotMatch(silent.stderr, /Audio:/);
+  assert.match(silent.stderr, /Duration: 00:00:05\.00/, '纯视觉导出不受慢放声场影响');
   const slowed = spawnSync(encoder, ['-hide_banner', '-i', info.slowedMovie, '-f', 'null', '-'], {
     encoding: 'utf8',
     windowsHide: true,
     timeout: 60000,
   });
   assert.equal(slowed.status, 0, slowed.stderr);
+  const tail = spawnSync(
+    encoder,
+    [
+      '-loglevel',
+      'error',
+      '-ss',
+      String(info.slowedDuration - 0.75),
+      '-i',
+      info.slowedMovie,
+      '-t',
+      '0.4',
+      '-ac',
+      '1',
+      '-ar',
+      '8000',
+      '-f',
+      'f32le',
+      'pipe:1',
+    ],
+    { windowsHide: true, timeout: 20000 }
+  );
+  assert.equal(tail.status, 0);
+  const samples = new Float32Array(Uint8Array.from(tail.stdout).buffer);
+  const rms = Math.sqrt(samples.reduce((sum, n) => sum + n * n, 0) / samples.length);
+  assert.ok(samples.length > 2400 && rms > 0.0001, '慢放尾音异常 RMS ' + rms);
+  console.log('慢放成片尾段 RMS', rms);
   assert.match(slowed.stderr, /Video: h264/);
   assert.match(slowed.stderr, /Audio: aac/);
   const duration = Number(/Duration: 00:00:([\d.]+)/.exec(slowed.stderr)?.[1]);
@@ -996,15 +1244,27 @@ try {
   }
   await auditColdStart(url, false);
   await auditColdStart(await startDesktop(), true);
+  console.log('工程只读打开未改时间戳，关窗前最后一次编辑已在冷启动恢复');
   verifyRaceServer(provider.server);
   assert.deepEqual(provider.errors, []);
-  assert.deepEqual(provider.requests, ['turn', 'reflect', 'followup', 'glsl']);
+  assert.deepEqual(provider.requests, [
+    'turn',
+    'reflect',
+    'followup',
+    'glsl',
+    'no-visual',
+    'no-repair',
+    'no-repair',
+    'quick',
+    'quick-repair',
+    'regenerate',
+  ]);
   const { version } = JSON.parse(await readFile(new URL('../../../../package.json', import.meta.url), 'utf8'));
   assert.equal(info.version, version);
   console.log(
     'PrismReel ' +
       info.version +
-      ' 免安装冒烟通过。五席 × 三画幅、26 次切换、双主题 1200×760、4 格式与 7 声场、4 次流式并发、取消重试、4 部 MP4 与冷启动恢复通过。'
+      ' 免安装冒烟通过。五席 × 三画幅、26 次切换、双主题 1200×760、4 格式与 7 声场、首轮音轨与追问封面、4 次流式并发、取消重试、5 部 MP4 与冷启动恢复通过。'
   );
 } catch (error) {
   if (logs) console.error(logs);

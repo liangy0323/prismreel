@@ -173,6 +173,7 @@ export interface ExportSessionRuntimeDeps {
   getCapabilities: () => Promise<ExportCapabilities>;
   getDefaultExportDir: () => string;
   getSourceAssetsRoot?: () => string;
+  resolveSourceAsset?: (asset: { projectId: string; audioId: string }) => Promise<string>;
   createChannel: () => { mainPort: ExportSessionPort; rendererPort: unknown };
   spawnFfmpeg: (ffmpegPath: string, args: string[]) => ChildProcess;
   maxRenderedWavBytes?: number;

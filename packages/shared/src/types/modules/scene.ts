@@ -166,7 +166,7 @@ export interface Custom3DEnvironment {
   /**
    * 线性雾颜色及可视距离区间。
    */
-  fog?: { color: string; near: number; far: number };
+  fog?: { color: string; near: number; far: number } | { color: string; density: number };
 
   /**
    * 半球光的天空色、地面色及强度。

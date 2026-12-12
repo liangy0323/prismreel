@@ -44,6 +44,8 @@ export async function prepareMediaFixtures(encoderPath, profile) {
         '-metadata:s:v',
         'comment=Cover (front)'
       );
+    if (extension === 'flac')
+      args.push('-metadata', 'title=山雨', '-metadata', 'artist=远山', '-metadata', 'lyrics=[00:01.00]雨声');
     args.push('-c:a', codec, path);
     encode(args);
     tracks.push({ name, path, mime, duration, data: (await readFile(path)).toString('base64') });
@@ -110,13 +112,24 @@ export async function auditMedia({ waitFor, getVisible, click, clickText, projec
         sourcePath: track.path,
       });
       const ref = { projectId: testProject.id, audioId };
+      if (track === flac) {
+        const info = await api.resolveLyrics(ref);
+        if (
+          info.source !== 'embedded' ||
+          info.trackTitle !== '山雨' ||
+          info.artist !== '远山' ||
+          !info.text.includes('雨声')
+        )
+          throw new Error('FLAC 内嵌歌词或歌名、歌手提取失败 ' + JSON.stringify(info));
+      }
       const cover = await api.resolveCover({ ...ref, allowOnline: false });
       if (
         cover.source !== (track === wav ? 'sibling' : 'embedded') ||
         !cover.primary?.dataUrl.startsWith('data:image/jpeg;')
       )
         throw new Error(track.name + ' 封面提取失败: ' + cover.source);
-      if (track === wav && (await api.resolveLyrics(ref)) !== fixtures.lyrics) throw new Error('同目录 LRC 未能恢复');
+      if (track === wav && (await api.resolveLyrics(ref)).text !== fixtures.lyrics)
+        throw new Error('同目录 LRC 未能恢复');
     }
     await clickText('.director-sidebar [role="radio"]', '精调');
     await clickText('.controls-panel [role="tab"]', '画面');
@@ -157,9 +170,8 @@ export async function auditMedia({ waitFor, getVisible, click, clickText, projec
       const evicted = [...allocated].filter((url) => revoked.has(url));
       if (evicted.length < 1 || allocated.size - evicted.length > 12)
         throw new Error('背景图片 LRU 没有释放第 13 张之前的位图');
-      document
-        .querySelector('.app-sidebar__recent-item--active')
-        .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+      document.querySelector('.app-sidebar__recent-item--active').querySelector('.app-sidebar__more').click();
+      await clickText('.app-sidebar__menu button', '删除作品');
       await clickText('[role="dialog"] button', '删除');
       await waitFor(async () => !(await api.getProject(testProject.id)), '工程和素材清理');
       await waitFor(() => [...allocated].every((url) => revoked.has(url)), '离开制作台释放全部图片 URL');
@@ -191,12 +203,7 @@ export async function auditMedia({ waitFor, getVisible, click, clickText, projec
   );
   await waitFor(async () => {
     const { lyrics } = await api.getProject(projectId);
-    return (
-      lyrics.length === 4 &&
-      lyrics[1].translation === 'Rain falls' &&
-      lyrics[2].timeSec === 4.125 &&
-      lyrics[3].text === ''
-    );
+    return lyrics.length === 3 && lyrics[1].translation === 'Rain falls' && lyrics[2].timeSec === 4.125;
   }, 'LRC 毫秒、双时间戳、空行与译行');
   const waveTrack = await getVisible('.stage-timeline__wave-track');
   const seek = (sec) => {
@@ -233,7 +240,7 @@ export async function auditMedia({ waitFor, getVisible, click, clickText, projec
   };
   try {
     for (const title of ['3D 复古黑胶唱片机', '3D 棱镜声浪雕塑', '3D 透明复古磁带机', '烟雨江南', '流体丝绸极光']) {
-      document.querySelectorAll('.controls-visual .base-select__trigger')[1].click();
+      document.querySelectorAll('.controls-visual .base-select__trigger')[0].click();
       await clickText('[role="option"]', title);
       for (const ratio of ['1:1', '9:16', '16:9']) {
         await clickText('[aria-label="画幅比例切换"] [role="radio"]', ratio);
@@ -315,7 +322,7 @@ export async function auditMedia({ waitFor, getVisible, click, clickText, projec
     soundFields: 7,
     embeddedCovers: 3,
     longTrackSec: 181,
-    lyrics: 4,
+    lyrics: 3,
     subtitleLayouts: 15,
     normalizedBackgrounds: 13,
     deletedOwner: testProject.id,

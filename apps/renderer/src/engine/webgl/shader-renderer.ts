@@ -11,7 +11,6 @@ import type {
   ShaderTransitionSpec,
 } from '@/types';
 
-import { flagshipTextureExposure } from '../flagship/flagship-color';
 import { FlagshipSceneHost } from '../flagship/flagship-host';
 import { isFlagshipSceneId } from '../flagship/flagship-loader';
 import { getLoadedThreeModule, getLoadedThreeRenderer, loadThreeModule } from '../three/three-loader';
@@ -232,6 +231,20 @@ export class WebGLShaderRenderer {
   }
 
   /** 为离屏编码准备当前场景依赖。 */
+  /** 清空舞台时释放场景实例，保留画布以便下次创作。 */
+  public clearScene(): void {
+    void this.flagshipMain.prepare();
+    void this.flagshipFrom.prepare();
+    this.threeMain?.dispose();
+    this.threeMain = null;
+    this.threeFrom?.dispose();
+    this.threeFrom = null;
+    if (this.gl) {
+      this.syncBackgroundImageSlot(this.gl, 'main', null);
+      this.syncBackgroundImageSlot(this.gl, 'from', null);
+    }
+  }
+
   public async prepareScene(scene: MusicVisualScene, transition?: ShaderTransitionSpec | null): Promise<void> {
     if (!this.isSupported) throw new Error('WebGL2 舞台不可用。');
     if (!transition && this.fromBgImageTexture && this.gl) {
@@ -525,7 +538,7 @@ export class WebGLShaderRenderer {
     gl.uniform1f(compiled.uHigh, audio.high * scaledIntensity);
     gl.uniform1f(compiled.uBeat, audio.beat * scaledIntensity);
     gl.uniform1f(compiled.uPan, audio.pan);
-    gl.uniform1f(compiled.uBright, isFlagshipSceneId(scene.shaderId) ? flagshipTextureExposure(scene) : brightness);
+    gl.uniform1f(compiled.uBright, isFlagshipSceneId(scene.shaderId) ? 1 : brightness);
     gl.uniform3fv(compiled.uC0, c0);
     gl.uniform3fv(compiled.uC1, c1);
     gl.uniform3fv(compiled.uC2, c2);

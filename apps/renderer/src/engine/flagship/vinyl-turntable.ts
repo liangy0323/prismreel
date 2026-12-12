@@ -1,3 +1,4 @@
+import { tintFlagshipColor } from './flagship-color';
 import { configureFlagshipColorOutput } from './three-output';
 import { POST_FX_HEADER } from '../webgl/post-fx';
 import { MUSIC_VISUAL_FLAGSHIPS } from '@prismreel/shared';
@@ -1149,7 +1150,7 @@ export class VinylTurntableSceneRenderer implements FlagshipRenderer {
   private syncPalette(palette: EnginePalette): void {
     if (palette.bg !== this.backdropKey && this.scene.background instanceof THREE.Color && this.scene.fog) {
       this.backdropKey = palette.bg;
-      this.scene.background.set(palette.bg).add(this.originalBackdrop).sub(this.defaultBackdrop);
+      tintFlagshipColor(this.scene.background.set(palette.bg), this.originalBackdrop, this.defaultBackdrop);
       this.scene.fog.color.copy(this.scene.background);
     }
     const key = `${palette.c1}|${palette.c2}|${palette.accent}`;
@@ -1269,7 +1270,7 @@ export class VinylTurntableSceneRenderer implements FlagshipRenderer {
       renderer.setSize(targetW, targetH, false);
     }
 
-    configureFlagshipColorOutput(renderer, state);
+    configureFlagshipColorOutput(renderer);
     renderer.toneMappingExposure = 1.22 * Math.pow(2, state.exposure * 0.025);
     this.updateDeterministicMotion(timeSec, audio, state, targetW / targetH);
 

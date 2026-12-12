@@ -471,7 +471,7 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
         }
         finalOutputPath = withExt;
       } else {
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23) + '-' + sessionId.slice(-5);
         const baseName = sanitizeExportFileName(options.suggestedFileName).replace(/\.mp4$/i, '');
         finalOutputPath = join(defaultDir, `${baseName}-${stamp}.mp4`);
       }
@@ -513,7 +513,9 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
         audioMode = 'rendered-wav';
         audioInputPath = tempAudioPath;
       } else if (options.audio?.mode === 'source-file') {
-        const rawSource = options.audio.sourcePath?.trim();
+        const rawSource = options.audio.sourceAsset
+          ? await deps.resolveSourceAsset?.(options.audio.sourceAsset)
+          : options.audio.sourcePath?.trim();
         if (!rawSource) {
           return await abortPreparing('缺少原始本地音频文件路径，请重新导入音频后再导出。');
         }
@@ -608,6 +610,8 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
             }
           }
         } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'EPIPE')
+            await Promise.race([childClosed, new Promise((resolve) => setTimeout(resolve, 300))]);
           const detail = session.stderrTail.trim() || (error instanceof Error ? error.message : '写入视频帧管道失败。');
           failSession(`FFmpeg 帧编码异常：${detail}`);
         } finally {
@@ -623,7 +627,11 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
         if (session.phase === 'settled' || session.canceled) {
           return;
         }
-        if (error.code === 'EPIPE' && session.finishRequested) {
+        if (error.code === 'EPIPE') {
+          setTimeout(() => {
+            if (session.phase !== 'settled' && !session.canceled)
+              failSession('FFmpeg 管道关闭，' + (session.stderrTail.trim() || error.message));
+          }, 300).unref();
           return;
         }
         failSession(`FFmpeg 管道写入错误：${error.message}`);

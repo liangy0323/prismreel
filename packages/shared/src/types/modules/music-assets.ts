@@ -184,6 +184,19 @@ export interface ResolvedMusicCoverResult {
 /**
  * 在工程归属目录中标识一项已选择的本机音频或附属文件。
  */
+export interface MusicLyricQuery extends MusicAudioAssetRef {
+  trackTitle?: string;
+  artist?: string;
+  durationSec?: number;
+  allowOnline?: boolean;
+}
+export interface MusicLyricResult {
+  trackTitle: string;
+  artist: string;
+  source: 'embedded' | 'sibling' | 'lrclib' | 'none';
+  text: string;
+  message: string;
+}
 export interface MusicAudioAssetRef {
   projectId: string;
   audioId: string;
@@ -205,7 +218,7 @@ export interface ImportMusicAudioInput {
 export interface MusicAssetsAPI {
   importAudioAsset(input: ImportMusicAudioInput): Promise<{ audioId: string; fileName: string }>;
   readAudioFile(input: MusicAudioAssetRef): Promise<{ fileName: string; data: Uint8Array }>;
-  resolveLyrics(input: MusicAudioAssetRef): Promise<string | null>;
+  resolveLyrics(input: MusicLyricQuery): Promise<MusicLyricResult>;
   importImageAsset(input: ImportMusicImageAssetInput): Promise<MusicProjectImageAssetSummary>;
   readImageAsset(input: ReadMusicImageAssetInput): Promise<LocalImageBinaryPayload>;
   listImageAssets(projectId: string): Promise<MusicProjectImageAssetSummary[]>;

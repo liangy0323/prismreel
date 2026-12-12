@@ -59,6 +59,7 @@ export interface AnalyzedAudioTrack {
  * 按指定时间点查询真实分析音轨的配置项
  */
 export interface AnalyzedSampleOptions {
+  spatialPanDepth?: number;
   /**
    * 是否开启 8D 环绕方位调制
    */

@@ -100,7 +100,13 @@ export const computeSmartCoverPlacement = (
 
   // 1. 结合当前着色器视觉密度与前景主体形态选择最协调的封面融合样式
   let style: MusicCoverStyle = 'floating-card';
-  if (scene.shaderId === 'cosmic-nebula' || scene.shaderId === 'vinyl-orbit' || scene.shaderId === 'spectrum-matrix') {
+  if (['vinyl-turntable-3d', 'jiangnan-rain', 'prism-wave-3d', 'cassette-deck-3d'].includes(scene.shaderId)) {
+    style = 'corner-badge';
+  } else if (
+    scene.shaderId === 'cosmic-nebula' ||
+    scene.shaderId === 'vinyl-orbit' ||
+    scene.shaderId === 'spectrum-matrix'
+  ) {
     style = 'corner-badge';
   } else if (
     (scene.shaderId === 'velvet-bokeh' || scene.shaderId === 'neon-rain-street' || scene.shaderId === 'rain-glass') &&
@@ -122,6 +128,11 @@ export const computeSmartCoverPlacement = (
     center: -Infinity,
   };
 
+  if (['vinyl-turntable-3d', 'jiangnan-rain', 'prism-wave-3d', 'cassette-deck-3d'].includes(scene.shaderId)) {
+    scores['center-top'] -= 5;
+    scores['center-left'] -= 3;
+    scores[scene.shaderId === 'jiangnan-rain' ? 'top-right' : 'top-left'] += 2;
+  }
   // 着色器焦点避让先验
   if (scene.shaderId === 'cosmic-nebula' || scene.shaderId === 'vinyl-orbit') {
     scores['top-left'] += 1.5;

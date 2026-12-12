@@ -104,7 +104,7 @@ const emit = defineEmits<Emits>();
 const sectionTabs = computed<readonly { id: EditorControlSection; label: string; hasBadge: boolean }[]>(() => [
   { id: 'audio', label: '声场', hasBadge: props.params.audioFxPreset !== 'off' },
   { id: 'cover', label: '封面', hasBadge: props.params.cover.enabled },
-  { id: 'lyrics', label: '歌词', hasBadge: props.params.lyricStyle !== 'hidden' },
+  { id: 'lyrics', label: '歌词', hasBadge: props.lyrics.length > 0 && props.params.lyricStyle !== 'hidden' },
   { id: 'visual', label: '画面', hasBadge: props.storyboardEnabled || props.params.enableSoundRail },
 ]);
 </script>
@@ -179,7 +179,7 @@ const sectionTabs = computed<readonly { id: EditorControlSection; label: string;
         />
 
         <controls-lyrics
-          v-else
+          v-show="props.activeSection === 'lyrics'"
           :params="props.params"
           :lyrics="props.lyrics"
           @update:params="emit('update:params', $event)"

@@ -1,6 +1,6 @@
 import type { Ref } from 'vue';
 import { MUSIC_INSPIRATION_NOTE_ID, MUSIC_VISUAL_STUDIO_ID } from '@prismreel/shared';
-import type { AgentChatHistoryTurn } from '@prismreel/shared';
+import type { AgentChatHistoryTurn, MusicVisualIntent } from '@prismreel/shared';
 
 import { runAgentTurn } from '@/agent';
 import { useModelStore } from '@/stores';
@@ -9,11 +9,13 @@ import { toIpcPayload } from '@/utils';
 
 import { mergeDirectorDraft } from '../domain/draft-merge';
 import { useMusicProjects } from '@/stores/modules/music-projects';
-import { reviewStageActions, type StageCompile } from '../domain/action-executor';
+import { actionLabel, reviewStageActions, type StageCompile } from '../domain/action-executor';
 
 interface DirectorSetup {
   projectId: string;
+  original?: boolean;
   flushEdits: () => Promise<void>;
+  prepareContext?: (attachments: ComposerSubmitPayload['attachments']) => Promise<void>;
   stage: Ref<MusicStageParams>;
   compile: StageCompile;
   context: () => Record<string, unknown>;
@@ -22,7 +24,15 @@ interface DirectorSetup {
 /**
  * 流式对话与制作台快照。候选产物完成验证和试绘后才创建新版本。
  */
-export const useMusicDirector = ({ stage, compile, context, projectId, flushEdits }: DirectorSetup) => {
+export const useMusicDirector = ({
+  stage,
+  compile,
+  context,
+  projectId,
+  flushEdits,
+  prepareContext,
+  original,
+}: DirectorSetup) => {
   const model = useModelStore();
   const projects = useMusicProjects();
   const messages = ref<EditorDirectorMessage[]>([]);
@@ -86,16 +96,18 @@ export const useMusicDirector = ({ stage, compile, context, projectId, flushEdit
     ];
   };
 
-  const makeContext = (value: MusicStageParams) => {
+  const makeContext = (value: MusicStageParams, visualIntent: MusicVisualIntent) => {
     const safe = {
       ...value,
+      shaderId: value.shaderId ?? undefined,
+      palette: value.shaderId ? value.palette : undefined,
       cover: { ...value.cover, dataUrl: '' },
       backgroundImage: value.backgroundImage && { ...value.backgroundImage, url: '' },
     };
-    return toIpcPayload({ ...context(), scene: safe });
+    return toIpcPayload({ ...context(), visualIntent, scene: safe });
   };
 
-  const submit = async (input: ComposerSubmitPayload) => {
+  const submit = async (input: ComposerSubmitPayload, regenerate = false) => {
     const prompt = input.prompt.trim();
     if (!prompt || active || pendingWrite) return;
     const history: AgentChatHistoryTurn[] = messages.value
@@ -112,10 +124,18 @@ export const useMusicDirector = ({ stage, compile, context, projectId, flushEdit
     active = controller;
     isGenerating.value = true;
     startedAt.value = Date.now();
-    status('connect', '正在连接 AI 导演…');
-    const base = stage.value;
     let combinedTrace: Array<NonNullable<EditorDirectorMessage['actionTrace']>[number]> = [];
     try {
+      if (prepareContext) {
+        status('media', '正在准备舞台素材…');
+        await prepareContext(input.attachments);
+        controller.signal.throwIfAborted();
+      }
+      status('connect', '正在连接 AI 导演…');
+      const base = stage.value;
+      const visualIntent =
+        !base.shaderId || (original && regenerate) ? 'create' : original ? 'edit-original' : 'edit-inspiration';
+      let firstReview = true;
       const { first, final, review } = await runAgentTurn({
         request: {
           type: 'studio-turn',
@@ -123,8 +143,20 @@ export const useMusicDirector = ({ stage, compile, context, projectId, flushEdit
           studioId: MUSIC_VISUAL_STUDIO_ID,
           modelId: input.modelId ?? model.activeModel?.id ?? null,
           prompt,
-          history,
-          context: makeContext(base),
+          history: visualIntent === 'create' && regenerate ? [] : history,
+          context: makeContext(
+            visualIntent === 'create'
+              ? {
+                  ...base,
+                  shaderId: null,
+                  custom3dScene: undefined,
+                  customFragmentShader: undefined,
+                  camera3dPatch: undefined,
+                  storyboard: undefined,
+                }
+              : base,
+            visualIntent
+          ),
           options: { maxTokens: 8192 },
         },
         state: base,
@@ -136,18 +168,20 @@ export const useMusicDirector = ({ stage, compile, context, projectId, flushEdit
           if (event.type === 'status') status(event.stage ?? 'thinking', event.message);
         },
         review: async (output, draft) => {
-          const checked = await reviewStageActions(output, draft, compile, controller.signal);
+          const intent = !firstReview && visualIntent === 'create' ? 'edit-original' : visualIntent;
+          firstReview = false;
+          const checked = await reviewStageActions(output, draft, compile, controller.signal, intent);
           combinedTrace = [...combinedTrace, ...checked.trace];
           return checked;
         },
-        buildRepairContext: makeContext,
+        buildRepairContext: (draft) => makeContext(draft, visualIntent),
       });
       if (active !== controller) return;
 
       const message: EditorDirectorMessage = {
         id: crypto.randomUUID(),
         role: 'director',
-        content: first.output.replyText.trim() || final.output.replyText.trim(),
+        content: final.output.replyText.trim() || first.output.replyText.trim(),
         modelName: final.modelName,
         reasoning: reasoning.value,
         durationMs: Date.now() - startedAt.value,
@@ -158,10 +192,16 @@ export const useMusicDirector = ({ stage, compile, context, projectId, flushEdit
         await projects.commit(projectId, controller.signal, () => {
           before = stage.value;
           submitted = true;
-          if (review.diagnostics.length) {
-            message.content =
-              '本轮产物未通过检查，当前舞台已保留。\n\n' +
-              review.diagnostics.map(({ message: detail }) => '- ' + detail).join('\n');
+          const blockers = review.diagnostics.filter(
+            (item) =>
+              item.artifactKey ||
+              item.kind === 'artifact-compile' ||
+              ['set_custom_shader', 'set_custom_3d_scene', 'set_background_image'].includes(item.tool ?? '')
+          );
+          if (blockers.length || !review.draft.shaderId) {
+            message.content = !before.shaderId
+              ? '这次没有生成可用画面。可以点击「重新生成」重试，或补充主体、构图和镜头要求。'
+              : '这次修改没有通过舞台检查，已保留上一版画面。可以调整要求后重试。';
           } else {
             const merged = mergeDirectorDraft(base, review.draft, before);
             for (const path of merged.conflicts)
@@ -172,6 +212,15 @@ export const useMusicDirector = ({ stage, compile, context, projectId, flushEdit
               message.versionTitle = final.output.versionSummary || first.output.versionSummary || '舞台更新';
               if (!message.content) message.content = '场景已通过检查并应用。';
             }
+          }
+          if (!blockers.length && review.draft.shaderId && review.diagnostics.length) {
+            const skipped = [...new Set(review.diagnostics.map((item) => actionLabel(item.tool ?? '')))];
+            message.content =
+              (message.snapshot && message.content ? message.content + '\n\n' : '') +
+              (message.snapshot ? '画面已应用。' : '已保留当前画面。') +
+              '以下操作未通过检查，已跳过「' +
+              skipped.join('、') +
+              '」。可展开任务查看原因。';
           }
           if (!message.content) message.content = '本轮未产生可提交的舞台变更。';
           return {

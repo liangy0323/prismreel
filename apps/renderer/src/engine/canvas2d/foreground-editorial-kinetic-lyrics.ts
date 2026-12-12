@@ -4,7 +4,6 @@ import { splitEditorialPhrases } from '../lyrics/lrc-parser';
 import {
   SERIF_FONT_STACK,
   SANS_FONT_STACK,
-  MONO_FONT_STACK,
   resolveLyricScale,
   drawSoftLegibilityScrim,
   resolveFitFontSize,
@@ -122,7 +121,7 @@ export const drawEditorialKineticLyrics = (
 
     // 左侧紧贴杂志序号角标
     const tagSize = Math.round(unit * 0.017 * Math.min(1.3, Math.max(0.8, lyricScale)));
-    ctx.font = `600 ${tagSize}px ${MONO_FONT_STACK}`;
+    ctx.font = `600 ${tagSize}px ${SANS_FONT_STACK}`;
     ctx.textAlign = 'right';
     ctx.shadowColor = `rgba(0, 0, 0, ${(legibility.shadowAlpha * entryAlpha).toFixed(3)})`;
     ctx.shadowBlur = 8;
@@ -130,7 +129,7 @@ export const drawEditorialKineticLyrics = (
     ctx.fillText(indexTag, -leadDrawnW * 0.5 - 10, 0);
   } else {
     const tagSize = Math.round(unit * 0.018 * Math.min(1.3, Math.max(0.8, lyricScale)));
-    ctx.font = `600 ${tagSize}px ${MONO_FONT_STACK}`;
+    ctx.font = `600 ${tagSize}px ${SANS_FONT_STACK}`;
     ctx.shadowColor = `rgba(0, 0, 0, ${(legibility.shadowAlpha * entryAlpha).toFixed(3)})`;
     ctx.shadowBlur = 8;
     ctx.fillStyle = hexToRgba(accent, 0.9 * entryAlpha);
@@ -177,9 +176,14 @@ export const drawEditorialKineticLyrics = (
   ctx.restore();
 
   // 3. 底层：极克制的下一句虚化节奏预告，衔接整曲呼吸律动
-  const nextLine = overlay.lyrics[timeline.activeIndex + 1];
+  const nextLine = overlay.lyrics[timeline.activeIndex]?.translation
+    ? { text: overlay.lyrics[timeline.activeIndex]?.translation }
+    : overlay.lyrics[timeline.activeIndex + 1];
   if (nextLine?.text) {
-    const nextY = baseY + unit * (isPortrait ? 0.078 : 0.082) * verticalSpread;
+    const nextY = Math.min(
+      h * (isPortrait ? 0.76 : 0.81),
+      heroY + unit * (isPortrait ? 0.078 : 0.082) * verticalSpread
+    );
     ctx.save();
     ctx.filter = 'blur(1.2px)';
     ctx.font = `400 ${Math.round(unit * (isPortrait ? 0.022 : 0.021) * lyricScale)}px ${SANS_FONT_STACK}`;
@@ -187,7 +191,7 @@ export const drawEditorialKineticLyrics = (
     ctx.textBaseline = 'middle';
     ctx.shadowColor = `rgba(0, 0, 0, ${(legibility.shadowAlpha * 0.6 * entryAlpha).toFixed(3)})`;
     ctx.shadowBlur = 8;
-    ctx.fillStyle = `rgba(232, 242, 238, ${(0.34 * entryAlpha).toFixed(3)})`;
+    ctx.fillStyle = `rgba(232, 242, 238, ${((overlay.lyrics[timeline.activeIndex]?.translation ? 0.9 : 0.34) * entryAlpha).toFixed(3)})`;
     ctx.fillText(nextLine.text, anchorX, nextY, maxLineW * 0.84);
     ctx.filter = 'none';
     ctx.restore();

@@ -60,33 +60,4 @@ const remove = async (template: MusicTemplateSummary): Promise<void> => {
   </section>
 </template>
 
-<style scoped lang="scss">
-.personal-templates {
-  display: grid;
-  gap: 12px;
-  h2 {
-    margin: 0;
-    font-size: 16px;
-  }
-  &__grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 10px;
-  }
-  &__row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    padding: 12px;
-    border: 1px solid var(--border-subtle);
-    border-radius: 10px;
-  }
-  &__name {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-</style>
+<style scoped lang="scss" src="./personal-templates.scss"></style>

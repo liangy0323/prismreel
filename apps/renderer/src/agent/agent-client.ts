@@ -48,7 +48,7 @@ const connect = (): Promise<MessagePort> => {
     const timer = window.setTimeout(() => fail(new Error('连接 AI 导演超时。')), 8000);
     window.addEventListener('message', accept);
     void api.connect().then((ok) => {
-      if (!ok) fail(new Error('AI 导演进程无法启动。'));
+      if (!ok?.connected) fail(new Error('AI 导演进程无法启动。'));
     }, fail);
   });
   connecting = promise;
@@ -68,7 +68,12 @@ const request = async (
   signal: AbortSignal,
   onEvent: (event: AgentStreamEvent) => void
 ): Promise<StudioTurnResult | StudioTaskResult> => {
-  const port = await connect();
+  const pending = connect();
+  const port = await pending;
+  const discard = () => {
+    if (connecting === pending) connecting = undefined;
+    port.close();
+  };
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const cleanup = () => {
@@ -93,7 +98,10 @@ const request = async (
       cancel();
       fail(signal.reason);
     };
-    const onClose = () => fail(new Error('AI 导演连接中断，请重试。'));
+    const onClose = () => {
+      discard();
+      fail(new Error('AI 导演连接中断，请重试。'));
+    };
     const onMessage = ({ data }: MessageEvent<AgentServerMessage>) => {
       if (!data || typeof data !== 'object' || !('requestId' in data) || data.requestId !== input.requestId) return;
       switch (data.type) {
@@ -117,6 +125,7 @@ const request = async (
     };
     const timer = window.setTimeout(() => {
       cancel();
+      discard();
       fail(new Error('模型请求超时。'));
     }, 240_000);
     port.addEventListener('message', onMessage);
@@ -126,6 +135,7 @@ const request = async (
     try {
       port.postMessage(input);
     } catch (error) {
+      discard();
       fail(error);
     }
   });

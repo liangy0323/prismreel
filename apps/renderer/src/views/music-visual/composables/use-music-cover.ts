@@ -13,10 +13,11 @@ import { toVisualScene } from '../domain/scene-reducer';
  */
 export const useMusicCover = (
   projectId: string,
-  getAudioId: () => string | undefined,
+  getAudioId: () => Promise<string | undefined>,
   stageParams: Ref<MusicStageParams>,
   hasLyrics: () => boolean,
-  sampleComposition: () => StageCompositionMetrics | null
+  sampleComposition: () => Promise<StageCompositionMetrics | null>,
+  getDuration = () => 0
 ) => {
   const isResolvingCover = ref(false);
   const coverStatusMessage = ref('');
@@ -25,6 +26,13 @@ export const useMusicCover = (
   let coverRequest = 0;
 
   let backgroundRequest = 0;
+
+  const cancelCoverLookup = () => {
+    coverRequest += 1;
+    isResolvingCover.value = false;
+    coverCandidates.value = [];
+    coverStatusMessage.value = '';
+  };
 
   onBeforeUnmount(() => {
     backgroundRequest += 1;
@@ -52,15 +60,27 @@ export const useMusicCover = (
   /**
    * 使用真实 3×3 舞台亮度和歌词位置计算封面落点。
    */
-  const handleRecomputeCoverPlacement = (): void => {
+  const handleRecomputeCoverPlacement = async (): Promise<void> => {
     const stage = stageParams.value;
     if (!stage.cover.dataUrl) {
       coverStatusMessage.value = '请先上传本地封面。';
       return;
     }
-    const { style, placement } = computeSmartCoverPlacement(toVisualScene(stage), hasLyrics(), sampleComposition());
+    if (!stage.shaderId) {
+      coverStatusMessage.value = '生成画面后可计算封面落点。';
+      return;
+    }
+    const request = coverRequest;
+    const metrics = await sampleComposition().catch(() => null);
+    if (
+      request !== coverRequest ||
+      stageParams.value.cover !== stage.cover ||
+      stageParams.value.shaderId !== stage.shaderId
+    )
+      return;
+    const { style, placement } = computeSmartCoverPlacement(toVisualScene(stageParams.value), hasLyrics(), metrics);
     stageParams.value = {
-      ...stage,
+      ...stageParams.value,
       cover: {
         ...stage.cover,
         enabled: true,
@@ -76,13 +96,13 @@ export const useMusicCover = (
   };
 
   const handleEnableSmartCover = async (): Promise<void> => {
-    if (!stageParams.value.cover.dataUrl) await queryCovers();
-    if (stageParams.value.cover.dataUrl) handleRecomputeCoverPlacement();
+    if (stageParams.value.cover.dataUrl) await handleRecomputeCoverPlacement();
+    else await queryCovers();
   };
 
   const handleDisableCover = (): void => {
+    cancelCoverLookup();
     stageParams.value = { ...stageParams.value, cover: { ...stageParams.value.cover, enabled: false } };
-    coverStatusMessage.value = '';
   };
 
   const handleSelectCoverStyle = (style: MusicCoverStyle): void => {
@@ -127,6 +147,7 @@ export const useMusicCover = (
       cover: {
         ...stageParams.value.cover,
         enabled: true,
+        candidateId: candidate?.id,
         source: candidate?.source ?? 'custom',
         assetId: summary.assetId,
         dataUrl: image.src,
@@ -138,7 +159,7 @@ export const useMusicCover = (
     };
     coverStatusMessage.value = '已应用「' + stageParams.value.cover.title + '」';
   };
-  const handleSelectCoverCandidate = async (candidate: MusicCoverCandidate): Promise<void> => {
+  const handleSelectCoverCandidate = async (candidate: MusicCoverCandidate, autoPlace = false): Promise<void> => {
     const request = ++coverRequest;
     isResolvingCover.value = true;
     try {
@@ -149,6 +170,7 @@ export const useMusicCover = (
       const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
       const ext = mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : 'png';
       await applyCover(new File([bytes], 'cover.' + ext, { type: mime }), request, candidate);
+      if (autoPlace && request === coverRequest) await handleRecomputeCoverPlacement();
     } catch {
       if (request === coverRequest) coverStatusMessage.value = '封面导入失败。';
     } finally {
@@ -163,11 +185,20 @@ export const useMusicCover = (
     }
     const request = ++coverRequest;
     isResolvingCover.value = true;
-    const { trackTitle, artist, palette } = stageParams.value;
     try {
+      const audioId = query ? undefined : await getAudioId();
+      if (request !== coverRequest) return;
+      const { trackTitle, artist, palette } = stageParams.value;
       const result = query
         ? await api.searchCover({ query, trackTitle, artist })
-        : await api.resolveCover({ projectId, audioId: getAudioId(), trackTitle, artist });
+        : await api.resolveCover({
+            projectId,
+            audioId,
+            trackTitle,
+            artist,
+            durationSec: getDuration(),
+            moodKeywords: stageParams.value.artist || trackTitle,
+          });
       if (request !== coverRequest) return;
       const candidates = result.candidates.map((item) => {
         const source: MusicAssetAttribution['source'] =
@@ -183,7 +214,7 @@ export const useMusicCover = (
       });
       coverCandidates.value = candidates;
       coverStatusMessage.value = result.message;
-      if (!query && candidates[0]) await handleSelectCoverCandidate(candidates[0]);
+      if (!query && candidates[0]) await handleSelectCoverCandidate(candidates[0], true);
     } catch {
       if (request === coverRequest) coverStatusMessage.value = '封面检索失败，请检查网络或上传本地图片。';
     } finally {
@@ -193,10 +224,14 @@ export const useMusicCover = (
   const handleSearchCover = (query: string): Promise<void> => queryCovers(query);
   const handleUploadCustomCover = async (file: File): Promise<void> => {
     const request = ++coverRequest;
+    isResolvingCover.value = true;
     try {
       await applyCover(file, request);
+      if (request === coverRequest) await handleRecomputeCoverPlacement();
     } catch {
       if (request === coverRequest) toast.error('无法导入本地封面。');
+    } finally {
+      if (request === coverRequest) isResolvingCover.value = false;
     }
   };
 
@@ -214,8 +249,31 @@ export const useMusicCover = (
     const image = await assets.resolve(id);
     return { ...DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS, ...summary, url: image.src };
   };
+  const resetTrackCover = () => {
+    cancelCoverLookup();
+    const current = stageParams.value;
+    if (current.cover.source !== 'custom' && current.cover.assetId)
+      stageParams.value = {
+        ...current,
+        cover: {
+          ...current.cover,
+          assetId: undefined,
+          candidateId: undefined,
+          enabled: false,
+          dataUrl: '',
+          source: 'custom',
+          title: '',
+          attribution: undefined,
+          licenseAttribution: undefined,
+        },
+      };
+  };
   return {
+    resetTrackCover,
+    importReference: assets.importReference,
+    cancelCoverLookup,
     resolveBackgroundAsset,
+    resolveImage: assets.resolve,
     assetSummaries: assets.summaries,
     coverCandidates,
     isResolvingCover,

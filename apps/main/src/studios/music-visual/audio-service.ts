@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { basename, extname, join, dirname, isAbsolute } from 'node:path';
-import { mkdir, readFile, stat, rename, rm, writeFile } from 'node:fs/promises';
+import { decodeLrcBytes, type MusicLyricQuery, type MusicLyricResult } from '@prismreel/shared';
+import { readTrackTags, lookupLyrics } from './lyrics';
+import { readdir, mkdir, readFile, stat, rename, rm, writeFile } from 'node:fs/promises';
 import type { ImportMusicAudioInput, MusicAudioAssetRef } from '@prismreel/shared';
 import { ownerDirectory } from './asset-service';
 import { tryReadSiblingCover } from './cover-local';
@@ -44,9 +46,17 @@ export const importAudioAsset = async (input: ImportMusicAudioInput) => {
     await writeFile(join(temp, 'track' + ext), bytes);
     await writeFile(join(temp, 'info.json'), JSON.stringify({ fileName }));
     if (source) {
-      const sibling = join(dirname(source), basename(source, extname(source)) + '.lrc');
       try {
-        await writeFile(join(temp, 'track.lrc'), await readLimited(sibling, 2 * 1024 * 1024));
+        const expected = basename(source, extname(source)) + '.lrc';
+        const entries = await readdir(dirname(source), { withFileTypes: true });
+        const siblingName = entries.find(
+          (entry) => entry.isFile() && entry.name.normalize().toLowerCase() === expected.normalize().toLowerCase()
+        );
+        if (siblingName)
+          await writeFile(
+            join(temp, 'track.lrc'),
+            await readLimited(join(dirname(source), siblingName.name), 2 * 1024 * 1024)
+          );
       } catch {
         // 不可读或过大的伴随歌词不妨碍保存原始音轨。
       }
@@ -79,14 +89,32 @@ export const readLocalAudioFile = async (input: MusicAudioAssetRef) => {
   return { fileName: audio.fileName, data: await readLimited(audio.path, audioLimit) };
 };
 
-export const resolveMusicLyrics = async (input: MusicAudioAssetRef): Promise<string | null> => {
+export const resolveMusicLyrics = async (input: MusicLyricQuery): Promise<MusicLyricResult> => {
+  const track = await locateAudio(input);
+  const tags = await readTrackTags(track.path, track.fileName);
+  const trackTitle = (typeof input.trackTitle === 'string' ? input.trackTitle.trim() : '') || tags.trackTitle;
+  const artist = (typeof input.artist === 'string' ? input.artist.trim() : '') || tags.artist;
+  const result = (source: MusicLyricResult['source'], text: string, message: string) => ({
+    trackTitle,
+    artist,
+    source,
+    text,
+    message,
+  });
+  if (tags.lyrics) return result('embedded', tags.lyrics, '已读取音频内嵌歌词');
   try {
-    const data = await readLimited(join(audioDirectory(input), 'track.lrc'), 2 * 1024 * 1024);
-    if (data[0] === 0xff && data[1] === 0xfe) return data.subarray(2).toString('utf16le');
-    const text = data.toString('utf8');
-    return text.includes('�') ? new TextDecoder('gb18030').decode(data) : text;
+    const text = decodeLrcBytes(await readLimited(join(audioDirectory(input), 'track.lrc'), 2097152));
+    if (text.trim()) return result('sibling', text, '已读取同名歌词');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw error;
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
+  if (input.allowOnline === true) {
+    try {
+      const found = await lookupLyrics(trackTitle, artist, input.durationSec ?? tags.duration, tags.album);
+      if (found) return result('lrclib', found, '已从 LRCLIB 匹配同步歌词');
+    } catch {
+      return result('none', '', 'LRCLIB 暂时不可用，请稍后再试或导入本地歌词。');
+    }
+  }
+  return result('none', '', '未找到匹配歌词，请核对歌名和歌手，或导入 .lrc。');
 };

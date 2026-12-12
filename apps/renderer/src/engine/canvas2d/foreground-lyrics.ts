@@ -35,7 +35,8 @@ export const drawLyrics = (
 
   const lyricScale = resolveLyricScale(scene.lyricScale);
   const minScaleFactor = Math.min(1.15, lyricScale);
-  const baseY = isPortrait ? h * 0.695 : h * 0.72;
+  const translation = overlay.lyrics[timeline.activeIndex]?.translation;
+  const baseY = translation ? h * (isPortrait ? 0.64 : 0.665) : isPortrait ? h * 0.695 : h * 0.72;
   const baseFontSize = Math.round(unit * (isPortrait ? 0.037 : 0.034) * lyricScale);
   const minFontSize = Math.round(unit * (isPortrait ? 0.026 : 0.024) * minScaleFactor);
   const isDouyinPortrait = isPortrait && scene.safeAreaPreset === 'douyin';
@@ -45,15 +46,23 @@ export const drawLyrics = (
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  const translation = overlay.lyrics[timeline.activeIndex]?.translation;
-  if (translation) {
+  if (translation && scene.lyricStyle !== 'editorial-kinetic') {
     ctx.save();
-    const fontSize = Math.max(8, Math.min(baseFontSize * 0.7, h * 0.025));
-    ctx.font = '500 ' + fontSize + 'px ' + SERIF_FONT_STACK;
-    ctx.fillStyle = '#fff';
-    ctx.shadowColor = 'rgba(0,0,0,0.90)';
-    ctx.shadowBlur = unit * 0.008;
-    ctx.fillText(translation, centerX, Math.min(h * 0.89, baseY + unit * 0.14), maxLineW);
+    const size = resolveFitFontSize(
+      ctx,
+      translation,
+      500,
+      Math.min(baseFontSize * 0.78, h * 0.031),
+      8,
+      SERIF_FONT_STACK,
+      maxLineW
+    );
+    ctx.font = '500 ' + size + 'px ' + SERIF_FONT_STACK;
+    ctx.fillStyle = '#e9f2f1';
+    ctx.shadowColor = '#000';
+    ctx.shadowBlur = unit * 0.009;
+    ctx.globalAlpha = Math.min(1, Math.max(0, timeline.transitionProgress));
+    ctx.fillText(translation, centerX, baseY + Math.min(h * 0.075, baseFontSize * 0.85 + size * 0.75), maxLineW);
     ctx.restore();
   }
 
@@ -148,7 +157,8 @@ export const drawLyrics = (
       continue;
     }
 
-    const y = baseY + delta * lineStep;
+    const y = baseY + delta * lineStep + (translation && delta > 0 ? h * 0.05 : 0);
+    if (y > h * (isPortrait ? 0.77 : 0.82)) continue;
     const depth = Math.min(1, absDelta);
     const isFocused = absDelta < 0.34;
     const alpha = Math.max(0, (1 - depth * 0.68) * (1 - Math.max(0, absDelta - 1) * 1.8));

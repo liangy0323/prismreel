@@ -44,13 +44,37 @@ export const normalizeNodeGeometry = (kind: Custom3DGeometryKind, source: Record
   }
   if ((kind === 'box' || kind === 'plane') && parameters.width !== undefined && parameters.height !== undefined) {
     const { width, height, depth, ...rest } = parameters;
-    return { ...rest, size: rest.size ?? [width, height, depth ?? 1] };
+    delete parameters.width;
+    delete parameters.height;
+    delete parameters.depth;
+    parameters.size = rest.size ?? [width, height, depth ?? 1];
+  }
+  const size = parameters.size;
+  if (kind === 'plane' && Array.isArray(size) && size.length === 2) parameters.size = [...size, 1];
+  if ((kind === 'box' || kind === 'plane') && Array.isArray(size) && size.length === 3) {
+    const depth: unknown = size[2];
+    if (typeof depth === 'number' && depth >= 0 && depth < 0.005) {
+      parameters.size = [size[0], size[1], kind === 'plane' ? 1 : 0.005];
+    }
   }
   if (kind === 'cylinder' && parameters.radius !== undefined) {
     const { radius, ...rest } = parameters;
     return { ...rest, radiusTop: rest.radiusTop ?? radius, radiusBottom: rest.radiusBottom ?? radius };
   }
   return parameters;
+};
+
+/** 将可明确解释的镜头写法转换为引擎字段，未知类型和冲突字段继续交给白名单检查。 */
+export const normalizeCameraMotion = (raw: unknown): unknown => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const { type, speed, ...rest } = raw as Record<string, unknown>;
+  const mode = typeof type === 'string' ? type.toLowerCase().replace(/[-_ ]/g, '') : '';
+  if (['orbit', 'sloworbit', 'orbiting'].includes(mode) && speed !== undefined && rest.orbitSpeed === undefined)
+    return { ...rest, orbitSpeed: speed };
+  if (['sway', 'float', 'drift', 'slowdrift'].includes(mode) && speed !== undefined && rest.swayFreq === undefined)
+    return { swayAmp: 0.12, ...rest, swayFreq: speed };
+  if (mode === 'static' && (speed === 0 || speed === undefined)) return rest;
+  return raw;
 };
 
 /**

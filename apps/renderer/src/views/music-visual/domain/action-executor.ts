@@ -20,20 +20,36 @@ import type {
   DirectorReflectDiagnostic,
   DirectorToolCall,
   MusicStoryboardSection,
+  MusicVisualIntent,
 } from '@prismreel/shared';
 import type { DirectorActionTraceRow, MusicStageParams, ShaderCompileResult } from '@/types';
 
 import { reduceStage, selectMusicShader } from './scene-reducer';
 
-type Reader = (value: unknown) => boolean;
-const number =
-  (min: number, max: number): Reader =>
-  (v) =>
-    typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
-const oneOf =
-  (values: readonly string[]): Reader =>
-  (v) =>
-    typeof v === 'string' && values.includes(v);
+const labels: Record<string, string> = {
+  set_shader: '选择舞台',
+  set_visual_preset: '选择画面预设',
+  set_custom_shader: '编写自定义着色器',
+  set_custom_3d_scene: '构建三维场景',
+  set_background_image: '设置背景图片',
+  patch_3d_camera: '调整三维镜头',
+  set_palette: '配置氛围色板',
+  set_aspect_ratio: '设置画幅',
+  set_stage_params: '调整舞台参数',
+  set_post_fx: '配置电影后期',
+  set_audio_fx: '配置声场',
+  set_lyrics_style: '设置歌词排版',
+  set_cover_overlay: '调整封面',
+  set_storyboard: '编排情绪分镜',
+};
+export const actionLabel = (name: string) => (Object.hasOwn(labels, name) ? labels[name]! : '检查导演指令');
+type Reader = ((value: unknown) => boolean) & { hint?: string };
+const number = (min: number, max: number): Reader =>
+  Object.assign((v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max, {
+    hint: min + ' 至 ' + max,
+  });
+const oneOf = (values: readonly string[]): Reader =>
+  Object.assign((v: unknown) => typeof v === 'string' && values.includes(v), { hint: values.join('、') });
 const bool: Reader = (v) => typeof v === 'boolean';
 const color: Reader = (v) => typeof v === 'string' && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(v);
 const shape = (args: Record<string, unknown>, rules: Record<string, Reader>): boolean =>
@@ -41,8 +57,17 @@ const shape = (args: Record<string, unknown>, rules: Record<string, Reader>): bo
 const error = (message: string): never => {
   throw new Error(message);
 };
-const fields = <T>(args: Record<string, unknown>, rules: Record<string, Reader>): Partial<T> =>
-  shape(args, rules) ? (args as Partial<T>) : error('一个或多个字段超出工具允许范围。');
+const fields = <T>(args: Record<string, unknown>, rules: Record<string, Reader>): Partial<T> => {
+  if (shape(args, rules)) return args as Partial<T>;
+  const bad = Object.keys(args).filter((key) => !Object.hasOwn(rules, key) || !rules[key]!(args[key]));
+  return error(
+    (bad.length ? '请检查 ' + bad.join('、') : '缺少参数') +
+      '。允许字段为 ' +
+      Object.entries(rules)
+        .map(([key, rule]) => key + (rule.hint ? '（' + rule.hint + '）' : ''))
+        .join('、')
+  );
+};
 const readStoryboard = (raw: unknown): MusicStoryboardSection[] => {
   if (!Array.isArray(raw) || raw.length > 16) return error('分镜最多 16 段。');
   let end = 0;
@@ -66,7 +91,9 @@ const readStoryboard = (raw: unknown): MusicStoryboardSection[] => {
       return error('分镜编号、时间区间、分类或转场无效。');
     }
     let scenePatch: MusicStoryboardSection['scenePatch'] = {};
-    if (patch && typeof patch === 'object' && !Array.isArray(patch)) {
+    if (patch !== undefined && (!patch || typeof patch !== 'object' || Array.isArray(patch)))
+      return error('分镜 patch 必须是对象。');
+    if (patch && Object.keys(patch).length) {
       scenePatch = fields(patch as Record<string, unknown>, { intensity: number(0.2, 1.6), speed: number(0.3, 2) });
     }
     ids.add(id);
@@ -223,34 +250,59 @@ export const reviewStageActions = async (
   output: DirectorModelOutput,
   state: MusicStageParams,
   compile: StageCompile,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  intent: MusicVisualIntent = !state.shaderId ? 'create' : 'edit-inspiration'
 ): Promise<{ draft: MusicStageParams; diagnostics: DirectorReflectDiagnostic[]; trace: DirectorActionTraceRow[] }> => {
   let draft = state;
   const diagnostics: DirectorReflectDiagnostic[] = [];
   const trace: DirectorActionTraceRow[] = [];
+  const blocked = (tool: string) =>
+    intent !== 'edit-inspiration' && (tool === 'set_shader' || tool === 'set_visual_preset');
+  let requestedPreset = false;
+  let authored = false;
   const addDiagnostic = (problem: Omit<DirectorReflectDiagnostic, 'index'>): void => {
     diagnostics.push({ ...problem, index: diagnostics.length + 1 });
   };
 
   for (const rejected of output.rejectedActions ?? []) {
     const { artifactKey, detail, label } = rejected;
+    if (blocked(rejected.tool)) {
+      requestedPreset = true;
+      trace.push({
+        tool: rejected.tool,
+        label: actionLabel(rejected.tool),
+        status: 'rejected',
+        detail: '原创请求不使用内置场景。',
+      });
+      continue;
+    }
     const tool = artifactKey
       ? rejected.tool === MUSIC_SCENE_3D_FENCE
         ? 'set_custom_3d_scene'
         : 'set_custom_shader'
       : rejected.tool;
-    trace.push({ tool, status: 'rejected', label, detail });
+    trace.push({ tool, status: 'rejected', label: actionLabel(tool), detail });
     addDiagnostic({
       kind: artifactKey ? 'artifact-compile' : 'action-validation',
-      tool,
+      tool: Object.hasOwn(labels, tool) ? tool : undefined,
       artifactKey,
       message: detail ?? label,
       repairSource: artifactKey ? output.artifacts?.[artifactKey]?.content.slice(0, 12_000) : undefined,
     });
   }
 
-  const actions = [...output.actions];
+  const actions = output.actions.map((action) => ({ ...action }));
   for (const [key, artifact] of Object.entries(output.artifacts ?? {})) {
+    const matching = actions.find(
+      ({ tool }) => tool === (artifact.fence === MUSIC_SCENE_3D_FENCE ? 'set_custom_3d_scene' : 'set_custom_shader')
+    );
+    if (
+      matching &&
+      key === artifact.fence &&
+      Object.keys(output.artifacts ?? {}).length === 1 &&
+      !Object.hasOwn(output.artifacts ?? {}, String(matching.args.artifactKey))
+    )
+      matching.args = { ...matching.args, artifactKey: key };
     if (actions.some(({ args }) => args.artifactKey === key)) continue;
     if (artifact.fence === MUSIC_SCENE_3D_FENCE)
       actions.push({ tool: 'set_custom_3d_scene', args: { artifactKey: key } });
@@ -260,6 +312,11 @@ export const reviewStageActions = async (
   for (const action of actions) {
     signal?.throwIfAborted();
     const { tool, args } = action;
+    if (blocked(tool)) {
+      requestedPreset = true;
+      trace.push({ tool, label: actionLabel(tool), status: 'rejected', detail: '原创请求不使用内置场景。' });
+      continue;
+    }
     const isShader = tool === 'set_custom_shader';
     const is3d = tool === 'set_custom_3d_scene';
     const defaultFence = isShader ? MUSIC_GLSL_FENCE : MUSIC_SCENE_3D_FENCE;
@@ -299,24 +356,26 @@ export const reviewStageActions = async (
         const source = needsImage ? { ...draft, backgroundImage: await needsImage(imageId) } : draft;
         patch = pureAction(source, action);
       }
+      const providesVisual = is3d || isShader || tool === 'set_background_image';
       const candidate = reduceStage(draft, patch);
       if (is3d || tool === 'patch_3d_camera') {
         const result = await compile.scene(candidate);
         if (!result.ok) error(result.error ?? '3D 试绘失败。');
       }
       signal?.throwIfAborted();
+      if (providesVisual) authored = true;
       const changed = JSON.stringify(candidate) !== JSON.stringify(draft);
       trace.push({
         tool,
         status: changed ? 'applied' : 'skipped',
-        label: tool,
+        label: actionLabel(tool),
         detail: changed ? undefined : '与当前场景一致',
       });
       draft = candidate;
     } catch (reason) {
       signal?.throwIfAborted();
       const message = reason instanceof Error ? reason.message : '场景操作失败。';
-      trace.push({ tool, status: 'rejected', label: tool, detail: message });
+      trace.push({ tool, status: 'rejected', label: actionLabel(tool), detail: message });
       addDiagnostic({
         kind: is3d || isShader ? 'artifact-compile' : 'action-validation',
         tool,
@@ -325,6 +384,12 @@ export const reviewStageActions = async (
         repairSource: artifact?.content.slice(0, 12_000),
       });
     }
+  }
+  if ((intent === 'create' || requestedPreset) && !authored && !diagnostics.some((item) => item.artifactKey)) {
+    const message =
+      '请根据用户构想现场创作，返回一个完整的 glsl 或 scene-3d 围栏，标注 key=visual。仅返回产物，宿主会自动应用。';
+    trace.push({ tool: 'visual', status: 'rejected', label: '缺少原创画面', detail: message });
+    addDiagnostic({ kind: 'artifact-compile', artifactKey: 'visual', message });
   }
   if (output.truncated && !diagnostics.length) addDiagnostic({ kind: 'artifact-compile', message: '模型输出被截断。' });
   return { draft, diagnostics, trace };

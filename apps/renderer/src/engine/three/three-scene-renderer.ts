@@ -99,6 +99,7 @@ export class ThreeSceneRenderer {
   private spec: Custom3DSceneSpec | undefined;
   private validated: Custom3DSceneSpec | null = null;
   private specKey = '';
+  private paletteKey = '';
   private trackTitle = '';
   private artist = '';
 
@@ -444,11 +445,19 @@ export class ThreeSceneRenderer {
     if (!spec) throw new Error('3D 舞台缺少有效的场景描述。');
     const title = meta?.trackTitle ?? '';
     const artist = meta?.artist ?? '';
-    if (this.scene && this.spec === spec && this.trackTitle === title && this.artist === artist) return;
+    const paletteKey = JSON.stringify(scene.palette);
+    if (
+      this.scene &&
+      this.paletteKey === paletteKey &&
+      this.spec === spec &&
+      this.trackTitle === title &&
+      this.artist === artist
+    )
+      return;
     const checked = sanitizeCustom3DScene(spec);
     if (!checked.scene || checked.diagnostics.length)
       throw new Error(checked.diagnostics.join('；') || '3D 模型为空。');
-    const key = JSON.stringify(checked.scene);
+    const key = JSON.stringify(checked.scene) + paletteKey;
     if (this.scene && this.specKey === key && this.trackTitle === title && this.artist === artist) {
       this.spec = spec;
       return;
@@ -464,8 +473,11 @@ export class ThreeSceneRenderer {
       stage.environment = this.getEnvironment(environment?.envPreset ?? 'warm-vinyl');
       stage.environmentIntensity = 0.65;
       if (environment?.fog) {
-        const { color, near, far } = environment.fog;
-        stage.fog = new this.three.Fog(color, near, far);
+        const fog = environment.fog;
+        stage.fog =
+          'density' in fog
+            ? new this.three.FogExp2(fog.color, fog.density)
+            : new this.three.Fog(fog.color, fog.near, fog.far);
       }
       if (environment?.hemisphere) {
         this.hemisphere.color.set(environment.hemisphere.skyColor);
@@ -480,6 +492,7 @@ export class ThreeSceneRenderer {
       this.validated = checked.scene;
       this.spec = spec;
       this.specKey = key;
+      this.paletteKey = paletteKey;
     } catch (error) {
       this.clearScene();
       throw error;

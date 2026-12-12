@@ -80,7 +80,7 @@ export const applySectionPatchToScene = (
       ...(patch.palette ?? {}),
     },
     foregroundMode: patch.foregroundMode ?? baseScene.foregroundMode,
-    lyricStyle: patch.lyricStyle ?? baseScene.lyricStyle,
+    lyricStyle: baseScene.lyricStyle,
     intensity: patch.intensity ?? baseScene.intensity,
     speed: patch.speed ?? baseScene.speed,
     postFx: nextPostFx,
@@ -137,8 +137,6 @@ export const buildRuleBasedStoryboard = (
   const preChorusShader: BuiltinMusicShaderId = baseBuiltin === 'cosmic-nebula' ? 'molten-obsidian' : 'cosmic-nebula';
   const bridgeShader: BuiltinMusicShaderId = baseBuiltin === 'velvet-bokeh' ? 'prism-aurora' : 'velvet-bokeh';
 
-  const preserveHiddenLyrics = baseScene.lyricStyle === 'hidden';
-
   const sections: MusicStoryboardSection[] = detectedSections.map((seg) => {
     let patch: MusicStoryboardSectionPatch;
     let transition: MusicStoryboardSection['transition'];
@@ -150,7 +148,7 @@ export const buildRuleBasedStoryboard = (
           shaderId: baseBuiltin,
           palette: { ...baseScene.palette },
           foregroundMode: baseScene.foregroundMode,
-          lyricStyle: preserveHiddenLyrics ? 'hidden' : 'cinema-line',
+
           intensity: 0.78,
           speed: 0.78,
           postFxPreset: 'cinema',
@@ -163,7 +161,7 @@ export const buildRuleBasedStoryboard = (
           shaderId: preChorusShader,
           palette: pickPalette(),
           foregroundMode: 'sound-rail',
-          lyricStyle: preserveHiddenLyrics ? 'hidden' : 'focus-depth',
+
           intensity: 1.18,
           speed: 1.12,
           postFxPreset: 'cinema',
@@ -176,7 +174,7 @@ export const buildRuleBasedStoryboard = (
           shaderId: chorusShader,
           palette: pickPalette(),
           foregroundMode: 'minimal-cinema',
-          lyricStyle: preserveHiddenLyrics ? 'hidden' : 'editorial-kinetic',
+
           intensity: 1.45,
           speed: 1.28,
           postFxPreset: 'live-punch',
@@ -189,7 +187,7 @@ export const buildRuleBasedStoryboard = (
           shaderId: bridgeShader,
           palette: pickPalette(),
           foregroundMode: 'vinyl-disc',
-          lyricStyle: preserveHiddenLyrics ? 'hidden' : 'focus-depth',
+
           intensity: 0.88,
           speed: 0.84,
           postFxPreset: 'cinema',
@@ -202,7 +200,7 @@ export const buildRuleBasedStoryboard = (
           shaderId: baseBuiltin,
           palette: { ...baseScene.palette },
           foregroundMode: baseScene.foregroundMode,
-          lyricStyle: preserveHiddenLyrics ? 'hidden' : 'cinema-line',
+
           intensity: 0.72,
           speed: 0.72,
           postFxPreset: 'cinema',
@@ -215,7 +213,7 @@ export const buildRuleBasedStoryboard = (
           shaderId: verseShader,
           palette: pickPalette(),
           foregroundMode: baseScene.foregroundMode,
-          lyricStyle: preserveHiddenLyrics ? 'hidden' : 'focus-depth',
+
           intensity: 1.02,
           speed: 0.96,
           postFxPreset: 'cinema',

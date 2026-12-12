@@ -403,7 +403,7 @@ export const sampleAnalyzedAudioFrame = (
   const beat = lerp(track.beatTrack);
   const pan = options.enable8D
     ? animated
-      ? Math.sin(safeTime * Math.PI * 2 * panSpeedHz) * 0.86
+      ? Math.sin(safeTime * Math.PI * 2 * panSpeedHz) * (options.spatialPanDepth ?? 0.86)
       : Math.sin(safeTime * Math.PI * 2 * panSpeedHz) * 0.55
     : 0;
 

@@ -39,20 +39,27 @@ export const runAgentTurn = async <State>(input: {
     signal.throwIfAborted();
     const repairable = checked.diagnostics.filter(({ tool, artifactKey }) => Boolean(tool || artifactKey));
     if (!repairable.length) break;
-    final = await transport(
-      {
-        type: 'studio-reflect',
-        requestId: crypto.randomUUID(),
-        studioId: request.studioId,
-        modelId: request.modelId,
-        originalPrompt: request.prompt,
-        context: buildRepairContext(checked.draft),
-        attempt,
-        diagnostics: repairable,
-      },
-      signal,
-      onEvent
-    );
+    try {
+      final = await transport(
+        {
+          type: 'studio-reflect',
+          requestId: crypto.randomUUID(),
+          studioId: request.studioId,
+          modelId: request.modelId,
+          originalPrompt: request.prompt,
+          context: buildRepairContext(checked.draft),
+          attempt,
+          diagnostics: repairable,
+        },
+        signal,
+        onEvent
+      );
+    } catch {
+      signal.throwIfAborted();
+      // 即使反思请求中断，也将已验证草稿和未解诊断交还工坊，由工坊决定受影响的范围。
+      onEvent({ type: 'status', requestId: request.requestId, message: '修复请求中断，正在核对已完成的内容。' });
+      break;
+    }
     signal.throwIfAborted();
     if (!final.output.actions.length && !Object.keys(final.output.artifacts ?? {}).length) continue;
     const updated = await review(final.output, checked.draft);

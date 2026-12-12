@@ -165,6 +165,7 @@ export async function auditDirectorRaces({ waitFor, getVisible, click, clickText
   document
     .querySelector('.app-sidebar__recent-item--active')
     .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+  await clickText('.app-sidebar__menu button', '删除作品');
   await clickText('[role="dialog"] button', '删除');
   await waitFor(
     async () => !(await api.getProject(temp.id)) && document.querySelector('.create-hub'),

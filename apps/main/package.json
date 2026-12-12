@@ -13,7 +13,8 @@
     "@prismreel/preload": "workspace:*",
     "@prismreel/shared": "workspace:*",
     "electron-store": "catalog:",
-    "ffmpeg-static": "catalog:"
+    "ffmpeg-static": "catalog:",
+    "music-metadata": "catalog:"
   },
   "devDependencies": {
     "electron": "catalog:",

@@ -33,6 +33,7 @@ catalog:
   lint-staged: 17.0.7
   markdown-it-ts: 1.1.8
   morphdom: 2.7.8
+  music-metadata: 13.2.2
   pinia: 4.1.0
   prettier: 3.8.3
   sass: 1.108.2

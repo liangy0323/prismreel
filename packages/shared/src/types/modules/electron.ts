@@ -234,6 +234,7 @@ export interface ExportAudioOptions {
    * mode 为 source-file 时的本地音频绝对路径（受音频后缀白名单校验）
    */
   sourcePath?: string;
+  sourceAsset?: { projectId: string; audioId: string };
 
   /**
    * mode 为 source-file 时的裁剪入点（秒）
@@ -391,7 +392,7 @@ export interface ThemeAPI {
   setMode: (mode: ThemeMode) => Promise<void>;
 
   /**
-   * 读取已持久化的品牌强调色标识，缺失时回退为默认翡翠绿。
+   * 读取已持久化的品牌强调色标识，缺失时回退为默认棱镜青。
    */
   getAccent: () => Promise<ThemeAccent>;
 

@@ -1,5 +1,5 @@
 import type { EngineAudioFrame } from '@/types';
-import { MONO_FONT_STACK } from './foreground-utils';
+import { SANS_FONT_STACK } from './foreground-utils';
 
 /**
  * 绘制顶部 8D 空间声像实时游标轨（L —●— R），让观众“看见”8D 声场流动
@@ -56,7 +56,7 @@ export const drawSpatialPanRail = (
 
   // 左右声道标识
   const fontSize = Math.round(unit * 0.017);
-  ctx.font = `600 ${fontSize}px ${MONO_FONT_STACK}`;
+  ctx.font = `600 ${fontSize}px ${SANS_FONT_STACK}`;
   ctx.textBaseline = 'middle';
   ctx.fillStyle = clampedPan < -0.25 ? accent : 'rgba(236, 244, 240, 0.52)';
   ctx.textAlign = 'right';

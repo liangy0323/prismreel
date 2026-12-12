@@ -107,8 +107,8 @@ export async function auditWorkspace({ waitFor, getVisible, click, clickText }) 
   ];
   const twice = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   for (let cycle = 0; cycle < 2; cycle++) {
-    for (const [name, group] of scenes) {
-      const picker = document.querySelectorAll('.controls-visual .base-select__trigger')[group];
+    for (const [name] of scenes) {
+      const picker = document.querySelectorAll('.controls-visual .base-select__trigger')[0];
       picker.click();
       await clickText('[role="option"]', name);
       await twice();
@@ -120,6 +120,7 @@ export async function auditWorkspace({ waitFor, getVisible, click, clickText }) 
   }
   const active = await getVisible('.app-sidebar__recent-item--active');
   active.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  await clickText('.app-sidebar__menu button', '删除作品');
   await clickText('[role="dialog"] button', '删除');
   await getVisible('.create-hub');
   await waitFor(

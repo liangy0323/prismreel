@@ -242,6 +242,7 @@ export class MusicProjectService {
 
   async saveTemplate(projectId: string, title: string): Promise<MusicTemplateSummary> {
     const record = this.requireProject(projectId);
+    if (!record.stage?.shaderId) throw new Error('请先生成画面或手动选择舞台。');
     const template = { id: 'tpl-' + randomUUID(), title: checkText(title, 512), createdAt: Date.now() };
     await this.withAssetCopy(projectId, template.id, () => {
       this.db

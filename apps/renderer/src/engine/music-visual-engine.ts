@@ -40,6 +40,10 @@ export class MusicVisualEngine {
   /**
    * 在绘制第一帧前装入当前舞台与转场所需的离屏渲染器。
    */
+  public clearScene(): void {
+    this.bgRenderer.clearScene();
+  }
+
   public prepareScene(scene: MusicVisualScene, transition?: ShaderTransitionSpec | null): Promise<void> {
     return this.bgRenderer.prepareScene(scene, transition);
   }
@@ -155,7 +159,7 @@ export class MusicVisualEngine {
     // 采样前临时剥离旧封面，确保测量的是真实背景着色器与排版构图
     const probeScene: MusicVisualScene = scene.cover ? { ...scene, cover: { ...scene.cover, enabled: false } } : scene;
     const probeOverlay: ForegroundOverlayContext = { ...overlay, coverImage: null };
-    this.renderAt(timeSec, audioFrame, probeScene, probeOverlay, Math.min(1, devicePixelRatio));
+    if (!this.renderAt(timeSec, audioFrame, probeScene, probeOverlay, Math.min(1, devicePixelRatio))) return null;
     return sampleStageCompositionMetrics(this.bgCanvas, this.fgCanvas);
   }
 

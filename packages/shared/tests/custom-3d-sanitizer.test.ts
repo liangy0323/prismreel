@@ -33,3 +33,27 @@ it('标出越界、资源地址、保留键及循环结构的字段路径', () =
   expect(validateMusicFragment(shader + 'void main(){ outColor = vec4(1.); }')).toBeUndefined();
   expect(validateMusicFragment(shader + 'void main(){ while(true){} }')).toContain('循环');
 });
+
+it('规范化生成模型的雾密度、环绕镜头和零厚度平面，持久化后再次校验无损', () => {
+  const result = sanitizeCustom3DScene({
+    environment: { preset: 'soft-dusk', fog: { color: '#112233', density: 0.03 } },
+    camera: { motion: { type: 'orbit', speed: 0.2 } },
+    nodes: [{ kind: 'sphere' }, { kind: 'cone' }, { kind: 'box' }, { kind: 'plane', geometry: { size: [6, 6, 0] } }],
+  });
+  expect(result.diagnostics).toEqual([]);
+  expect(result.scene?.environment).toMatchObject({ envPreset: 'soft-dusk', fog: { color: '#112233', density: 0.03 } });
+  expect(result.scene?.camera?.motion).toEqual({ orbitSpeed: 0.2 });
+  expect(result.scene?.nodes[3]).toMatchObject({ geometry: { size: [6, 6, 1] } });
+  expect(sanitizeCustom3DScene(result.scene)).toEqual(result);
+});
+
+it('不吞掉歧义环境参数、未知运动和越界值', () => {
+  const result = sanitizeCustom3DScene({
+    environment: { envPreset: 'cool-neon', preset: 'soft-dusk', fog: { density: -1 } },
+    camera: { motion: { type: 'script', speed: 99 } },
+    nodes: [{ kind: 'box', geometry: { size: [6, 6, 900] } }],
+  });
+  const details = result.diagnostics.join('\n');
+  for (const field of ['environment.preset', 'fog.density', 'motion.type', 'geometry.size[2]'])
+    expect(details).toContain(field);
+});

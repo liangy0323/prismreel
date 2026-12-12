@@ -34,6 +34,7 @@ export interface MusicStageCover {
   enabled: boolean;
   source: MusicCoverSource;
   assetId?: string;
+  candidateId?: string;
   dataUrl: string;
   title: string;
   attribution?: string;
@@ -52,7 +53,8 @@ export interface MusicStageCover {
  */
 export interface MusicStageParams {
   aspectRatio: AspectRatio;
-  shaderId: MusicVisualShaderId;
+  /** 原创工程在首次生成或手动选择画面前为 null。 */
+  shaderId: MusicVisualShaderId | null;
   customFragmentShader?: string;
   custom3dScene?: Custom3DSceneSpec;
   camera3dPatch?: Custom3DCameraPatch;
@@ -64,6 +66,7 @@ export interface MusicStageParams {
   exposure: number;
   vignette: number;
   enableLyricGuard: boolean;
+  lyricsCleared?: boolean;
   lyricStyle: MusicVisualLyricStyle;
   lyricScale: number;
   lyricOffsetSec: number;
@@ -71,6 +74,8 @@ export interface MusicStageParams {
   palette: MusicScenePalette;
   trackTitle: string;
   artist: string;
+  manualTrackTitle?: boolean;
+  manualArtist?: boolean;
   channelWatermark: string;
   audioFxPreset: MusicAudioFxPreset;
   audioFxIntensity: number;
@@ -78,6 +83,9 @@ export interface MusicStageParams {
   postFx: MusicPostFxConfig;
   cover: MusicStageCover;
 }
+
+/** 区分提示词原创、原创续改和灵感作品编辑。 */
+export type MusicVisualIntent = 'create' | 'edit-original' | 'edit-inspiration';
 
 /**
  * 新建工程时由起手页或灵感卡提供的元数据。
@@ -166,6 +174,7 @@ export interface MusicProjectsAPI {
   listProjects(): Promise<MusicProjectSummary[]>;
   getProject(id: string): Promise<MusicProjectRecord | null>;
   createProject(input: CreateMusicProjectInput): Promise<MusicProjectRecord>;
+  flushBeforeUnload(id: string, patch: MusicProjectPatch): boolean;
   saveProject(id: string, patch: MusicProjectPatch): Promise<MusicProjectRecord>;
   deleteProject(id: string): Promise<void>;
   listMessages(projectId: string): Promise<MusicProjectMessage[]>;

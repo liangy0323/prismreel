@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { stripLocalPathsFromText } from '@prismreel/shared';
 import SettingsDialog from '@/components/business/settings-dialog/index.vue';
 import { INSPIRATION_DEMO_LIST, STUDIO_CARD_LIST, STUDIO_NAV_LIST } from '@/data/showcase';
 import { createInspirationStage } from '@/data/music-inspirations';
@@ -33,17 +34,21 @@ const meta = computed(() => {
   return session ? '音乐视效 · ' + session.aspectRatio : route.name === 'music-studio' ? '创作预览' : '本地优先';
 });
 
+let navigation = 0;
 const enterStudio = (): void => {
+  navigation++;
   void router.push({ name: 'music-studio' });
 };
 const enterHub = (): void => {
+  navigation++;
   void router.push({ name: 'create-hub' });
 };
-let navigation = 0;
 const openSession = async (id: string) => {
   const request = ++navigation;
+  if (activeSession.value?.id === id) return;
   await projects.hydrate(id);
-  if (request === navigation) await router.push({ name: 'music-editor', params: { sessionId: id } });
+  if (request === navigation && sessions.value.some((item) => item.id === id))
+    await router.push({ name: 'music-editor', params: { sessionId: id } });
 };
 const removeProject = async (id: string) => {
   if (
@@ -65,13 +70,15 @@ const removeProject = async (id: string) => {
 const updateSessionAspectRatio = (id: string, aspectRatio: AspectRatio) => projects.replace(id, { aspectRatio });
 const saveSessionDraft = (id: string, draft: MusicSessionDraft) => projects.replace(id, { draft });
 const createSession = async (payload: ComposerSubmitPayload & { aspectRatio: AspectRatio }) => {
+  const request = ++navigation;
   try {
-    const title = payload.prompt.length > 18 ? payload.prompt.slice(0, 18) + '…' : payload.prompt;
+    const clean = stripLocalPathsFromText(payload.prompt) || '音乐视效';
+    const title = clean.length > 18 ? clean.slice(0, 18) + '…' : clean;
     const id = await projects.create(
       { title, prompt: payload.prompt, aspectRatio: payload.aspectRatio, modelId: payload.modelId },
       payload.attachments
     );
-    await router.push({ name: 'music-editor', params: { sessionId: id } });
+    if (request === navigation) await router.push({ name: 'music-editor', params: { sessionId: id } });
   } catch (error) {
     projects.report(error);
   }
@@ -79,6 +86,7 @@ const createSession = async (payload: ComposerSubmitPayload & { aspectRatio: Asp
 const openDemo = async (id: string) => {
   const demo = INSPIRATION_DEMO_LIST.find((item) => item.id === id);
   if (!demo) return;
+  const request = ++navigation;
   try {
     const projectId = await projects.create({
       title: demo.title,
@@ -86,7 +94,7 @@ const openDemo = async (id: string) => {
       stage: createInspirationStage(id, demo.title),
       inspirationNote: demo.directorNote,
     });
-    await router.push({ name: 'music-editor', params: { sessionId: projectId } });
+    if (request === navigation) await router.push({ name: 'music-editor', params: { sessionId: projectId } });
   } catch (error) {
     projects.report(error);
   }
@@ -143,15 +151,6 @@ onBeforeUnmount(update.disposeUpdateBridge);
         :key="activeSession.id"
         :session="activeSession"
         @save-draft="saveSessionDraft"
-        @audio-id-change="
-          (audioId: string) => {
-            if (activeSession) {
-              const id = activeSession.id;
-              projects.replace(id, { audioId });
-              void projects.save(id, { audioId }).catch(projects.report);
-            }
-          }
-        "
         @aspect-ratio-change="updateSessionAspectRatio"
       />
     </router-view>

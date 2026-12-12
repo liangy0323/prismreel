@@ -9,8 +9,12 @@ import {
 import type { StudioDirectorDefinition } from '@/types';
 
 import { formatMusicContext } from './context-formatter';
-import { glslSpec, musicInstructions, threeSceneSpec } from './instructions';
+import { glslSpec, musicInstructions, originalInstructions, threeSceneSpec } from './instructions';
 import { musicTools } from './tools';
+
+const originalTools = Object.fromEntries(
+  Object.entries(musicTools).filter(([name]) => name !== 'set_shader' && name !== 'set_visual_preset')
+);
 
 /**
  * 音乐视效工坊在既有编排器中的独立声明。
@@ -21,6 +25,13 @@ export const musicVisualDirector: StudioDirectorDefinition = {
   role: '你是音乐舞台和动态场景导演。通过受控场景数据或 GLSL 创作有主题的画面。',
   instructions: musicInstructions,
   tools: musicTools,
+  configureTurn: ({ visualIntent }) => {
+    if (visualIntent === 'edit-inspiration') return { tools: musicTools, instructions: musicInstructions };
+    return {
+      tools: originalTools,
+      instructions: originalInstructions(visualIntent === 'create'),
+    };
+  },
   artifactFences: [
     { name: MUSIC_GLSL_FENCE, description: glslSpec },
     { name: MUSIC_SCENE_3D_FENCE, description: threeSceneSpec },

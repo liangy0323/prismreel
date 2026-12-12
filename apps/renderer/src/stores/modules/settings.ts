@@ -47,6 +47,7 @@ export const useSettingsStore = defineStore('settings', () => {
     isPickingDirectory.value = true;
     try {
       const info = await api.pickDirectory();
+      if (info.error) throw new Error(info.error);
       applyDirectory(info);
       return !info.canceled;
     } finally {

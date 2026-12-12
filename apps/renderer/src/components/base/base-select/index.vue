@@ -435,7 +435,7 @@ defineExpose({
                 </div>
               </template>
               <div v-else class="base-select-dropdown__empty">
-                <slot name="empty">{{ props.emptyText }}</slot>
+                <slot name="empty" :close="closeDropdown">{{ props.emptyText }}</slot>
               </div>
             </div>
           </base-scrollbar>

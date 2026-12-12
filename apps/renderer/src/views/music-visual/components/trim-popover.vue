@@ -54,16 +54,18 @@ const clipPresets: readonly { id: string; label: string; sec: number | null }[] 
 type DragMode = 'start' | 'end' | 'move' | 'scrub' | null;
 
 let dragMode: DragMode = null;
+const dragTrim = shallowRef<AudioTrimRange | null>(null);
+const displayTrim = computed(() => dragTrim.value ?? props.trim);
 let dragOriginX = 0;
 let dragStart0 = 0;
 let dragEnd0 = 0;
 
 const safeDuration = computed(() => Math.max(0.001, props.durationSec));
 const effectiveStartSec = computed(() =>
-  Math.min(Math.max(0, safeDuration.value - 1), Math.max(0, props.trim.startSec))
+  Math.min(Math.max(0, safeDuration.value - 1), Math.max(0, displayTrim.value.startSec))
 );
 const effectiveEndSec = computed(() =>
-  Math.min(safeDuration.value, Math.max(effectiveStartSec.value + 1, props.trim.endSec || safeDuration.value))
+  Math.min(safeDuration.value, Math.max(effectiveStartSec.value + 1, displayTrim.value.endSec || safeDuration.value))
 );
 const startPct = computed(() => (effectiveStartSec.value / safeDuration.value) * 100);
 const endPct = computed(() => (effectiveEndSec.value / safeDuration.value) * 100);
@@ -171,16 +173,14 @@ const handlePointerMove = (event: PointerEvent): void => {
 
   if (dragMode === 'start') {
     const nextStart = Math.round(Math.max(0, Math.min(dragEnd0 - minSpan, dragStart0 + dxSec)) * 10) / 10;
-    emit('update:trim', { ...props.trim, startSec: nextStart, endSec: dragEnd0 });
-    emit('seek', nextStart);
+    dragTrim.value = { ...props.trim, startSec: nextStart, endSec: dragEnd0 };
     return;
   }
 
   if (dragMode === 'end') {
     const nextEnd =
       Math.round(Math.min(safeDuration.value, Math.max(dragStart0 + minSpan, dragEnd0 + dxSec)) * 10) / 10;
-    emit('update:trim', { ...props.trim, startSec: dragStart0, endSec: nextEnd });
-    emit('seek', Math.max(dragStart0, nextEnd - 1.5));
+    dragTrim.value = { ...props.trim, startSec: dragStart0, endSec: nextEnd };
     return;
   }
 
@@ -188,8 +188,7 @@ const handlePointerMove = (event: PointerEvent): void => {
     const span = dragEnd0 - dragStart0;
     const nextStart = Math.round(Math.max(0, Math.min(safeDuration.value - span, dragStart0 + dxSec)) * 10) / 10;
     const nextEnd = Math.round(Math.min(safeDuration.value, nextStart + span) * 10) / 10;
-    emit('update:trim', { ...props.trim, startSec: nextStart, endSec: nextEnd });
-    emit('seek', nextStart);
+    dragTrim.value = { ...props.trim, startSec: nextStart, endSec: nextEnd };
     return;
   }
 
@@ -199,8 +198,15 @@ const handlePointerMove = (event: PointerEvent): void => {
   }
 };
 
-const handlePointerUp = (): void => {
+const handlePointerUp = (event: PointerEvent): void => {
+  const range = dragTrim.value;
+  const end = dragMode === 'end';
+  dragTrim.value = null;
   dragMode = null;
+  if (range && event.type !== 'pointercancel') {
+    emit('update:trim', range);
+    void nextTick(() => emit('seek', end ? Math.max(range.startSec, range.endSec - 1.5) : range.startSec));
+  }
 };
 
 const handleApplyPreset = (windowSec: number | null): void => {
@@ -208,7 +214,7 @@ const handleApplyPreset = (windowSec: number | null): void => {
     emit('update:trim', {
       ...props.trim,
       startSec: 0,
-      endSec: Math.round(safeDuration.value * 10) / 10,
+      endSec: safeDuration.value,
     });
     emit('seek', 0);
     return;

@@ -1,5 +1,5 @@
 import type { EngineAudioFrame } from '@/types';
-import { MONO_FONT_STACK, formatClockTime } from './foreground-utils';
+import { SANS_FONT_STACK, formatClockTime } from './foreground-utils';
 
 /**
  * 绘制底部极细裁剪区间进度条与克制时间码
@@ -13,9 +13,10 @@ export const drawProgressTrack = (
   h: number,
   unit: number,
   accent: string,
-  isPortrait: boolean
+  isPortrait: boolean,
+  rate = 1
 ): void => {
-  const clipSpan = Math.max(1, audio.trimEndSec - audio.trimStartSec);
+  const clipSpan = Math.max(0.001, audio.trimEndSec - audio.trimStartSec);
   const elapsedInClip = Math.min(clipSpan, Math.max(0, timeSec - audio.trimStartSec));
   const progress = elapsedInClip / clipSpan;
 
@@ -38,13 +39,13 @@ export const drawProgressTrack = (
   ctx.fill();
 
   const clockSize = Math.round(unit * 0.017);
-  ctx.font = `500 ${clockSize}px ${MONO_FONT_STACK}`;
+  ctx.font = `500 ${clockSize}px ${SANS_FONT_STACK}`;
   ctx.fillStyle = 'rgba(232, 240, 236, 0.54)';
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
-  ctx.fillText(formatClockTime(elapsedInClip), barX, barY + 8);
+  ctx.fillText(formatClockTime(elapsedInClip / rate), barX, barY + 8);
 
   ctx.textAlign = 'right';
-  ctx.fillText(formatClockTime(clipSpan), barX + barW, barY + 8);
+  ctx.fillText(formatClockTime(clipSpan / rate), barX + barW, barY + 8);
   ctx.restore();
 };

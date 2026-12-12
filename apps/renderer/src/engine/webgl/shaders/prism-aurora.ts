@@ -66,9 +66,7 @@ void main() {
   float orb = exp(-length(uv - vec2(uPan * 0.42, 0.08)) * 2.3);
   col += uC2 * orb * (0.34 + uBass * 0.42 + uBeat * 0.16);
 
-  float vig = smoothstep(1.35, 0.2, length(uv * vec2(0.85, 1.0)));
-  col *= (0.42 + 0.58 * vig) * uBright;
-  col += (hash(gl_FragCoord.xy + fract(uTime) * 53.0) - 0.5) * 0.025;
+  col *= uBright;
   col = col / (col + vec3(0.88));
   outColor = vec4(col, 1.0);
 }`;

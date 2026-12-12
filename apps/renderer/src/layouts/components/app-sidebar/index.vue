@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Compass, PanelLeftClose, PanelLeftOpen, Settings } from '@lucide/vue';
+import { MoreHorizontal, Trash2, Compass, PanelLeftClose, PanelLeftOpen, Settings } from '@lucide/vue';
 
 import prismreelLogo from '@/assets/images/prismreel.svg';
 import type { ActiveViewTarget, RecentProjectItem, StudioNavItem } from '@/layouts/types';
@@ -78,6 +78,56 @@ const handleToggleCollapse = (): void => {
 const handleOpenSettings = (): void => {
   emits('open-settings');
 };
+const menu = ref<{ id: string; left: number; top: number }>();
+const menuButton = useTemplateRef<HTMLButtonElement>('menuButton');
+let trigger: HTMLElement | undefined;
+const closeMenu = (focus = false) => {
+  menu.value = undefined;
+  if (focus) trigger?.focus();
+};
+const openMenu = (event: MouseEvent, id: string) => {
+  if (menu.value?.id === id && event.type === 'click') {
+    closeMenu(true);
+    return;
+  }
+  const current = event.currentTarget as HTMLElement;
+  trigger = current.querySelector<HTMLElement>('.app-sidebar__more') ?? current;
+  const rect = trigger.getBoundingClientRect();
+  menu.value = {
+    id,
+    left: Math.max(8, Math.min(window.innerWidth - 158, rect.right - 144)),
+    top: Math.min(window.innerHeight - 60, rect.bottom + 4),
+  };
+  void nextTick(() => menuButton.value?.focus());
+};
+const dismiss = (event: Event) => {
+  if (event.target instanceof Element && !event.target.closest('.app-sidebar__menu,.app-sidebar__more')) closeMenu();
+};
+const escape = (event: KeyboardEvent) => {
+  if (menu.value && event.key === 'Escape') {
+    event.preventDefault();
+    closeMenu(true);
+  }
+};
+const removeSelected = () => {
+  const id = menu.value?.id;
+  closeMenu();
+  if (id) emits('delete-project', id);
+};
+onMounted(() => {
+  document.addEventListener('pointerdown', dismiss, true);
+  document.addEventListener('focusin', dismiss);
+  document.addEventListener('keydown', escape);
+  window.addEventListener('resize', dismiss);
+  document.addEventListener('scroll', dismiss, true);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', dismiss, true);
+  document.removeEventListener('focusin', dismiss);
+  document.removeEventListener('keydown', escape);
+  window.removeEventListener('resize', dismiss);
+  document.removeEventListener('scroll', dismiss, true);
+});
 </script>
 
 <template>
@@ -156,15 +206,34 @@ const handleOpenSettings = (): void => {
           class="app-sidebar__recent-item"
           :class="{ 'app-sidebar__recent-item--active': isProjectActive(project.id) }"
           @click="handleSelectProject(project.id)"
-          title="右键删除作品"
-          @contextmenu.prevent="emits('delete-project', project.id)"
+          tabindex="0"
+          @keydown.enter.self.prevent="handleSelectProject(project.id)"
+          :data-open="menu?.id === project.id"
+          @contextmenu.prevent="openMenu($event, project.id)"
         >
           <span class="app-sidebar__recent-title">{{ project.title }}</span>
           <span class="app-sidebar__recent-meta u-tabular">{{ project.aspectRatio }}</span>
+          <button
+            class="app-sidebar__more"
+            type="button"
+            :aria-label="'更多操作 ' + project.title"
+            aria-haspopup="menu"
+            :aria-expanded="menu?.id === project.id"
+            @click.stop="openMenu($event, project.id)"
+          >
+            <more-horizontal :size="16" />
+          </button>
         </div>
       </section>
     </nav>
 
+    <teleport to="body"
+      ><div v-if="menu" role="menu" class="app-sidebar__menu" :style="{ top: menu.top + 'px', left: menu.left + 'px' }">
+        <button type="button" role="menuitem" ref="menuButton" @click.stop="removeSelected">
+          <trash2 :size="15" />删除作品
+        </button>
+      </div></teleport
+    >
     <div class="app-sidebar__footer">
       <div
         class="app-sidebar__foot-item"

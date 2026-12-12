@@ -118,6 +118,10 @@ export interface StudioDirectorDefinition {
    * 工坊特有的操作和表达约束。
    */
   instructions?: readonly string[];
+  /** 为本轮及其修复选择工坊允许公开与执行的工具和规则。 */
+  configureTurn?: (
+    context: Readonly<Record<string, unknown>>
+  ) => Pick<StudioDirectorDefinition, 'tools' | 'instructions'>;
   /**
    * 按工具名索引的说明与参数约定。
    */

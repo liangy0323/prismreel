@@ -74,13 +74,14 @@ export const createTurnOrchestrator = ({
 }: { registry?: StudioDirectorRegistry; streamLlm?: StreamLlm; now?: () => number } = {}) => {
   const runTurn = async (
     request: StudioTurnRequest | StudioReflectRequest,
-    studio: StudioDirectorDefinition,
+    definition: StudioDirectorDefinition,
     credentials: ResolvedModelCredentials,
     signal: AbortSignal,
     send: Send,
     status: ReportStage,
     startedAt: number
   ): Promise<StudioTurnResult> => {
+    const studio = { ...definition, ...definition.configureTurn?.(request.context ?? {}) };
     const reflecting = request.type === 'studio-reflect';
     status(reflecting ? 'reflecting' : 'thinking', reflecting ? '正在修正宿主拒绝的内容。' : '正在构思本轮回复。');
 

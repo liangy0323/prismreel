@@ -1,6 +1,8 @@
+import { registerExportSource } from '@/core/export-source';
+import { locateAudio } from './audio-service';
 import { IPC_CHANNELS } from '@prismreel/shared';
 import { getDatabase } from '@/core/database-service';
-import { handleRendererRequest } from '@/ipc/renderer';
+import { handleFinalSave, handleRendererRequest } from '@/ipc/renderer';
 import { cleanupProjectImageAssets, copyProjectAssets } from './asset-service';
 import { registerMusicAssetHandlers } from './asset-ipc';
 import { MusicProjectService } from './project-service';
@@ -9,6 +11,7 @@ import { MusicProjectService } from './project-service';
  * 先恢复上次中断的文件清理，再受理本次运行期间的工作台请求。
  */
 export const registerMusicVisualHandlers = (): void => {
+  registerExportSource(async (ref) => (await locateAudio(ref)).path);
   const service = new MusicProjectService(getDatabase, {
     copy: copyProjectAssets,
     remove: cleanupProjectImageAssets,
@@ -26,6 +29,7 @@ export const registerMusicVisualHandlers = (): void => {
   register('MUSIC_PROJECT_LIST', service.listProjects.bind(service));
   register('MUSIC_PROJECT_GET', service.getProject.bind(service));
   register('MUSIC_PROJECT_CREATE', service.createProject.bind(service));
+  handleFinalSave(IPC_CHANNELS.MUSIC_PROJECT_SAVE, service.saveProject.bind(service));
   register('MUSIC_PROJECT_SAVE', service.saveProject.bind(service));
   register('MUSIC_PROJECT_DELETE', service.deleteProject.bind(service));
   register('MUSIC_MESSAGE_LIST', service.listMessages.bind(service));
@@ -37,5 +41,5 @@ export const registerMusicVisualHandlers = (): void => {
   register('MUSIC_TEMPLATE_SAVE', service.saveTemplate.bind(service));
   register('MUSIC_TEMPLATE_APPLY', service.applyTemplate.bind(service));
   register('MUSIC_TEMPLATE_DELETE', service.deleteTemplate.bind(service));
-  registerMusicAssetHandlers((id) => service.hasProject(id));
+  registerMusicAssetHandlers((id) => service.hasProject(id), ready);
 };

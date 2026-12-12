@@ -41,18 +41,34 @@ export const findId3Terminator = (bytes: Uint8Array, startOffset: number, encodi
 /**
  * 解析 MP3 内嵌 ID3v2.3 / ID3v2.4 `APIC` 专辑封面帧（优先选取 Front Cover 类型 0x03）
  */
-export const extractId3v2Cover = (buf: Uint8Array): ExtractedEmbeddedCover | null => {
+const restoreId3Bytes = (source: Uint8Array) => {
+  const bytes = new Uint8Array(source.length);
+  let n = 0;
+  for (let i = 0; i < source.length; i++) {
+    bytes[n++] = source[i]!;
+    if (source[i] === 255 && source[i + 1] === 0) i++;
+  }
+  return bytes.subarray(0, n);
+};
+export const extractId3v2Cover = (input: Uint8Array): ExtractedEmbeddedCover | null => {
+  let buf = input;
   if (buf.length < 10 || buf[0] !== 0x49 || buf[1] !== 0x44 || buf[2] !== 0x33) {
     return null;
   }
   const majorVersion = buf[3]!;
-  if (majorVersion !== 3 && majorVersion !== 4) {
+  if (majorVersion !== 2 && majorVersion !== 3 && majorVersion !== 4) {
     return null;
   }
 
   const flags = buf[5]!;
   const tagSize = readSynchsafeInt(buf, 6);
-  const tagEnd = Math.min(buf.length, 10 + tagSize);
+  let tagEnd = Math.min(buf.length, 10 + tagSize);
+  if (majorVersion < 4 && flags & 128) {
+    buf = restoreId3Bytes(buf.subarray(0, tagEnd));
+    tagEnd = buf.length;
+  }
+  const legacy = majorVersion === 2;
+  const header = legacy ? 6 : 10;
   let cursor = 10;
 
   if ((flags & 0x40) !== 0 && cursor + 4 <= tagEnd) {
@@ -62,25 +78,29 @@ export const extractId3v2Cover = (buf: Uint8Array): ExtractedEmbeddedCover | nul
 
   let fallbackCover: ExtractedEmbeddedCover | null = null;
 
-  while (cursor + 10 <= tagEnd) {
-    const frameId = String.fromCharCode(buf[cursor]!, buf[cursor + 1]!, buf[cursor + 2]!, buf[cursor + 3]!);
-    if (!/^[A-Z0-9]{4}$/.test(frameId)) {
-      break;
-    }
-
-    const frameSize = majorVersion === 4 ? readSynchsafeInt(buf, cursor + 4) : readUint32BE(buf, cursor + 4);
-    const dataStart = cursor + 10;
+  while (cursor + header <= tagEnd) {
+    const frameId = String.fromCharCode(...buf.subarray(cursor, cursor + (legacy ? 3 : 4)));
+    if (!/^[A-Z0-9]{3,4}$/.test(frameId)) break;
+    const frameSize = legacy
+      ? (buf[cursor + 3]! << 16) | (buf[cursor + 4]! << 8) | buf[cursor + 5]!
+      : majorVersion === 4
+        ? readSynchsafeInt(buf, cursor + 4)
+        : readUint32BE(buf, cursor + 4);
+    const unsync = majorVersion === 4 && ((flags & 128) !== 0 || (buf[cursor + 9]! & 2) !== 0);
+    const indicator = majorVersion === 4 && (buf[cursor + 9]! & 1) !== 0;
+    const dataStart = cursor + header;
     const dataEnd = Math.min(tagEnd, dataStart + frameSize);
     cursor = dataEnd;
 
-    if (frameId !== 'APIC' || dataEnd - dataStart < 16) {
+    if (frameId !== (legacy ? 'PIC' : 'APIC') || dataEnd - dataStart < 16) {
       continue;
     }
 
-    const payload = buf.subarray(dataStart, dataEnd);
+    const raw = buf.subarray(dataStart + (indicator ? 4 : 0), dataEnd);
+    const payload = unsync ? restoreId3Bytes(raw) : raw;
     const encoding = payload[0]!;
     const mimeEnd = findId3Terminator(payload, 1, 0);
-    const pictureTypeOffset = mimeEnd + 1;
+    const pictureTypeOffset = legacy ? 4 : mimeEnd + 1;
     if (pictureTypeOffset + 1 >= payload.length) {
       continue;
     }

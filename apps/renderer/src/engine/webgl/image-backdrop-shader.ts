@@ -128,6 +128,6 @@ void main() {
   float bottomScrim = 1.0 - smoothstep(0.62, 1.0, screenUv.y) * (0.12 + dim * 0.16);
   col *= edgeShade * bottomScrim;
 
-  outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+  outColor = vec4(clamp(col * uBright, 0.0, 1.0), 1.0);
 }
 `;

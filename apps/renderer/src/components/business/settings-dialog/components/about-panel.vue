@@ -6,6 +6,7 @@ const store = useUpdateStore();
 const {
   runtimeInfo,
   snapshot,
+  lastInstallResult,
   preferences,
   cacheBytes,
   isBusy,
@@ -71,6 +72,17 @@ const includePrerelease = computed({
     void store.savePreferences({ includePrerelease: value });
   },
 });
+const copyHint = async () => {
+  try {
+    if (lastInstallResult.value?.copyCommand) {
+      await navigator.clipboard.writeText(lastInstallResult.value.copyCommand);
+      copyLabel.value = '已复制';
+    }
+  } catch {
+    copyLabel.value = '请手动复制';
+  }
+};
+const copyLabel = ref('复制命令');
 </script>
 
 <template>
@@ -128,6 +140,18 @@ const includePrerelease = computed({
           >
         </div>
 
+        <p
+          v-if="snapshot?.message"
+          class="about-panel__row-desc"
+          :class="{ 'about-panel__error': updateStatus === 'error' }"
+        >
+          {{ snapshot.message }}
+        </p>
+        <p v-if="lastInstallResult?.postInstallHint">{{ lastInstallResult.postInstallHint }}</p>
+        <div v-if="lastInstallResult?.copyCommand">
+          <code>{{ lastInstallResult.copyCommand }}</code
+          ><base-button size="xs" variant="ghost" @click="copyHint">{{ copyLabel }}</base-button>
+        </div>
         <div
           v-if="release && (updateStatus === 'available' || updateStatus === 'downloading')"
           class="about-panel__release-box"
@@ -302,7 +326,12 @@ const includePrerelease = computed({
         </base-button>
       </div>
     </div>
-    <p v-if="actionError || actionNotice" role="status" class="about-panel__row-desc">
+    <p
+      v-if="actionError || actionNotice"
+      role="status"
+      class="about-panel__row-desc"
+      :class="{ 'about-panel__error': !!actionError }"
+    >
       {{ actionError || actionNotice }}
     </p>
   </section>

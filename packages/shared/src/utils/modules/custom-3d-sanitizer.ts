@@ -10,6 +10,7 @@ import {
   geometryKinds,
   geometryKeys,
   makeSceneValidator,
+  normalizeCameraMotion,
   normalizeNodeGeometry,
   readNodeKind,
 } from './custom-3d-constraints';
@@ -29,7 +30,7 @@ const checkCamera = (
     lookAt: position,
     lightIntensity: number(0, 3),
     motion: (motion, key) =>
-      object(motion, key, {
+      object(normalizeCameraMotion(motion), key, {
         orbitSpeed: number(-5, 5),
         orbitRadius: number(0, 25),
         swayAmp: number(0, 8),
@@ -87,6 +88,10 @@ export const sanitizeCustom3DScene = (raw: unknown): Custom3DSceneValidation => 
       return report(isMesh ? path + '.geometry.type' : path + '.kind', detail + '允许值为 ' + geometryKinds.join('、'));
     }
     if (geometry) source.geometry = normalizeNodeGeometry(kind, geometry, isMesh);
+    if (Object.hasOwn(source, 'motion') && !Object.hasOwn(source, 'animate')) {
+      source.animate = source.motion;
+      delete source.motion;
+    }
     if (source.id === undefined && (name !== undefined || (!declaredKind && rawKind !== undefined))) {
       source.id = name ?? rawKind;
     }
@@ -203,13 +208,27 @@ export const sanitizeCustom3DScene = (raw: unknown): Custom3DSceneValidation => 
     return node;
   };
 
+  const normalizeEnvironment = (value: unknown): unknown => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    if (!Object.hasOwn(value, 'preset') || Object.hasOwn(value, 'envPreset')) return value;
+    const { preset, ...rest } = value as Record<string, unknown>;
+    return { ...rest, envPreset: preset };
+  };
   const scene = object<Custom3DSceneSpec>(raw, 'scene-3d', {
     environment: (environment, path) =>
-      object(environment, path, {
+      object(normalizeEnvironment(environment), path, {
         bgColor: color,
         ambientIntensity: number(0, 4),
         envPreset: choice(['warm-vinyl', 'cool-neon', 'obsidian-gold', 'soft-dusk'] as const),
         fog: (fog, key) => {
+          if (fog && typeof fog === 'object' && Object.hasOwn(fog, 'density')) {
+            const exponential = object<{ color?: string; density?: number }>(fog, key, {
+              color,
+              density: number(0, 1),
+            });
+            if (exponential?.density === undefined) return undefined;
+            return { color: exponential.color ?? '#13121a', density: exponential.density };
+          }
           const value = object<{ color?: string; near?: number; far?: number }>(fog, key, {
             color,
             near: number(0.1, 90),

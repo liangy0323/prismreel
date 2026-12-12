@@ -51,7 +51,6 @@ const props = defineProps<Props>();
 const emit = defineEmits<Emits>();
 const backgroundInput = useTemplateRef<HTMLInputElement>('backgroundInput');
 const shaderOptions = [
-  { value: 'prism-aurora', label: '棱镜极光' },
   { value: 'neon-stage', label: '霓虹舞台' },
   { value: 'velvet-bokeh', label: '天鹅绒散景' },
   { value: 'molten-obsidian', label: '熔融黑曜石' },
@@ -67,15 +66,17 @@ const flagshipOptions = MUSIC_VISUAL_FLAGSHIP_SHADER_IDS.map((value) => ({
 }));
 
 const chooseShader = (value: unknown): void => {
-  const shader = [...availableShaders.value, ...flagshipOptions].find((option) => option.value === value);
+  const shader = availableShaders.value.find((option) => option.value === value);
   if (shader) emit('update:params', { ...props.params, ...selectMusicShader(props.params, shader.value) });
 };
 
-const availableShaders = computed(() =>
-  props.params.backgroundImage
-    ? [...shaderOptions, { value: 'image-backdrop' as const, label: '本地背景图片' }]
-    : shaderOptions
-);
+const availableShaders = computed(() => [
+  ...flagshipOptions,
+  ...shaderOptions,
+  ...(props.params.backgroundImage ? [{ value: 'image-backdrop' as const, label: '本地背景图片' }] : []),
+  ...(props.params.custom3dScene ? [{ value: 'custom-3d' as const, label: 'AI 原创三维场景' }] : []),
+  ...(props.params.customFragmentShader ? [{ value: 'custom' as const, label: 'AI 原创着色器' }] : []),
+]);
 
 const chooseBackgroundImage = (event: Event): void => {
   const input = event.target as HTMLInputElement;
@@ -134,22 +135,18 @@ const exposureReadout = computed(() => {
       <div class="controls-visual__field">
         <span class="controls-visual__label">视觉流派</span>
         <base-select
-          :model-value="props.params.shaderId"
+          :model-value="props.params.shaderId ?? undefined"
           :options="availableShaders"
           placeholder="选择视觉流派"
           @update:model-value="chooseShader"
         />
         <base-button variant="ghost" size="xs" @click="backgroundInput?.click()">导入背景图片</base-button>
-        <input ref="backgroundInput" type="file" accept="image/*" hidden @change="chooseBackgroundImage" />
-      </div>
-
-      <div class="controls-visual__field">
-        <span class="controls-visual__label">旗舰舞台</span>
-        <base-select
-          :model-value="props.params.shaderId"
-          :options="flagshipOptions"
-          placeholder="选择旗舰舞台"
-          @update:model-value="chooseShader"
+        <input
+          ref="backgroundInput"
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          hidden
+          @change="chooseBackgroundImage"
         />
       </div>
 
@@ -177,7 +174,7 @@ const exposureReadout = computed(() => {
 
       <label class="controls-visual__switch-row">
         <span class="controls-visual__switch-copy">
-          <span class="controls-visual__switch-title">底部声场光轨</span>
+          <span class="controls-visual__switch-title">声场光轨</span>
           <span class="controls-visual__switch-desc">在画面底部叠加实时音频频谱律动条</span>
         </span>
         <base-switch
@@ -341,7 +338,9 @@ const exposureReadout = computed(() => {
                   {{ formatTimecode(sec.startSec) }}–{{ formatTimecode(sec.endSec) }}
                 </span>
               </div>
-              <span class="controls-visual__sb-style">{{ sec.visualStyle }}</span>
+              <span class="controls-visual__sb-style">{{
+                availableShaders.find((item) => item.value === sec.visualStyle)?.label ?? '延续当前舞台'
+              }}</span>
             </div>
           </div>
 

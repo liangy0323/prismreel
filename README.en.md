@@ -55,7 +55,7 @@ The release includes FFmpeg build details, license notices and source locations.
 
 ## Music Visual Studio
 
-To make your first video, open an inspiration card in the creation hub (创作), add a track and open Fine Tune (精调). For a text-directed stage, configure a model under Settings → AI Models (设置 → AI 模型) and send a prompt. The desktop interface is currently in Simplified Chinese.
+To make your first video, open an inspiration card in the creation hub (创作), add a track and open Fine Tune (精调). For a text-directed stage, configure a model under Settings → Models & Keys (设置 → 模型与密钥) and send a prompt. The desktop interface is currently in Simplified Chinese.
 
 ### 1. Five flagship stages and eight genre shaders
 
@@ -89,8 +89,8 @@ Choose **Original, 8D Orbit, Concert Hall, Lo-Fi Vinyl, Slowed + Reverb, Muffled
 ### 3. Post-processing, cover art and synced lyrics
 
 - **Picture.** The WebGL2 pipeline uses framebuffer objects (FBOs) to render the scene and cinematic post-processing in two passes. Start with Clean, Cinema or Live Punch and adjust bloom, grain, beat-triggered color separation and camera punch. Dedicated flagships handle their own lighting and materials.
-- **Cover art.** Supply your own image or enable Smart Cover. It looks for embedded or sibling artwork first, tries eligible iTunes catalog matches, and searches Openverse and Wikimedia Commons. It retains the current artwork if there is no match. You can upload an image or search again. Online candidates must carry a CC0, PDM, CC BY or CC BY-SA designation. Display the image as a floating card, vinyl sleeve or corner badge.
-- **Lyrics.** Import LRC or match a same-named file beside the track. Set the sync offset and choose focus depth, cinema subtitles, editorial typography or hidden lyrics. Compose at 16:9, 9:16 or 1:1 with platform safe-area guides in the preview.
+- **Cover art.** Supply your own image or enable Smart Cover. It looks for embedded or sibling artwork first and searches Openverse and Wikimedia Commons. It retains the current artwork if there is no match. You can upload an image or search again. Online candidates must carry a CC0, PDM, CC BY or CC BY-SA designation. Display the image as a floating card, vinyl sleeve or corner badge.
+- **Lyrics.** Import UTF-8, UTF-16 or GBK LRC files. The app checks embedded lyrics and then a same-named file beside the track. You can opt in to LRCLIB lookup. Adjust the offset and choose depth glow, single-line cinema, editorial burst or hidden lyrics. Compose at 16:9, 9:16 or 1:1 with platform safe-area guides in the preview.
 
 ### 4. BYOK direction and full-track storyboards
 

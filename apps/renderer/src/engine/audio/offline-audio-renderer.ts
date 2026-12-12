@@ -85,7 +85,11 @@ export const encodeAudioBufferToWav = (audioBuffer: AudioBuffer): Uint8Array => 
  *
  * @param options 离线音频渲染配置
  */
-export const renderOfflineMusicAudioWav = async (options: OfflineAudioRenderOptions): Promise<Uint8Array> => {
+export const renderOfflineMusicAudioWav = async (
+  options: OfflineAudioRenderOptions,
+  signal?: AbortSignal
+): Promise<Uint8Array> => {
+  signal?.throwIfAborted();
   const sampleRate = options.sampleRate ?? OFFLINE_EXPORT_SAMPLE_RATE;
   const fxState = resolveAudioFxState({
     preset: options.fxPreset,
@@ -148,13 +152,29 @@ export const renderOfflineMusicAudioWav = async (options: OfflineAudioRenderOpti
     fxChain.ensureVinylNoiseRunning(0);
   }
 
-  source.connect(fadeGain);
-  fadeGain.connect(fxChain.inputNode);
-  fxChain.outputNode.connect(offlineCtx.destination);
+  source.connect(fxChain.inputNode);
+  fxChain.outputNode.connect(fadeGain);
+  fadeGain.connect(offlineCtx.destination);
 
   try {
-    source.start(0, bounds.trimStartSec, bounds.trimEndSec - bounds.trimStartSec);
-    return encodeAudioBufferToWav(await offlineCtx.startRendering());
+    // 输出样本数已限定墙钟时长；源从裁剪点按实际速率播放至离线上下文结束。
+    source.start(0, bounds.trimStartSec);
+    source.stop(outputDurationSec);
+    let stop: (() => void) | undefined;
+    try {
+      const rendered = await new Promise<AudioBuffer>((resolve, reject) => {
+        stop = () => {
+          void offlineCtx.suspend(offlineCtx.currentTime + 256 / sampleRate).catch(() => {});
+          reject(signal?.reason);
+        };
+        signal?.addEventListener('abort', stop, { once: true });
+        offlineCtx.startRendering().then(resolve, reject);
+      });
+      signal?.throwIfAborted();
+      return encodeAudioBufferToWav(rendered);
+    } finally {
+      if (stop) signal?.removeEventListener('abort', stop);
+    }
   } finally {
     fxChain.dispose();
     source.disconnect();

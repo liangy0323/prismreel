@@ -8,8 +8,6 @@ export const SERIF_FONT_STACK = '"Noto Serif SC", "Songti SC", "STSong", "PingFa
 
 export const SANS_FONT_STACK = '"PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif';
 
-export const MONO_FONT_STACK = '"JetBrains Mono", "Cascadia Mono", Consolas, monospace';
-
 /**
  * 规整歌词字号缩放倍率，统一约束在合法区间 [0.7, 1.6]，缺失或非有限数值时兜底为 1.0
  *

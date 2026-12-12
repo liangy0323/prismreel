@@ -4,6 +4,7 @@ import type BaseScrollbar from '@/components/base/base-scrollbar/index.vue';
 import DirectorActionTrace from '@/components/business/director-action-trace/index.vue';
 import DirectorMessageMarkdown from '@/components/business/director-message-markdown/index.vue';
 import DirectorProgressSteps from '@/components/business/director-progress-steps/index.vue';
+import { MUSIC_PREVIEW_ACCEPT } from '../data/preview';
 import PromptComposer from '@/components/business/prompt-composer/index.vue';
 import DirectorReasoning from './director-reasoning.vue';
 import type { WorkspaceSession } from '@/layouts/types';
@@ -152,6 +153,13 @@ const turnCount = computed(() => props.messages.filter((message) => message.role
 const emit = defineEmits<Emits>();
 
 const streamScrollRef = useTemplateRef<InstanceType<typeof BaseScrollbar>>('streamScrollRef');
+const composer = useTemplateRef<InstanceType<typeof PromptComposer>>('composer');
+const canRegenerate = computed(
+  () => !!props.session.prompt.trim() || props.messages.some((row) => row.role === 'user')
+);
+const retry = async () => {
+  if (canRegenerate.value && (await composer.value?.ensureLocalModelReady())) emit('regenerate');
+};
 const promptDraft = ref('');
 
 const tabOptions: readonly SegmentedOption<'director' | 'controls'>[] = [
@@ -187,7 +195,8 @@ const scrollToBottom = (): void => {
   });
 };
 
-const handleQuickPrompt = (prompt: string): void => {
+const handleQuickPrompt = async (prompt: string) => {
+  if (!(await composer.value?.ensureLocalModelReady())) return;
   if (props.isGenerating) return;
   emit('submit', {
     prompt,
@@ -256,7 +265,8 @@ watch(
               type="button"
               class="director-sidebar__session-btn"
               :disabled="props.isGenerating"
-              @click="emit('regenerate')"
+              v-if="canRegenerate"
+              @click="retry"
             >
               <base-icon icon="RotateCcw" :size="12" aria-hidden="true" />
               <span>重新生成</span>
@@ -363,7 +373,10 @@ watch(
 
       <div class="director-sidebar__composer">
         <prompt-composer
+          ref="composer"
           v-model="promptDraft"
+          allow-attachment-only
+          :accept="MUSIC_PREVIEW_ACCEPT"
           compact
           clear-on-submit
           :min-rows="2"
@@ -381,7 +394,7 @@ watch(
 
     <!-- Tab 2：唯一手动精调中枢（吸顶四分类：画面 / 封面 / 声场 / 歌词） -->
     <controls-panel
-      v-else
+      v-show="props.activeTab !== 'director'"
       :active-section="props.activeControlSection"
       :params="props.stageParams"
       :cover-candidates="props.coverCandidates"

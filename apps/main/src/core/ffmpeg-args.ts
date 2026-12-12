@@ -290,13 +290,26 @@ export const buildFfmpegExportArgs = (input: BuildFfmpegExportArgsInput): string
     args.push('-i', input.audioInputPath);
   }
 
+  if (pixelFormat === 'rgba') args.push('-vf', 'scale=out_color_matrix=bt709:out_range=tv');
   args.push('-map', '0:v:0');
   if (hasAudio) {
     args.push('-map', '1:a:0');
   }
 
   // 视频编码：H.264 VBR 峰值控码 + yuv420p + 2 秒 GOP + faststart，兼容抖音、B 站、小红书与系统播放器
-  args.push(...buildVideoEncoderArgs(encoder, input.quality, fps), '-color_range', 'tv', '-movflags', '+faststart');
+  args.push(
+    ...buildVideoEncoderArgs(encoder, input.quality, fps),
+    '-colorspace',
+    'bt709',
+    '-color_primaries',
+    'bt709',
+    '-color_trc',
+    'bt709',
+    '-color_range',
+    'tv',
+    '-movflags',
+    '+faststart'
+  );
 
   if (hasAudio) {
     const filters = input.audioFilters?.map((filter) => filter.trim()).filter(Boolean) ?? [];

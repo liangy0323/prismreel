@@ -1,3 +1,5 @@
+import { createSceneImages, type ResolveImage } from '../domain/scene-images';
+import { AUDIO_FX_PRESETS } from '../data/preview';
 import type { Ref } from 'vue';
 
 import type { MusicVisualScene, StageCompositionMetrics } from '@prismreel/shared';
@@ -33,6 +35,7 @@ const silentFrame: EngineAudioFrame = {
  * 将 Vue 编辑状态同步为普通渲染数据，绘制循环只读取引擎、音频与普通快照。
  */
 export const useMusicEngine = (options: {
+  resolveImage: ResolveImage;
   background: Readonly<Ref<HTMLCanvasElement | null>>;
   foreground: Readonly<Ref<HTMLCanvasElement | null>>;
   stage: Readonly<Ref<MusicStageParams>>;
@@ -42,8 +45,15 @@ export const useMusicEngine = (options: {
 }) => {
   let engine: MusicVisualEngine | undefined;
   let shaderProbe: MusicVisualEngine | undefined;
-  let state = toVisualScene(options.stage.value);
-  let evaluateScene = createStoryboardEvaluator(state);
+  let probes = 0;
+  const releaseProbe = () => {
+    if (--probes === 0) {
+      shaderProbe?.dispose();
+      shaderProbe = undefined;
+    }
+  };
+  let state: MusicVisualScene | undefined;
+  let evaluateScene: ReturnType<typeof createStoryboardEvaluator> | undefined;
   let overlay: ForegroundOverlayContext = {
     trackTitle: '',
     artist: '',
@@ -55,44 +65,63 @@ export const useMusicEngine = (options: {
   let lastTime = Number.NaN;
   let coverId = '';
   let coverLoad = 0;
-  let backgroundUrl = '';
-  let backgroundLoad = 0;
+  const images = createSceneImages(options.resolveImage);
+  let preparingImages = false;
   const gpuReady = ref(false);
+  // 切场准备期间继续显示上一帧，单独标记新场景是否已完成首绘。
   const renderedFrame = ref(false);
+  const currentFrameReady = ref(false);
 
   let preparation = 0;
   let ready = false;
-  let firstFramePending = true;
+  const renderError = ref('');
   let preparedShader: string | undefined;
   let preparedFrom: string | undefined;
   const prepare = (scene: MusicVisualScene, transition: ShaderTransitionSpec | null | undefined) => {
     if (!engine) return;
     const request = ++preparation;
     ready = false;
-    firstFramePending = true;
-    renderedFrame.value = false;
-    void engine
-      .prepareScene(scene, transition)
+    renderError.value = '';
+    preparingImages = true;
+    void Promise.all([engine.prepareScene(scene, transition), images.prepare(scene, transition)])
       .then(() => {
         if (preparation !== request) return;
+        preparingImages = false;
         gpuReady.value = true;
         ready = true;
         lastTime = Number.NaN;
       })
       .catch(() => {
-        if (preparation === request) gpuReady.value = false;
+        if (preparation === request) {
+          gpuReady.value = false;
+          renderError.value = '舞台加载失败，请切换画面或重新生成。';
+        }
       });
   };
 
   watchEffect(() => {
     const input = options.stage.value;
-    state = toIpcPayload(toVisualScene(input));
-    evaluateScene = createStoryboardEvaluator(state);
+    currentFrameReady.value = false;
+    state = input.shaderId ? toIpcPayload(toVisualScene(input)) : undefined;
+    evaluateScene = state && createStoryboardEvaluator(state);
+    if (!state) {
+      engine?.clearScene();
+      preparation++;
+      ready = false;
+      preparedShader = undefined;
+      preparedFrom = undefined;
+      renderError.value = '';
+      shaderProbe?.dispose();
+      shaderProbe = undefined;
+      renderedFrame.value = false;
+    }
     overlay = {
       ...overlay,
       trackTitle: input.trackTitle,
       artist: input.artist,
       channelWatermark: input.channelWatermark,
+      audioFxLabel: AUDIO_FX_PRESETS.find((item) => item.id === input.audioFxPreset)?.label,
+      effectiveRate: input.audioFxPreset === 'slowed-reverb' ? input.playbackRate : 1,
       enable8D: input.audioFxPreset === '8d-orbit',
       lyrics: toIpcPayload(options.lyrics.value),
     };
@@ -113,46 +142,31 @@ export const useMusicEngine = (options: {
         );
       }
     }
-    const url = input.backgroundImage?.url ?? '';
-    if (url !== backgroundUrl) {
-      backgroundUrl = url;
-      const request = ++backgroundLoad;
-      overlay.backgroundImage = null;
-      if (url) {
-        const image = new Image();
-        image.src = url;
-        void image.decode().then(
-          () => {
-            if (request !== backgroundLoad) return;
-            overlay.backgroundImage = image;
-            lastTime = Number.NaN;
-          },
-          () => {}
-        );
-      }
-    }
     lastTime = Number.NaN;
   });
 
   const loop = (): void => {
     const time = options.time();
-    if (engine && lastTime !== time) {
+    if (engine && evaluateScene && lastTime !== time) {
       const { activeScene, transition } = evaluateScene(time);
-      if (preparedShader !== activeScene.shaderId || preparedFrom !== transition?.fromScene.shaderId) {
+      if (
+        preparedShader !== activeScene.shaderId ||
+        preparedFrom !== transition?.fromScene.shaderId ||
+        (!preparingImages && !images.matches(activeScene, transition))
+      ) {
         preparedShader = activeScene.shaderId;
         preparedFrom = transition?.fromScene.shaderId;
         prepare(activeScene, transition);
       }
+      if (ready) images.bind(overlay, transition);
       if (
         ready &&
         engine.renderAt(time, options.audio(time) ?? silentFrame, activeScene, overlay, devicePixelRatio, transition)
       ) {
-        if (firstFramePending) {
-          firstFramePending = false;
-          renderedFrame.value = true;
-        }
+        currentFrameReady.value = true;
+        renderedFrame.value = true;
+        lastTime = time;
       }
-      lastTime = time;
     }
     frameId = requestAnimationFrame(loop);
   };
@@ -169,7 +183,7 @@ export const useMusicEngine = (options: {
   onBeforeUnmount(() => {
     preparation += 1;
     coverLoad += 1;
-    backgroundLoad += 1;
+
     cancelAnimationFrame(frameId);
     engine?.dispose();
     shaderProbe?.dispose();
@@ -181,20 +195,46 @@ export const useMusicEngine = (options: {
     (shaderProbe ??= new MusicVisualEngine(document.createElement('canvas'), document.createElement('canvas')));
   return {
     gpuReady,
+    renderError,
     renderedFrame,
+    currentFrameReady,
     getOverlay: () => ({ ...overlay }),
     compile: {
       shader: (shader: string) => {
         if (!engine?.isWebGLSupported) return unavailable();
-        return probe().compileCustomShader(shader);
+        probes++;
+        try {
+          return probe().compileCustomShader(shader);
+        } finally {
+          releaseProbe();
+        }
       },
-      scene: async (stage: MusicStageParams) =>
-        engine?.isWebGLSupported ? probe().compileCustom3DScene(toVisualScene(stage), overlay) : unavailable(),
+      scene: async (stage: MusicStageParams) => {
+        if (!engine?.isWebGLSupported) return unavailable();
+        probes++;
+        try {
+          return await probe().compileCustom3DScene(toVisualScene(stage), overlay);
+        } finally {
+          releaseProbe();
+        }
+      },
     },
-    sampleComposition: (): StageCompositionMetrics | null => {
+    sampleComposition: async (): Promise<StageCompositionMetrics | null> => {
+      if (!state || !evaluateScene) return null;
       const time = options.time();
-      lastTime = Number.NaN;
-      return engine?.sampleCompositionMetrics(time, options.audio(time) ?? silentFrame, state, overlay) ?? null;
+      const active = evaluateScene(time).activeScene;
+      probes++;
+      try {
+        const offscreen = probe();
+        const sample = { ...overlay };
+        const snapshot = createSceneImages(options.resolveImage);
+        await Promise.all([offscreen.prepareScene(active), snapshot.prepare(active, null)]);
+        if (offscreen !== shaderProbe || !engine) return null;
+        snapshot.bind(sample, null);
+        return offscreen.sampleCompositionMetrics(time, options.audio(time) ?? silentFrame, active, sample, 0.35);
+      } finally {
+        releaseProbe();
+      }
     },
   };
 };

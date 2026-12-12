@@ -10,12 +10,12 @@ const LYRIC_TRANSITION_DURATION_SEC = 0.44;
 /**
  * 匹配标准 LRC 行级时间标签（支持 `[mm:ss]`、`[mm:ss.xx]`、`[mm:ss.xxx]` 与冒号小数位）
  */
-const LRC_TAG_REGEX = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+const LRC_TAG_REGEX = /\[(\d{1,3}):([0-5]?\d)(?:[.:](\d{1,4}))?\]/g;
 
 /**
  * 匹配增强型逐字 LRC 内联时间标签（如 `<00:12.35>`）
  */
-const ENHANCED_WORD_TAG_REGEX = /<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>/g;
+const ENHANCED_WORD_TAG_REGEX = /<(\d{1,3}):([0-5]?\d)(?:[.:](\d{1,4}))?>/g;
 
 /**
  * 匹配 LRC 元数据头标签（如 `[ti:]`、`[ar:]`、`[al:]`、`[by:]`、`[offset:]`）
@@ -104,6 +104,8 @@ export const parseLrcText = (raw: string): LyricLine[] => {
     return [];
   }
 
+  const offset = Number(/^\s*\[offset:\s*([+-]?\d+)\]\s*$/im.exec(raw)?.[1] ?? 0) / 1000;
+  const shift = (time: number) => Math.max(0, Math.round((time - offset) * 1000) / 1000);
   const lines = raw.split(/\r?\n/);
   const timedResult: LyricLine[] = [];
   const plainLines: string[] = [];
@@ -140,21 +142,39 @@ export const parseLrcText = (raw: string): LyricLine[] => {
           continue;
         }
         timedResult.push({
-          timeSec,
+          timeSec: shift(timeSec),
           text: enhanced.text,
-          ...(enhanced.words && timestamps.length === 1 ? { words: enhanced.words } : {}),
+          ...(enhanced.words && timestamps.length === 1
+            ? {
+                words: enhanced.words.map((word) => ({
+                  ...word,
+                  startSec: shift(word.startSec),
+                  endSec: shift(word.endSec),
+                })),
+              }
+            : {}),
         });
       }
       continue;
     }
 
-    if (!LRC_META_LINE_REGEX.test(trimmed)) {
+    if (!trimmed.startsWith('[') && !LRC_META_LINE_REGEX.test(trimmed)) {
       plainLines.push(trimmed);
     }
   }
 
   if (timedResult.length > 0) {
-    return timedResult.sort((left, right) => left.timeSec - right.timeSec);
+    const grouped: LyricLine[] = [];
+    for (const line of timedResult.sort((left, right) => left.timeSec - right.timeSec)) {
+      const previous = grouped.at(-1);
+      if (previous && previous.timeSec === line.timeSec) {
+        if (!previous.text) previous.text = line.text;
+        else if (line.text && previous.text !== line.text && previous.translation !== line.text) {
+          previous.translation = previous.translation ? previous.translation + ' / ' + line.text : line.text;
+        }
+      } else grouped.push(line);
+    }
+    return grouped;
   }
 
   return plainLines.map((text, index) => ({
@@ -370,6 +390,13 @@ export const splitEditorialPhrases = (rawText: string): EditorialLyricPhrases =>
  * @param timeSec 当前渲染时刻（秒）
  * @param offsetSec 用户设置的歌词时间偏移（秒，正值延后出现，负值提前出现）
  */
+export const findLyricIndex = (lines: readonly LyricLine[], timeSec: number): number => {
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    if (lines[index]!.timeSec <= timeSec) return index;
+  }
+  return -1;
+};
+
 export const resolveLyricTimelineState = (
   lyrics: readonly LyricLine[],
   timeSec: number,
@@ -386,24 +413,9 @@ export const resolveLyricTimelineState = (
   }
 
   const shiftedTime = timeSec - offsetSec;
-  let activeIndex = -1;
-  for (let i = 0; i < lyrics.length; i += 1) {
-    if (shiftedTime >= lyrics[i]!.timeSec) {
-      activeIndex = i;
-    } else {
-      break;
-    }
-  }
-
-  // 尚未到达首句时间点时，聚焦于第 0 句待命，扫色停在 0 处避免提前抢跑
+  const activeIndex = findLyricIndex(lyrics, shiftedTime);
   if (activeIndex < 0) {
-    return {
-      activeIndex: 0,
-      displayIndex: 0,
-      transitionProgress: 1,
-      lineProgress: 0,
-      lineDurationSec: 4,
-    };
+    return { activeIndex: -1, displayIndex: -1, transitionProgress: 1, lineProgress: 0, lineDurationSec: 4 };
   }
 
   const currentLine = lyrics[activeIndex]!;

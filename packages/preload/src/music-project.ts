@@ -9,6 +9,7 @@ export const musicProjectBridge: MusicProjectsAPI = {
   listProjects: (...args) => ipcRenderer.invoke(IPC_CHANNELS.MUSIC_PROJECT_LIST, ...args),
   getProject: (...args) => ipcRenderer.invoke(IPC_CHANNELS.MUSIC_PROJECT_GET, ...args),
   createProject: (...args) => ipcRenderer.invoke(IPC_CHANNELS.MUSIC_PROJECT_CREATE, ...args),
+  flushBeforeUnload: (id, patch) => ipcRenderer.sendSync(IPC_CHANNELS.MUSIC_PROJECT_SAVE, id, patch),
   saveProject: (...args) => ipcRenderer.invoke(IPC_CHANNELS.MUSIC_PROJECT_SAVE, ...args),
   deleteProject: (...args) => ipcRenderer.invoke(IPC_CHANNELS.MUSIC_PROJECT_DELETE, ...args),
   listMessages: (...args) => ipcRenderer.invoke(IPC_CHANNELS.MUSIC_MESSAGE_LIST, ...args),

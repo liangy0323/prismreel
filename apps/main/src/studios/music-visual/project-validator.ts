@@ -90,7 +90,7 @@ export const checkStage = (stage: MusicStageParams): MusicStageParams => {
   checkJson(safe, 2 * 1024 * 1024);
   checkAspect(safe.aspectRatio);
   if (
-    !MUSIC_VISUAL_SHADER_IDS.includes(safe.shaderId) ||
+    (safe.shaderId !== null && !MUSIC_VISUAL_SHADER_IDS.includes(safe.shaderId)) ||
     !MUSIC_AUDIO_FX_PRESET_IDS.includes(safe.audioFxPreset) ||
     !MUSIC_VISUAL_LYRIC_STYLES.includes(safe.lyricStyle) ||
     !MUSIC_VISUAL_SAFE_AREA_PRESETS.includes(safe.safeAreaPreset) ||

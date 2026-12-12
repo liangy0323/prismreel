@@ -1,3 +1,4 @@
+import { tintFlagshipColor } from './flagship-color';
 import { configureFlagshipColorOutput } from './three-output';
 import { POST_FX_HEADER } from '../webgl/post-fx';
 import { MUSIC_VISUAL_FLAGSHIPS } from '@prismreel/shared';
@@ -105,6 +106,8 @@ void main() {
 
   float alpha = clamp(0.32 + fresnel * 0.58 + (spec1 + spec2) * 0.35 + splitBand * 0.18, 0.3, 0.94);
   gl_FragColor = vec4(glassCol, alpha);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }`;
 
 /**
@@ -190,6 +193,8 @@ void main() {
 
   float alpha = clamp(0.06 + rim * 0.48 + sharpEdge * 0.36 + spec * 0.34 + length(beamGlow) * 0.26, 0.05, 0.92);
   gl_FragColor = vec4(col, alpha);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }`;
 
 /**
@@ -227,6 +232,8 @@ void main() {
   vec3 col = mix(uTint, vec3(1.0), 0.82) * halo + vec3(1.0, 0.995, 1.0) * core * 1.15;
   float alpha = (core * 0.88 + halo) * endFade * pulse;
   gl_FragColor = vec4(col * alpha, alpha);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }`;
 
 /**
@@ -297,6 +304,8 @@ void main() {
 
   float intensity = crossEnvelope * distFade * floorFade * shimmer * energy;
   gl_FragColor = vec4(col * intensity, intensity);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }`;
 
 /**
@@ -402,6 +411,8 @@ void main() {
   vec3 total = (prismCaustic + ringGlow + rainbowSplash + mirrorGlow) * concreteTex;
   float alpha = clamp(length(total) * 0.9, 0.0, 0.92);
   gl_FragColor = vec4(total, alpha);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }`;
 
 interface WaveRingSpec {
@@ -1065,12 +1076,12 @@ export class PrismWaveSceneRenderer implements FlagshipRenderer {
     // 背景与展墙相对定稿色板调色，默认值还原摄影棚原有的颜色。
     if (this.backdropKey !== state.palette.bg && this.scene.background instanceof THREE.Color && this.scene.fog) {
       this.backdropKey = state.palette.bg;
-      this.scene.background.set(state.palette.bg).add(this.originalBackdrop).sub(this.defaultBackdrop);
+      tintFlagshipColor(this.scene.background.set(state.palette.bg), this.originalBackdrop, this.defaultBackdrop);
       this.scene.fog.color.copy(this.scene.background);
     }
     if (this.wallKey !== state.palette.c1 && this.wallMaterial) {
       this.wallKey = state.palette.c1;
-      this.wallMaterial.color.set(state.palette.c1).add(this.originalWall).sub(this.defaultWall);
+      tintFlagshipColor(this.wallMaterial.color.set(state.palette.c1), this.originalWall, this.defaultWall);
     }
 
     // 3. 色板与所有光学着色器 Uniforms 联动
@@ -1163,7 +1174,7 @@ export class PrismWaveSceneRenderer implements FlagshipRenderer {
       renderer.setSize(targetW, targetH, false);
     }
 
-    configureFlagshipColorOutput(renderer, state);
+    configureFlagshipColorOutput(renderer);
     renderer.toneMappingExposure = 1.15 * Math.pow(2, state.exposure * 0.025);
     this.updateDeterministicMotion(timeSec, audio, state, targetW / targetH);
 

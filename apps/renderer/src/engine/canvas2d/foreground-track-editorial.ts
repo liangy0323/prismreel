@@ -23,7 +23,7 @@ export const drawTrackEditorial = (
   isPortrait: boolean,
   legibility: TextLegibilityProfile
 ): void => {
-  const title = overlay.trackTitle.trim() || '未命名音乐视效';
+  const title = overlay.trackTitle.trim();
   const artist = overlay.artist.trim();
   const subParts: string[] = [];
   if (artist) {

@@ -1,12 +1,6 @@
-import { ACESFilmicToneMapping, LinearSRGBColorSpace, NoToneMapping, SRGBColorSpace, type WebGLRenderer } from 'three';
-
-import { usesLinearFlagshipOutput } from './flagship-color';
-import type { FlagshipRenderParams } from './types';
-
-/** 后期使用原型 RGBA8 线性纹理的色值，纯净直通保留场景原有的 ACES/sRGB 显示变换。 */
-export const configureFlagshipColorOutput = (renderer: WebGLRenderer, state: FlagshipRenderParams): void => {
-  const linear = usesLinearFlagshipOutput(state.postFx.enabled, state.vignette);
-  const colorSpace = linear ? LinearSRGBColorSpace : SRGBColorSpace;
-  if (renderer.outputColorSpace !== colorSpace) renderer.outputColorSpace = colorSpace;
-  renderer.toneMapping = linear ? NoToneMapping : ACESFilmicToneMapping;
+import { ACESFilmicToneMapping, SRGBColorSpace, type WebGLRenderer } from 'three';
+/** 在写入 8 位宿主纹理前完成显示变换，避免切换后期时改变颜色域。 */
+export const configureFlagshipColorOutput = (renderer: WebGLRenderer): void => {
+  renderer.outputColorSpace = SRGBColorSpace;
+  renderer.toneMapping = ACESFilmicToneMapping;
 };
