@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import SettingsDialog from '@/components/business/settings-dialog/index.vue';
-import { STUDIO_CARD_LIST, STUDIO_NAV_LIST } from '@/data/showcase';
+import { INSPIRATION_DEMO_LIST, STUDIO_CARD_LIST, STUDIO_NAV_LIST } from '@/data/showcase';
+import { createInspirationStage } from '@/data/music-inspirations';
+import { useMusicProjects } from '@/stores/modules/music-projects';
+import { confirmDialog } from '@/composables/use-confirm';
 import AppShell from '@/layouts/index.vue';
-import type { ActiveViewTarget, AspectRatio, MusicSessionDraft, WorkspaceSession } from '@/layouts/types';
+import type { ActiveViewTarget, AspectRatio, MusicSessionDraft } from '@/layouts/types';
 import { useLayoutStore, useModelStore, useSettingsStore, useThemeStore, useUpdateStore } from '@/stores';
 import type { ComposerSubmitPayload } from '@/types';
 
@@ -13,7 +16,9 @@ const settings = useSettingsStore();
 const model = useModelStore();
 const theme = useThemeStore();
 const update = useUpdateStore();
-const sessions = shallowRef<WorkspaceSession[]>([]);
+const projects = useMusicProjects();
+const sessions = computed(() => projects.sessions);
+const ready = ref(false);
 const activeSession = computed(() => sessions.value.find((session) => session.id === route.params.sessionId));
 
 const activeTarget = computed<ActiveViewTarget>(() => {
@@ -34,45 +39,69 @@ const enterStudio = (): void => {
 const enterHub = (): void => {
   void router.push({ name: 'create-hub' });
 };
-const openSession = (id: string): void => {
-  void router.push({ name: 'music-editor', params: { sessionId: id } });
+let navigation = 0;
+const openSession = async (id: string) => {
+  const request = ++navigation;
+  await projects.hydrate(id);
+  if (request === navigation) await router.push({ name: 'music-editor', params: { sessionId: id } });
 };
-
-const updateSessionAspectRatio = (id: string, aspectRatio: AspectRatio): void => {
-  const current = sessions.value.find((session) => session.id === id);
-  if (current && current.aspectRatio !== aspectRatio) {
-    sessions.value = sessions.value.map((session) => (session.id === id ? { ...session, aspectRatio } : session));
+const removeProject = async (id: string) => {
+  if (
+    !(await confirmDialog({
+      title: '删除本地作品',
+      message: '工程、对话记录及该工程的素材将一并删除。',
+      type: 'danger',
+      confirmText: '删除',
+    }))
+  )
+    return;
+  try {
+    await projects.remove(id);
+    if (route.params.sessionId === id) enterHub();
+  } catch (error) {
+    projects.report(error);
   }
 };
-
-const saveSessionDraft = (id: string, draft: MusicSessionDraft): void => {
-  sessions.value = sessions.value.map((session) => (session.id === id ? { ...session, draft } : session));
+const updateSessionAspectRatio = (id: string, aspectRatio: AspectRatio) => projects.replace(id, { aspectRatio });
+const saveSessionDraft = (id: string, draft: MusicSessionDraft) => projects.replace(id, { draft });
+const createSession = async (payload: ComposerSubmitPayload & { aspectRatio: AspectRatio }) => {
+  try {
+    const title = payload.prompt.length > 18 ? payload.prompt.slice(0, 18) + '…' : payload.prompt;
+    const id = await projects.create(
+      { title, prompt: payload.prompt, aspectRatio: payload.aspectRatio, modelId: payload.modelId },
+      payload.attachments
+    );
+    await router.push({ name: 'music-editor', params: { sessionId: id } });
+  } catch (error) {
+    projects.report(error);
+  }
 };
-
-const createSession = (payload: ComposerSubmitPayload & { aspectRatio: AspectRatio }): void => {
-  const id = crypto.randomUUID();
-  const title = payload.prompt.length > 18 ? payload.prompt.slice(0, 18) + '…' : payload.prompt;
-  sessions.value = [
-    {
-      id,
-      title,
-      sourceLabel: '当前会话',
-      studioLabel: '音乐视效',
-      aspectRatio: payload.aspectRatio,
-      durationLabel: '00:00',
-      prompt: payload.prompt,
-      modelId: payload.modelId,
-      attachments: payload.attachments,
-    },
-    ...sessions.value,
-  ];
-  openSession(id);
+const openDemo = async (id: string) => {
+  const demo = INSPIRATION_DEMO_LIST.find((item) => item.id === id);
+  if (!demo) return;
+  try {
+    const projectId = await projects.create({
+      title: demo.title,
+      aspectRatio: demo.aspectRatio,
+      stage: createInspirationStage(id, demo.title),
+      inspirationNote: demo.directorNote,
+    });
+    await router.push({ name: 'music-editor', params: { sessionId: projectId } });
+  } catch (error) {
+    projects.report(error);
+  }
 };
-
-watchEffect(() => {
-  if (route.name === 'music-editor' && !activeSession.value) void router.replace({ name: 'music-studio' });
-});
-onMounted(() => {
+onMounted(async () => {
+  try {
+    await projects.init();
+    if (route.name === 'music-editor') {
+      if (activeSession.value) await projects.hydrate(activeSession.value.id);
+      else await router.replace({ name: 'music-studio' });
+    }
+  } catch (error) {
+    projects.report(error);
+  }
+  ready.value = true;
   void theme.initTheme();
   void update.initUpdateBridge();
   void model.loadModels().catch(() => {});
@@ -93,7 +122,8 @@ onBeforeUnmount(update.disposeUpdateBridge);
     :is-settings-open="settings.isOpen"
     @select-create="enterHub"
     @select-studio="enterStudio"
-    @select-project="openSession"
+    @select-project="(id) => openSession(id).catch(projects.report)"
+    @delete-project="removeProject"
     @toggle-sidebar="layout.toggleSidebar"
     @open-settings="settings.openSettings()"
   >
@@ -102,15 +132,26 @@ onBeforeUnmount(update.disposeUpdateBridge);
         v-if="page.name === 'create-hub'"
         :is="Component"
         :studio-card-list="STUDIO_CARD_LIST"
+        :inspiration-list="INSPIRATION_DEMO_LIST"
+        @open-demo="openDemo"
         @enter-studio="enterStudio"
       />
       <component v-else-if="page.name === 'music-studio'" :is="Component" @submit-prompt="createSession" />
       <component
-        v-else-if="activeSession"
+        v-else-if="ready && activeSession"
         :is="Component"
         :key="activeSession.id"
         :session="activeSession"
         @save-draft="saveSessionDraft"
+        @audio-id-change="
+          (audioId: string) => {
+            if (activeSession) {
+              const id = activeSession.id;
+              projects.replace(id, { audioId });
+              void projects.save(id, { audioId }).catch(projects.report);
+            }
+          }
+        "
         @aspect-ratio-change="updateSessionAspectRatio"
       />
     </router-view>

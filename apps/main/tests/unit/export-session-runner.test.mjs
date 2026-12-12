@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { existsSync, writeFileSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,6 +22,10 @@ const createMockChild = () => {
   child.killedWith = [];
   child.kill = (signal = 'SIGTERM') => {
     child.killedWith.push(signal);
+    setImmediate(() => {
+      child.signalCode = signal;
+      child.emit('close', null, signal);
+    });
     return true;
   };
   return child;
@@ -117,6 +121,7 @@ describe('主进程导出会话生命周期与安全回归（export-session-runn
         width: 1280,
         height: 720,
         fps: 30,
+        durationSec: 1 / 30,
         quality: 'high',
         outputPath: existingMp4,
         audio: { mode: 'none' },
@@ -169,12 +174,17 @@ describe('主进程导出会话生命周期与安全回归（export-session-runn
         width: 1280,
         height: 720,
         fps: 30,
+        durationSec: 1 / 30,
         quality: 'high',
         outputPath: targetMp4,
         audio: { mode: 'none' },
       });
       assert.equal(started.ok, true);
 
+      mockChild.stdin.resume();
+      mockPort.emitIncoming({ type: 'frame', seq: 0, buffer: new ArrayBuffer(1280 * 720 * 4) });
+      mockPort.emitIncoming({ type: 'finish' });
+      await new Promise((resolve) => mockChild.stdin.once('finish', resolve));
       mockChild.exitCode = 0;
       mockChild.emit('close', 0);
 
@@ -219,6 +229,7 @@ describe('主进程导出会话生命周期与安全回归（export-session-runn
         width: 1280,
         height: 720,
         fps: 30,
+        durationSec: 1 / 30,
         quality: 'high',
         audio: {
           mode: 'rendered-wav',
@@ -260,6 +271,7 @@ describe('主进程导出会话生命周期与安全回归（export-session-runn
         width: 1280,
         height: 720,
         fps: 30,
+        durationSec: 1 / 30,
         quality: 'high',
         audio: { mode: 'none' },
       });
@@ -269,6 +281,7 @@ describe('主进程导出会话生命周期与安全回归（export-session-runn
         width: 1280,
         height: 720,
         fps: 30,
+        durationSec: 1 / 30,
         quality: 'high',
         audio: { mode: 'none' },
       });
@@ -319,6 +332,7 @@ describe('主进程导出会话生命周期与安全回归（export-session-runn
         width: 1280,
         height: 720,
         fps: 30,
+        durationSec: 1 / 30,
         quality: 'high',
         audio: { mode: 'rendered-wav', audioFilters: ['volume=1,asendcmd=f=commands.txt'] },
       });
@@ -330,6 +344,7 @@ describe('主进程导出会话生命周期与安全回归（export-session-runn
         width: 1280,
         height: 720,
         fps: 30,
+        durationSec: 1 / 30,
         quality: 'high',
         outputPath: outsideTarget,
         audio: { mode: 'none' },
@@ -338,6 +353,94 @@ describe('主进程导出会话生命周期与安全回归（export-session-runn
       assert.match(unapproved.reason ?? '', /未经过|未经/);
       assert.equal(spawnCount, 0);
       assert.equal(mockWin.listeners.size, 0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('导出帧协议边界', () => {
+  for (const [name, frames, finish, error] of [
+    ['首帧乱序', [1], false, /序号/],
+    ['重复帧', [0, 0], false, /序号/],
+    ['超出六帧信用窗口', [0, 1, 2, 3, 4, 5, 6], false, /信用窗口/],
+    ['未发全帧就请求完成', [0, 1], true, /提前结束/],
+    ['编码器自行成功退出', [], false, /提前退出/],
+  ]) {
+    it(name + '时终止编码并保留原片', async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'prismreel-exp-protocol-'));
+      try {
+        const port = createMockPort();
+        const child = createMockChild();
+        const outputPath = join(dir, 'original.mp4');
+        writeFileSync(outputPath, 'original');
+        const manager = createExportSessionManager({
+          resolveFfmpegPath: () => 'mock',
+          getDefaultExportDir: () => dir,
+          createChannel: () => ({ mainPort: port, rendererPort: 'p' }),
+          spawnFfmpeg: () => child,
+        });
+        const started = await manager.startExportSession(createMockWindow().adapter, {
+          width: 320,
+          height: 320,
+          fps: 30,
+          durationSec: 1,
+          preferHardwareEncoder: false,
+          outputPath,
+        });
+        assert.equal(started.ok, true);
+        const buffer = new ArrayBuffer(320 * 320 * 4);
+        for (const seq of frames) port.emitIncoming({ type: 'frame', seq, buffer });
+        if (finish) port.emitIncoming({ type: 'finish' });
+        if (!frames.length) {
+          child.exitCode = 0;
+          child.emit('close', 0);
+        }
+        assert.match(port.sent.find((msg) => msg.type === 'error')?.message || '', error);
+        await manager.cancelActiveExport();
+        assert.equal(manager.hasActiveExport(), false);
+        assert.equal(port.isClosed(), true);
+        assert.equal(await readFile(outputPath, 'utf8'), 'original');
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it('原文件混流仅接受受控资产文件，禁用或离开资产目录时清楚拒绝', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'prismreel-exp-source-'));
+    const assetDir = join(dir, 'assets');
+    await mkdir(assetDir);
+    const source = join(assetDir, 'track.wav');
+    const other = join(dir, 'unselected.wav');
+    writeFileSync(source, 'audio');
+    writeFileSync(other, 'audio');
+    const child = createMockChild();
+    let args;
+    const manager = createExportSessionManager({
+      resolveFfmpegPath: () => 'mock',
+      getDefaultExportDir: () => dir,
+      getSourceAssetsRoot: () => assetDir,
+      createChannel: () => ({ mainPort: createMockPort(), rendererPort: 'p' }),
+      spawnFfmpeg: (_file, options) => {
+        args = options;
+        return child;
+      },
+    });
+    try {
+      const options = { width: 320, height: 320, fps: 30, durationSec: 1, preferHardwareEncoder: false };
+      const start = (sourcePath) =>
+        manager.startExportSession(createMockWindow().adapter, {
+          ...options,
+          audio: { mode: 'source-file', sourcePath },
+        });
+      const denied = await start(other);
+      assert.equal(denied.ok, false);
+      assert.match(denied.reason, /受控/);
+      assert.equal(args, undefined);
+      assert.equal((await start(source)).ok, true);
+      assert.ok(args.includes(source));
+      await manager.cancelActiveExport();
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

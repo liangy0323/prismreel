@@ -169,25 +169,37 @@ const resolveDefaultExportDir = (): string => {
 /**
  * 将 Electron `BrowserWindow` 封装为导出会话管理器所需的最小窗口适配器
  */
-const createWindowAdapter = (win: BrowserWindow): ExportSessionWindowAdapter => ({
-  isDestroyed: () => win.isDestroyed() || win.webContents.isDestroyed(),
-  postExportPort: (transferPort: unknown) => {
-    win.webContents.postMessage(IPC_CHANNELS.EXPORT_PORT, null, [transferPort as MessagePortMain]);
-  },
-  onDestroyed: (listener: () => void) => {
-    win.webContents.on('destroyed', listener);
-  },
-  offDestroyed: (listener: () => void) => {
-    if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
-      win.webContents.off('destroyed', listener);
-    }
-  },
-});
+const createWindowAdapter = (win: BrowserWindow): ExportSessionWindowAdapter => {
+  const contents = win.webContents;
+  let invalidated: (() => void) | undefined;
+  const onNavigation = (details: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>) => {
+    if (details.isMainFrame && !details.isSameDocument) invalidated?.();
+  };
+  return {
+    isDestroyed: () => win.isDestroyed() || win.webContents.isDestroyed(),
+    postExportPort: (transferPort: unknown) => {
+      win.webContents.postMessage(IPC_CHANNELS.EXPORT_PORT, null, [transferPort as MessagePortMain]);
+    },
+    onDestroyed: (listener: () => void) => {
+      invalidated = listener;
+      contents.on('destroyed', listener);
+      contents.on('render-process-gone', listener);
+      contents.on('did-start-navigation', onNavigation);
+    },
+    offDestroyed: (listener: () => void) => {
+      invalidated = undefined;
+      contents.off('destroyed', listener);
+      contents.off('render-process-gone', listener);
+      contents.off('did-start-navigation', onNavigation);
+    },
+  };
+};
 
 const exportSessionManager = createExportSessionManager({
   resolveFfmpegPath: resolveFfmpegBinaryPath,
   getCapabilities: getExportCapabilities,
   getDefaultExportDir: resolveDefaultExportDir,
+  getSourceAssetsRoot: () => join(app.getPath('userData'), 'assets'),
   createChannel: () => {
     const { port1, port2 } = new MessageChannelMain();
     return {
@@ -265,10 +277,10 @@ export const cancelActiveExport = async (): Promise<void> => {
 };
 
 /**
- * 应用退出前同步终止可能仍在运行的 FFmpeg 子进程并清理本任务临时文件
+ * 应用退出前等待编码子进程关闭并回收本次任务临时文件
  */
-export const disposeActiveExport = (): void => {
-  exportSessionManager.disposeActiveExport();
+export const disposeActiveExport = (): Promise<void> => {
+  return exportSessionManager.disposeActiveExport();
 };
 
 /**

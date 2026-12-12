@@ -1,15 +1,12 @@
+import type { MusicAssetAttribution, LyricLine } from '@prismreel/shared';
 import type {
   DirectorActionTraceItem,
   DirectorProgressStepItem,
-  Custom3DCameraPatch,
-  Custom3DSceneSpec,
   ExportQualityPreset,
   ExportResolutionPreset,
-  MusicVisualBackgroundImage,
-  MusicVisualShaderId,
-  MusicVisualStoryboard,
 } from '@prismreel/shared';
-import type { AspectRatio } from '@/layouts/types';
+import type { MusicStageParams, MusicStageCover, MusicCoverSource as SharedCoverSource } from '@prismreel/shared';
+export type { MusicStageParams } from '@prismreel/shared';
 import type { LucideIconName } from './ui';
 
 /**
@@ -68,10 +65,7 @@ export interface AudioTrimRange {
 /**
  * 单句同步歌词定义
  */
-export interface MusicLyricLine {
-  timeSec: number;
-  text: string;
-}
+export type MusicLyricLine = LyricLine;
 
 /**
  * 整曲情绪分镜段落语义分类
@@ -129,7 +123,7 @@ export interface MusicPostFxConfig {
 /**
  * 智能封面来源类型
  */
-export type MusicCoverSource = 'embedded' | 'sibling' | 'itunes' | 'openverse' | 'custom' | 'procedural';
+export type MusicCoverSource = SharedCoverSource;
 
 /**
  * 3 种电影级智能封面前景融合形态
@@ -157,58 +151,14 @@ export interface MusicCoverCandidate {
   source: MusicCoverSource;
   dataUrl: string;
   attribution?: string;
+  licenseAttribution?: MusicAssetAttribution;
   palette: MusicScenePalette;
 }
 
 /**
  * 智能封面实时配置与 AI 择位状态
  */
-export interface MusicCoverAsset {
-  enabled: boolean;
-  source: MusicCoverSource;
-  dataUrl: string;
-  title: string;
-  attribution?: string;
-  style: MusicCoverStyle;
-  placementMode: 'auto-ai' | 'manual';
-  position?: { xRatio: number; yRatio: number };
-  anchor: MusicCoverAnchor;
-  scale: number;
-  reason: string;
-  extractedPalette: MusicScenePalette;
-}
-
-/**
- * 音乐视效制作台核心可调参数快照（支持版本回滚与实时舞台响应）
- */
-export interface MusicStageParams {
-  aspectRatio: AspectRatio;
-  shaderId: MusicVisualShaderId;
-  customFragmentShader?: string;
-  custom3dScene?: Custom3DSceneSpec;
-  camera3dPatch?: Custom3DCameraPatch;
-  backgroundImage?: MusicVisualBackgroundImage & { url: string };
-  storyboard?: MusicVisualStoryboard;
-  enableSoundRail: boolean;
-  intensity: number;
-  speed: number;
-  exposure: number;
-  vignette: number;
-  enableLyricGuard: boolean;
-  lyricStyle: MusicLyricStyle;
-  lyricScale: number;
-  lyricOffsetSec: number;
-  safeAreaPreset: MusicSafeAreaPreset;
-  palette: MusicScenePalette;
-  trackTitle: string;
-  artist: string;
-  channelWatermark: string;
-  audioFxPreset: MusicAudioFxPreset;
-  audioFxIntensity: number;
-  playbackRate: number;
-  postFx: MusicPostFxConfig;
-  cover: MusicCoverAsset;
-}
+export type MusicCoverAsset = MusicStageCover;
 
 /**
  * 导演对话记录条目

@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import { auditMedia, prepareMediaFixtures } from './media-audit.mjs';
+import { auditDirectorRaces, serveRace, verifyRaceServer } from './director-race-audit.mjs';
+import { auditWorkspace } from './workspace-audit.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { on, once } from 'node:events';
 import { createServer } from 'node:http';
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { access, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { basename, dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -32,16 +35,22 @@ async function waitForPage(child, getLogs, matchesUrl, getStartupError) {
 /**
  * 在正式渲染页内完成工作台导航、设置操作、本地音轨播放与真实 Preload IPC 往返。
  */
-async function inspectWorkspace(modelBaseUrl) {
-  const waitFor = async (probe, label) => {
-    const deadline = Date.now() + 9_000;
+async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtures, directorAudit) {
+  const waitFor = async (probe, label, timeoutMs = 9000) => {
+    const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       const result = await probe();
       if (result) return result;
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
+    const dialog = document.querySelector('[role="dialog"]')?.textContent.trim().slice(0, 110);
     const director = document.querySelector('.director-sidebar__row--director:last-child')?.textContent.trim();
-    throw new Error('等待工作台状态超时：' + label + (director ? '。导演：' + director.slice(0, 300) : ''));
+    throw new Error(
+      '等待工作台状态超时：' +
+        label +
+        (dialog ? '。弹窗：' + dialog : '') +
+        (director ? '。导演：' + director.slice(0, 300) : '')
+    );
   };
   const visible = (element) => {
     const rect = element?.getBoundingClientRect();
@@ -64,6 +73,7 @@ async function inspectWorkspace(modelBaseUrl) {
 
   const workspaceSelectors = ['.app-shell', '.app-sidebar', '.app-titlebar', '.create-hub'];
   for (const selector of workspaceSelectors) await getVisible(selector);
+  await getVisible('.app-sidebar__recent-empty');
   const title = (await getVisible('.app-titlebar__label')).textContent.trim();
   const studioCards = await waitFor(() => {
     const images = [...document.querySelectorAll('.studio-card img')];
@@ -150,14 +160,10 @@ async function inspectWorkspace(modelBaseUrl) {
   await getVisible('.export-panel');
   await click('.base-dialog__close');
 
-  await click('.studio-card--ready');
-  const sendPrompt = async (prompt, composer = '.music-studio') => {
-    const textarea = await getVisible(composer + ' .prompt-composer__textarea');
-    textarea.value = prompt;
-    textarea.dispatchEvent(new Event('input', { bubbles: true }));
-    await click(composer + ' .prompt-composer__send-btn:not(:disabled)');
-  };
-  const editorPrompt = '午夜慢板音乐视觉舞台，适配 9:16 竖屏';
+  await waitFor(() => {
+    const cards = [...document.querySelectorAll('.demo-card__img')];
+    return cards.length === 5 && cards.every((image) => image.naturalWidth === 1280 && image.naturalHeight === 720);
+  }, '五张真机封面');
   const rate = 8000;
   const samples = rate * 6;
   const tone = new ArrayBuffer(44 + samples * 2);
@@ -179,6 +185,191 @@ async function inspectWorkspace(modelBaseUrl) {
     const amplitude = 100 + (1900 * i) / samples;
     wav.setInt16(44 + i * 2, Math.round(amplitude * Math.sin((2 * Math.PI * 440 * i) / rate)), true);
   }
+  const importShortAudio = async () => {
+    const shortTone = tone.slice(0, 44 + rate * 2 * 2);
+    const shortView = new DataView(shortTone);
+    shortView.setUint32(4, shortTone.byteLength - 8, true);
+    shortView.setUint32(40, shortTone.byteLength - 44, true);
+    const audioFiles = new DataTransfer();
+    audioFiles.items.add(new File([shortTone], 'two-second.wav', { type: 'audio/wav' }));
+    const audioInput = document.querySelector('.project-editor > input[type="file"]');
+    audioInput.files = audioFiles.files;
+    audioInput.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(() => document.querySelector('.stage-timeline')?.textContent.includes('00:02'), '2 秒导出音轨');
+  };
+  const exportClip = async (resolution = '720p', cancelFirst = false) => {
+    await clickText('.project-editor__stage-bar button', '导出 MP4');
+    const savePath = (await getVisible('#export-output-path')).placeholder;
+    const encoder = await waitFor(() => {
+      const label = document.querySelector('.export-dialog__accel-text')?.textContent.trim();
+      return label && !label.includes('探测') && label;
+    }, '本机编码器探测');
+
+    await clickText('.export-dialog [role="radio"]', resolution);
+    await clickText('.export-dialog [role="radio"]', '30 fps');
+    await clickText('[role="dialog"] button', '开始导出 MP4');
+    if (cancelFirst) {
+      await waitFor(
+        () => Number(document.querySelector('.export-dialog [role="progressbar"]')?.getAttribute('aria-valuenow')) > 3,
+        '实际编码进度'
+      );
+      await clickText('[role="dialog"] button', '取消导出');
+      await waitFor(
+        () =>
+          [...document.querySelectorAll('[role="dialog"] button')].some(
+            (button) => visible(button) && button.textContent.includes('开始导出 MP4')
+          ),
+        '编码取消并可重试'
+      );
+      await clickText('[role="dialog"] button', '开始导出 MP4');
+    }
+    const moviePath = await waitFor(
+      () => {
+        const error = document.querySelector('.export-dialog__error');
+        if (error) throw new Error('真实导出失败：' + error.textContent);
+        return document.querySelector('.export-dialog__result-text')?.textContent.trim();
+      },
+      '生成 H.264/AAC 文件',
+      120000
+    );
+    await clickText('[role="dialog"] button', '完成');
+    return { moviePath, savePath, encoder };
+  };
+  const flagshipMovies = [];
+  const colors = new Set();
+  for (const [title, shaderId] of [
+    ['3D 复古黑胶唱片机', 'vinyl-turntable-3d'],
+    ['流体丝绸极光', 'prism-aurora'],
+    ['3D 棱镜声浪雕塑', 'prism-wave-3d'],
+    ['烟雨江南', 'jiangnan-rain'],
+    ['3D 透明复古磁带机', 'cassette-deck-3d'],
+  ]) {
+    await clickText('.demo-card', title);
+    const project = await waitFor(
+      async () => (await api.musicVisual.listProjects()).find((row) => row.title === title),
+      'SQLite 灵感工程 ' + title
+    );
+    if ((await api.musicVisual.getProject(project.id)).stage.shaderId !== shaderId)
+      throw new Error('旗舰场景映射不符 ' + shaderId);
+    if (shaderId === 'vinyl-turntable-3d') {
+      const largeImage = document.createElement('canvas');
+      largeImage.width = 3000;
+      largeImage.height = 100;
+      const imageBlob = await new Promise((resolve) => largeImage.toBlob(resolve));
+      const imageAsset = await api.musicVisual.importImageAsset({
+        projectId: project.id,
+        fileName: 'wide.png',
+        bytes: new Uint8Array(await imageBlob.arrayBuffer()),
+      });
+      if (imageAsset.width !== 2560 || imageAsset.height !== 85) throw new Error('本地图片未按像素上限等比缩放');
+    }
+    const notes = await api.musicVisual.listMessages(project.id);
+    if (notes.length !== 1 || notes[0].snapshot || !notes[0].content) throw new Error('灵感开场白未独立保存 ' + title);
+    await waitFor(
+      () => document.querySelector('.director-sidebar')?.textContent.includes(notes[0].content),
+      '灵感开场白'
+    );
+    const canvas = await getVisible('.project-editor__engine-background[data-rendered="true"]');
+    const sampleCanvas = () => {
+      const gl = canvas.getContext('webgl2');
+      if (!gl || gl.isContextLost()) return false;
+      const pixel = new Uint8Array(4);
+      const values = [];
+      for (let y = 1; y <= 5; y++)
+        for (let x = 1; x <= 8; x++) {
+          gl.readPixels(
+            Math.floor((x * canvas.width) / 9),
+            Math.floor((y * canvas.height) / 6),
+            1,
+            1,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            pixel
+          );
+          values.push(...pixel.subarray(0, 3));
+        }
+      if (gl.getError() !== gl.NO_ERROR) throw new Error('旗舰实际帧产生 WebGL 错误 ' + title);
+      const contrast = Math.max(
+        ...[0, 1, 2].map((channel) => {
+          const samples = values.filter((_, index) => index % 3 === channel);
+          return Math.max(...samples) - Math.min(...samples);
+        })
+      );
+      return Math.max(...values) > 45 && contrast > 20 && values.join(',');
+    };
+    const fingerprint = await waitFor(sampleCanvas, '旗舰有效色域 ' + title, 45000);
+
+    if (colors.has(fingerprint)) throw new Error('不同旗舰输出完全相同的像素 ' + title);
+    colors.add(fingerprint);
+    if (shaderId === 'vinyl-turntable-3d') {
+      await click('[aria-label="播放预览"]');
+      await waitFor(() => {
+        const pixels = sampleCanvas();
+        return (
+          pixels &&
+          pixels !== fingerprint &&
+          !document.querySelector('.stage-timeline__time-now')?.textContent.startsWith('00:00.00')
+        );
+      }, '无音轨的黑胶动态预览');
+      await click('[aria-label="暂停预览"]');
+    }
+    for (const ratio of ['9:16', '1:1', '16:9']) {
+      await clickText('.project-editor__stage-bar [role="radio"]', ratio);
+      const [width, height] = ratio.split(':').map(Number);
+      await waitFor(
+        () => Math.abs(canvas.width / canvas.height - width / height) < 0.02 && sampleCanvas(),
+        title + ' ' + ratio,
+        45000
+      );
+    }
+    if (shaderId === 'vinyl-turntable-3d' || shaderId === 'jiangnan-rain') {
+      await importShortAudio();
+      if (shaderId === 'jiangnan-rain') {
+        await clickText('.director-sidebar [role="radio"]', '精调');
+        await clickText('.controls-panel [role="tab"]', '封面');
+        const tile = document.createElement('canvas');
+        tile.width = 128;
+        tile.height = 128;
+        const pen = tile.getContext('2d');
+        pen.fillStyle = '#386853';
+        pen.fillRect(0, 0, 128, 128);
+        const files = new DataTransfer();
+        files.items.add(new File([await new Promise((r) => tile.toBlob(r))], '场景封面.png', { type: 'image/png' }));
+        const coverInput = await waitFor(
+          () => document.querySelector('.controls-cover input[type=file]'),
+          '封面文件入口'
+        );
+        coverInput.files = files.files;
+        coverInput.dispatchEvent(new Event('change', { bubbles: true }));
+        await waitFor(() => document.querySelector('.controls-cover__thumb')?.naturalWidth > 0, '江南智能封面');
+        await clickText('.controls-panel [role="tab"]', '歌词');
+        const lines = new DataTransfer();
+        lines.items.add(new File(['[00:00.000]烟雨江南\n[00:01.000]水岸'], 'two-second.lrc'));
+        const lrcInput = await waitFor(
+          () => document.querySelector('.controls-lyrics input[type=file]'),
+          '歌词文件入口'
+        );
+        lrcInput.files = lines.files;
+        lrcInput.dispatchEvent(new Event('change', { bubbles: true }));
+        await waitFor(
+          () => document.querySelector('.project-editor__engine-foreground')?.getAttribute('aria-label') === '烟雨江南',
+          '江南歌词叠层'
+        );
+      }
+      flagshipMovies.push((await exportClip(shaderId === 'vinyl-turntable-3d' ? '1080p' : '720p')).moviePath);
+    }
+    await click('.app-sidebar__primary-item');
+  }
+  const sceneSwitches = await workspaceAudit({ waitFor, getVisible, click, clickText });
+  if (sceneSwitches < 20) throw new Error('高频场景切换次数不足');
+  await click('.studio-card--ready');
+  const sendPrompt = async (prompt, composer = '.music-studio') => {
+    const textarea = await getVisible(composer + ' .prompt-composer__textarea');
+    textarea.value = prompt;
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    await click(composer + ' .prompt-composer__send-btn:not(:disabled)');
+  };
+  const editorPrompt = '午夜慢板音乐视觉舞台，适配 9:16 竖屏';
   const selection = new DataTransfer();
   selection.items.add(new File([tone], 'smoke-song.wav', { type: 'audio/wav' }));
   selection.items.add(new File(['[00:00.35]第一句歌词\n[00:01.25]第二句歌词'], 'smoke-song.lrc'));
@@ -338,14 +529,21 @@ async function inspectWorkspace(modelBaseUrl) {
     );
   }
 
-  await clickText('.project-editor__stage-bar button', '导出 MP4');
-  const savePath = (await getVisible('#export-output-path')).placeholder;
-  const encoder = await waitFor(() => {
-    const label = document.querySelector('.export-dialog__accel-text')?.textContent.trim();
-    return label && !label.includes('探测') && label;
-  }, '本机编码器探测');
-
-  await click('.base-dialog__close');
+  const records = await api.musicVisual.listProjects();
+  const edited = records.find((project) => project.prompt === editorPrompt);
+  const stored = await api.musicVisual.listMessages(edited.id);
+  if (stored.filter((m) => m.snapshot).length !== 3) throw new Error('SQLite 版本快照数量异常');
+  await waitFor(
+    async () => (await api.musicVisual.getProject(edited.id)).stage.audioFxPreset === 'bass-boost',
+    '手调声场已保存'
+  );
+  await directorAudit({ waitFor, getVisible, click, clickText, sendPrompt, projectId: edited.id });
+  const audit = await mediaAudit({ waitFor, getVisible, click, clickText, projectId: edited.id }, fixtures);
+  const slowedMovie = (await exportClip('720p', true)).moviePath;
+  await clickText('.controls-panel [role="tab"]', '声场');
+  await clickText('.controls-audio [role="radio"]', '原声高保真');
+  await importShortAudio();
+  const { moviePath, savePath, encoder } = await exportClip();
   await api.models.delete(profile.id);
 
   return {
@@ -360,6 +558,11 @@ async function inspectWorkspace(modelBaseUrl) {
     encoder,
     cspViolations,
     csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content,
+    moviePath,
+    flagshipMovies,
+    slowedMovie,
+    slowedDuration: audit.durationSec,
+    deletedAssetOwner: audit.deletedOwner,
     bridgeKeys: Object.keys(api).sort(),
     info,
     state,
@@ -372,10 +575,10 @@ async function inspectWorkspace(modelBaseUrl) {
 /**
  * 捕获启动期已缓冲和执行检查期间的页面异常、控制台诊断与 CSP 违规。
  */
-async function inspectPage(url, modelBaseUrl) {
+async function inspectPage(url, modelBaseUrl, fixtures) {
   assert.equal(new URL(url).hostname, '127.0.0.1');
   const socket = new WebSocket(url);
-  const signal = AbortSignal.timeout(45_000);
+  const signal = AbortSignal.timeout(480_000);
   const diagnostics = [];
   let sequence = 0;
 
@@ -385,12 +588,17 @@ async function inspectPage(url, modelBaseUrl) {
       diagnostics.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
     } else if (method === 'Runtime.consoleAPICalled') {
       const message = params.args.map(({ value, description }) => value ?? description).join(' ');
-      if (params.type === 'error' || (params.type === 'warning' && /Vue warn|Content Security Policy/i.test(message))) {
+      if (params.type === 'error' || params.type === 'warning') {
         diagnostics.push(message);
       }
     } else if (method === 'Log.entryAdded') {
       const { source, level, text } = params.entry;
-      if (level === 'error' || (source === 'security' && /Content Security Policy/i.test(text))) diagnostics.push(text);
+      if (
+        level === 'error' ||
+        (source === 'security' && /Content Security Policy/i.test(text)) ||
+        /too many active WebGL contexts|WebGL.*INVALID_(?:OPERATION|VALUE|ENUM)|THREE\.(?:WebGL|WARN)/i.test(text)
+      )
+        diagnostics.push(text);
     }
   });
 
@@ -410,8 +618,22 @@ async function inspectPage(url, modelBaseUrl) {
     await once(socket, 'open', { signal });
     await send('Runtime.enable');
     await send('Log.enable');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 760, deviceScaleFactor: 1, mobile: false });
     const { result, exceptionDetails } = await send('Runtime.evaluate', {
-      expression: '(' + inspectWorkspace + ')(' + JSON.stringify(modelBaseUrl) + ')',
+      expression:
+        '(' +
+        inspectWorkspace +
+        ')(' +
+        JSON.stringify(modelBaseUrl) +
+        ',' +
+        auditWorkspace +
+        ',' +
+        auditMedia +
+        ',' +
+        JSON.stringify(fixtures) +
+        ',' +
+        auditDirectorRaces +
+        ')',
       awaitPromise: true,
       userGesture: true,
       returnByValue: true,
@@ -432,7 +654,17 @@ async function inspectPage(url, modelBaseUrl) {
     assert.notEqual(outcome.encoder, '编码能力暂不可用');
     assert.deepEqual(outcome.cspViolations, []);
     assert.match(outcome.csp, /(?:^|;\s*)script-src 'self'(?:;|$)/);
-    assert.deepEqual(outcome.bridgeKeys, ['agent', 'app', 'export', 'file', 'models', 'theme', 'update', 'window']);
+    assert.deepEqual(outcome.bridgeKeys, [
+      'agent',
+      'app',
+      'export',
+      'file',
+      'models',
+      'musicVisual',
+      'theme',
+      'update',
+      'window',
+    ]);
     assert.equal(outcome.info.platform, process.platform);
     assert.ok(outcome.info.electronVersion);
     assert.equal(outcome.state.isAlwaysOnTop, false);
@@ -440,8 +672,51 @@ async function inspectPage(url, modelBaseUrl) {
     assert.equal(basename(outcome.directory.defaultDirectory), 'prismreel-download');
     assert.equal(outcome.update.currentVersion, outcome.info.version);
     assert.equal(typeof outcome.update.status, 'string');
+    await send('Page.enable');
+    await send('Page.reload', { ignoreCache: true });
+    const checkRestored = async () => {
+      if (document.querySelector('.create-hub')) {
+        const project = [...document.querySelectorAll('.app-sidebar__recent-item')].find((item) =>
+          item.textContent.includes('午夜慢板')
+        );
+        project?.click();
+        return false;
+      }
+      if (document.querySelectorAll('.director-sidebar__version-card').length !== 3) return false;
+      const rows = await window.electronAPI.musicVisual.listProjects();
+      const id = rows.find((row) => row.prompt.includes('午夜慢板'))?.id;
+      if (!id) return false;
+      const project = await window.electronAPI.musicVisual.getProject(id);
+      return Boolean(
+        project.audioId && project.stage && document.querySelector('.stage-timeline')?.textContent.includes('00:02')
+      );
+    };
+    let restored = false;
+    for (let tries = 0; tries < 100 && !restored; tries++) {
+      await delay(120);
+      const snapshot = await send('Runtime.evaluate', {
+        expression: '(' + checkRestored + ')()',
+        awaitPromise: true,
+        returnByValue: true,
+      });
+      restored = snapshot.result?.value === true;
+    }
+    if (!restored) {
+      const diagnostics = await send('Runtime.evaluate', {
+        expression: `JSON.stringify({hash:location.hash,versions:document.querySelectorAll('.director-sidebar__version-card').length,time:document.querySelector('.stage-timeline')?.textContent.slice(-150),sidebar:document.querySelector('.app-sidebar__recent-title')?.textContent,toast:document.querySelector('.base-toast')?.textContent})`,
+        returnByValue: true,
+      });
+      throw new Error('重载后 SQLite 场景、历史与音轨恢复失败 ' + diagnostics.result.value);
+    }
     assert.deepEqual(diagnostics, [], '渲染端存在启动错误、Vue 警告或 CSP 违规。');
-    return outcome.info;
+    return {
+      ...outcome.info,
+      moviePath: outcome.moviePath,
+      flagshipMovies: outcome.flagshipMovies,
+      slowedMovie: outcome.slowedMovie,
+      slowedDuration: outcome.slowedDuration,
+      deletedAssetOwner: outcome.deletedAssetOwner,
+    };
   } finally {
     socket.close();
   }
@@ -485,6 +760,7 @@ async function startProvider() {
       assert.equal(stream, true);
       assert.match(messages[0].content, /set_custom_3d_scene/);
       const user = messages.at(-1).content;
+      if (serveRace(req, res, user)) return;
       let action;
       let artifact = '';
       let versionSummary;
@@ -515,6 +791,11 @@ async function startProvider() {
         versionSummary = '珊瑚色光带';
       } else {
         requests.push('turn');
+        const context = JSON.parse(user.split('宿主上下文：\n').at(-1));
+        assert.equal(context.audio?.durationSec, 6, '首轮请求应包含六秒音轨时长');
+        assert.ok(context.audio.sections.length > 0, '首轮请求应包含音频分析分段');
+        assert.equal(context.lyrics.lineCount, 2, '首轮请求应包含已选择的 LRC');
+        assert.equal(context.scene.trackTitle, 'smoke-song', '首轮请求应包含本次导入的歌名');
         action = { tool: 'set_custom_3d_scene', args: { artifactKey: 'scene' } };
         artifact = fenced('scene-3d', { nodes: [{ kind: '外部模型', url: 'invalid' }] }, 'scene');
         versionSummary = '悬浮剧场';
@@ -555,27 +836,167 @@ if (process.env.PRISMREEL_SMOKE_FORCE_CPU === '1') {
   args.push('--disable-gpu', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader');
 }
 const provider = await startProvider();
-const child = spawn(executable, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env });
+let child;
 let logs = '';
-let startupError;
-child.on('error', (error) => {
-  startupError = error;
-});
-for (const pipe of [child.stdout, child.stderr]) {
-  pipe.on('data', (chunk) => {
-    logs = (logs + chunk).slice(-16_384);
+async function startDesktop() {
+  let startupError;
+  logs = '';
+  child = spawn(executable, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env });
+  child.on('error', (error) => {
+    startupError = error;
   });
+  for (const pipe of [child.stdout, child.stderr])
+    pipe.on('data', (chunk) => {
+      logs = (logs + chunk).slice(-16384);
+    });
+  return waitForPage(
+    child,
+    () => logs,
+    (url) => url.startsWith('file:') && url.endsWith('/resources/renderer/index.html'),
+    () => startupError
+  );
+}
+
+async function auditColdStart(url, restart) {
+  const socket = new WebSocket(url);
+  const signal = AbortSignal.timeout(20000);
+  await once(socket, 'open', { signal });
+  try {
+    const action = async function (checkRestored) {
+      const deadline = Date.now() + 12000;
+      while (!document.querySelector('.app-sidebar__recent-item') && Date.now() < deadline)
+        await new Promise((r) => setTimeout(r, 50));
+      const api = window.electronAPI;
+      if (!checkRestored) {
+        document.querySelector('.app-sidebar__foot-item').click();
+        const pick = async (selector, label) => {
+          let element;
+          while (
+            !(element = [...document.querySelectorAll(selector)].find(
+              (el) => el.getClientRects().length && el.textContent.includes(label)
+            )) &&
+            Date.now() < deadline
+          )
+            await new Promise((r) => setTimeout(r, 50));
+          if (!element) throw new Error('未找到设置项 ' + label);
+          element.click();
+        };
+        await pick('.settings-dialog__nav-item', '外观与主题');
+        await pick('.appearance-panel .base-segmented__option', '浅色美术纸');
+        if (!(await api.window.getState()).isMaximized) await api.window.maximize();
+      }
+      const project = (await api.musicVisual.listProjects()).find((item) => item.prompt?.includes('午夜慢板'));
+      while (
+        (!matchMedia('(prefers-color-scheme: light)').matches || !(await api.window.getState()).isMaximized) &&
+        Date.now() < deadline
+      )
+        await new Promise((r) => setTimeout(r, 50));
+      return {
+        maximized: (await api.window.getState()).isMaximized,
+        theme: document.documentElement.dataset.theme,
+        versions: project ? (await api.musicVisual.listMessages(project.id)).filter((m) => m.snapshot).length : 0,
+      };
+    };
+    const replies = on(socket, 'message', { signal });
+    socket.send(
+      JSON.stringify({
+        id: 1,
+        method: 'Runtime.evaluate',
+        params: { expression: '(' + action + ')(' + restart + ')', awaitPromise: true, returnByValue: true },
+      })
+    );
+    for await (const [event] of replies) {
+      const out = JSON.parse(event.data);
+      if (out.id !== 1) continue;
+      assert.deepEqual(
+        out.result?.result?.value,
+        { maximized: true, theme: 'light', versions: 3 },
+        JSON.stringify(out)
+      );
+      break;
+    }
+    if (process.platform !== 'darwin') {
+      const closed = once(child, 'exit', { signal });
+      socket.send(
+        JSON.stringify({
+          id: 2,
+          method: 'Runtime.evaluate',
+          params: { expression: 'window.electronAPI.window.close()' },
+        })
+      );
+      const [code] = await closed;
+      assert.equal(code, 0, '通过原生窗口关闭后进程应正常退出');
+    } else {
+      const closed = once(child, 'exit', { signal });
+      child.kill('SIGTERM');
+      await closed;
+    }
+  } finally {
+    socket.close();
+  }
 }
 
 try {
-  const matchesUrl = (url) => url.startsWith('file:') && url.endsWith('/resources/renderer/index.html');
-  const url = await waitForPage(
-    child,
-    () => logs,
-    matchesUrl,
-    () => startupError
+  const url = await startDesktop();
+  const encoder = join(dirname(executable), 'resources/app.asar.unpacked/node_modules/ffmpeg-static/ffmpeg.exe');
+  const fixtures = await prepareMediaFixtures(encoder, profile);
+  const info = await inspectPage(url, provider.url, fixtures);
+  await assert.rejects(access(join(profile, 'assets', info.deletedAssetOwner)), { code: 'ENOENT' });
+  assert.ok((await stat(info.moviePath)).size > 0, '成片非空');
+  assert.ok(!relative(profile, info.moviePath).startsWith('..'), '成品应在本次冒烟临时目录');
+  const probe = spawnSync(encoder, ['-hide_banner', '-i', info.moviePath, '-f', 'null', '-'], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 60000,
+  });
+  assert.equal(probe.status, 0, probe.stderr);
+  assert.match(probe.stderr, /Video: h264/);
+  assert.match(probe.stderr, /Audio: aac/);
+  assert.match(probe.stderr, /Duration: 00:00:02/);
+  const slowed = spawnSync(encoder, ['-hide_banner', '-i', info.slowedMovie, '-f', 'null', '-'], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 60000,
+  });
+  assert.equal(slowed.status, 0, slowed.stderr);
+  assert.match(slowed.stderr, /Video: h264/);
+  assert.match(slowed.stderr, /Audio: aac/);
+  const duration = Number(/Duration: 00:00:([\d.]+)/.exec(slowed.stderr)?.[1]);
+  assert.ok(
+    Math.abs(duration - info.slowedDuration) <= 1 / 30 + 0.01,
+    '裁剪、慢放成片时长 ' + duration + ' 预期 ' + info.slowedDuration
   );
-  const info = await inspectPage(url, provider.url);
+  assert.equal(info.flagshipMovies.length, 2);
+  for (const path of info.flagshipMovies) {
+    const frame = spawnSync(
+      encoder,
+      [
+        '-v',
+        'error',
+        '-i',
+        path,
+        '-frames:v',
+        '1',
+        '-vf',
+        'scale=48:27',
+        '-pix_fmt',
+        'rgb24',
+        '-f',
+        'rawvideo',
+        'pipe:1',
+      ],
+      { windowsHide: true, timeout: 60000 }
+    );
+    assert.equal(frame.status, 0, frame.stderr.toString());
+    assert.equal(frame.stdout.length, 48 * 27 * 3);
+    assert.ok(
+      Math.max(...frame.stdout) > 50 && Math.max(...frame.stdout) - Math.min(...frame.stdout) > 30,
+      '旗舰成品首帧有有效色域'
+    );
+  }
+  await auditColdStart(url, false);
+  await auditColdStart(await startDesktop(), true);
+  verifyRaceServer(provider.server);
   assert.deepEqual(provider.errors, []);
   assert.deepEqual(provider.requests, ['turn', 'reflect', 'followup', 'glsl']);
   const { version } = JSON.parse(await readFile(new URL('../../../../package.json', import.meta.url), 'utf8'));
@@ -583,14 +1004,14 @@ try {
   console.log(
     'PrismReel ' +
       info.version +
-      ' 免安装冒烟通过。Task 04 回归、流式导演、3D 反思试绘、GLSL 像素、运行期版本及 8 套着色器和 7 态声场均通过。'
+      ' 免安装冒烟通过。五席 × 三画幅、26 次切换、双主题 1200×760、4 格式与 7 声场、4 次流式并发、取消重试、4 部 MP4 与冷启动恢复通过。'
   );
 } catch (error) {
   if (logs) console.error(logs);
   if (provider.errors.length) console.error(provider.errors);
   throw error;
 } finally {
-  if (child.pid && child.exitCode === null) {
+  if (child?.pid && child.exitCode === null && child.signalCode === null) {
     if (process.platform === 'win32') {
       spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true });
     } else {

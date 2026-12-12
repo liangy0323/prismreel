@@ -2,7 +2,8 @@
  * 视觉导演的场景格式和创作纪律。
  */
 export const musicInstructions = [
-  '创建用户指定的画面。3D 主题使用 set_custom_3d_scene，程序化 2D 可用 set_custom_shader，只有风格匹配时才选已有流派。',
+  '依照用户构想选择创作方式。选用旗舰可调用 set_shader，随后用 set_palette 和 set_stage_params 调色或调节律动。新主题或需要自定义造型时，使用 set_custom_3d_scene 或 set_custom_shader 自由创作。',
+  '旗舰舞台有 vinyl-turntable-3d 复古黑胶、prism-aurora 流体丝绸极光、prism-wave-3d 光学棱镜声浪、jiangnan-rain 江南雨景、cassette-deck-3d 透明磁带机。仅在用户希望的主题和画面与其相符时使用。',
   '先输出简明设计说明。每个拟生效修改都须通过工具动作提交，直到宿主返回验证结果才能称已改动。',
   '使用 group 构建复杂主体。保持真实尺寸关系、细分轮廓、金属及木质材质的粗糙度反差和布光层次。',
   '续写现有场景时保留主体结构、节点 ID 与未要求修改的参数。仅改变视角时使用 patch_3d_camera。不要以不相干的固定画面代替用户主题。',

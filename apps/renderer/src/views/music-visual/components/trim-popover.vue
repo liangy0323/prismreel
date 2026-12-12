@@ -58,8 +58,10 @@ let dragOriginX = 0;
 let dragStart0 = 0;
 let dragEnd0 = 0;
 
-const safeDuration = computed(() => Math.max(1, props.durationSec));
-const effectiveStartSec = computed(() => Math.min(safeDuration.value - 1, Math.max(0, props.trim.startSec)));
+const safeDuration = computed(() => Math.max(0.001, props.durationSec));
+const effectiveStartSec = computed(() =>
+  Math.min(Math.max(0, safeDuration.value - 1), Math.max(0, props.trim.startSec))
+);
 const effectiveEndSec = computed(() =>
   Math.min(safeDuration.value, Math.max(effectiveStartSec.value + 1, props.trim.endSec || safeDuration.value))
 );
@@ -72,7 +74,7 @@ const isFullTrack = computed(
 );
 
 const selectionSummaryLabel = computed(() => {
-  const len = Math.max(1, Math.round(effectiveEndSec.value - effectiveStartSec.value));
+  const len = Number((effectiveEndSec.value - effectiveStartSec.value).toFixed(2));
   return isFullTrack.value ? `全曲 ${len}s` : `已选 ${len}s 片段`;
 });
 

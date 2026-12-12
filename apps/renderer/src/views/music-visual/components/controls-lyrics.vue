@@ -3,7 +3,6 @@ import { toast } from '@/composables/use-toast';
 import type { MusicLyricLine, MusicLyricStyle, MusicStageParams, SegmentedOption } from '@/types';
 
 import { parseLrc } from '../data/lyrics';
-import { formatPreciseTimecode } from '../data/preview';
 
 interface Props {
   /**
@@ -56,7 +55,18 @@ const handleStepOffset = (delta: number): void => {
 };
 
 const formatLyricsToLrc = (lines: readonly MusicLyricLine[]): string =>
-  lines.map((line) => '[' + formatPreciseTimecode(line.timeSec) + ']' + line.text).join('\n');
+  lines
+    .flatMap(({ timeSec, text, translation }) => {
+      const milliseconds = Math.round(timeSec * 1000);
+      const stamp =
+        '[' +
+        String(Math.floor(milliseconds / 60000)).padStart(2, '0') +
+        ':' +
+        ((milliseconds % 60000) / 1000).toFixed(3).padStart(6, '0') +
+        ']';
+      return translation ? [stamp + text, stamp + translation] : [stamp + text];
+    })
+    .join('\n');
 
 const handleLrcInput = (): void => {
   isEditing = true;

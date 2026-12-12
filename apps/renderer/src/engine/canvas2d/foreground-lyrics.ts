@@ -45,6 +45,18 @@ export const drawLyrics = (
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
+  const translation = overlay.lyrics[timeline.activeIndex]?.translation;
+  if (translation) {
+    ctx.save();
+    const fontSize = Math.max(8, Math.min(baseFontSize * 0.7, h * 0.025));
+    ctx.font = '500 ' + fontSize + 'px ' + SERIF_FONT_STACK;
+    ctx.fillStyle = '#fff';
+    ctx.shadowColor = 'rgba(0,0,0,0.90)';
+    ctx.shadowBlur = unit * 0.008;
+    ctx.fillText(translation, centerX, Math.min(h * 0.89, baseY + unit * 0.14), maxLineW);
+    ctx.restore();
+  }
+
   if (scene.lyricStyle === 'editorial-kinetic') {
     drawEditorialKineticLyrics(
       ctx,

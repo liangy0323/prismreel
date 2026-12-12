@@ -87,5 +87,79 @@ export const STUDIO_CARD_LIST: readonly StudioCardItem[] = [
 export const MUSIC_STUDIO_QUICK_PROMPTS = [
   '根据歌曲节奏原创 2D 流体极光并开启电影胶片感',
   '搭建一台 3D 复古黑胶唱片机舞台，适配 9:16 竖屏',
-  '用青玉水墨五重远山配清冷明月，缓慢推镜并保护居中歌词',
+  '用烟雨江南青石拱桥配暖灯细雨，运河倒影泛起涟漪并保护底部歌词',
 ] as const;
+
+import demoCassetteImg from '@/assets/images/showcase/demo-cassette-3d.jpg';
+import demoInkImg from '@/assets/images/showcase/demo-ink-mountain.jpg';
+import demoPrismImg from '@/assets/images/showcase/demo-prism-wave.jpg';
+import demoAuroraImg from '@/assets/images/showcase/demo-silk-aurora.jpg';
+import demoVinylImg from '@/assets/images/showcase/demo-vinyl-3d.jpg';
+import type { InspirationDemoItem } from '@/layouts/types';
+export const INSPIRATION_DEMO_LIST: readonly InspirationDemoItem[] = [
+  {
+    id: 'demo-vinyl-3d',
+    studioId: 'music-visual',
+    studioLabel: '音乐视效',
+    title: '3D 复古黑胶唱片机',
+    description: '胡桃木转盘与金属唱臂随鼓点轻震，暗房聚光灯下细微尘埃漂浮',
+    mediumTag: '3D 舞台',
+    aspectRatio: '16:9',
+    durationLabel: '03:42',
+    cover: demoVinylImg,
+    directorNote:
+      '胡桃木复古黑胶舞台已载入，默认开启暖金聚光灯与低频唱臂共振；你可以直接更换专辑封面、微调转速或开启电影胶片颗粒。',
+  },
+  {
+    id: 'demo-silk-aurora',
+    studioId: 'music-visual',
+    studioLabel: '音乐视效',
+    title: '流体丝绸极光',
+    description: '翡翠青与香槟金半透明流绸随人声包络呼吸起伏，纯净深空光影',
+    mediumTag: '2D 光影',
+    aspectRatio: '16:9',
+    durationLabel: '03:18',
+    cover: demoAuroraImg,
+    directorNote:
+      'WebGL2 多层丝绸极光着色彩带已绑定音频主频；告诉导演你偏好的冷暖色调或节奏张力，可实时重绘光影与居中歌词。',
+  },
+  {
+    id: 'demo-prism-wave',
+    studioId: 'music-visual',
+    studioLabel: '音乐视效',
+    title: '3D 棱镜声浪雕塑',
+    description: '光学棱镜折射清澈光谱与焦散倒影，声波同心环随节拍层层扩散',
+    mediumTag: '3D 光学',
+    aspectRatio: '16:9',
+    durationLabel: '02:56',
+    cover: demoPrismImg,
+    directorNote:
+      '中心切割光学棱镜与 8 层声浪同心环已接入实时 FFT 频谱，地面折射焦散随低鼓脉动；支持调整色散强度与环绕运镜。',
+  },
+  {
+    id: 'demo-ink-mountain',
+    studioId: 'music-visual',
+    studioLabel: '音乐视效',
+    title: '烟雨江南',
+    description: '青石半月拱桥映出桥洞满月，细雨涟漪、飞檐暖灯与摇曳垂柳共绘国风画卷',
+    mediumTag: '2D 国风',
+    aspectRatio: '16:9',
+    durationLabel: '04:05',
+    cover: demoInkImg,
+    directorNote:
+      '烟雨江南实时水镜与三层斜雨渲染已就位，河面透视涟漪与暖灯倒影随旋律呼吸；可继续微调雨夜青黛色板、光晕氛围或切换古风字幕。',
+  },
+  {
+    id: 'demo-cassette-3d',
+    studioId: 'music-visual',
+    studioLabel: '音乐视效',
+    title: '3D 透明复古磁带机',
+    description: '烟熏亚克力外壳透视双铝卷盘与黄铜齿轮，电平灯随节拍同步跳动',
+    mediumTag: '3D 机械',
+    aspectRatio: '16:9',
+    durationLabel: '03:30',
+    cover: demoCassetteImg,
+    directorNote:
+      '透明亚克力磁带机双铝卷盘匀速旋转，右侧双排电平条实时响应左右声道；可切换背光色温或指定特写推镜机位。',
+  },
+];

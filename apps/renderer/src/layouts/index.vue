@@ -49,6 +49,7 @@ interface Emits {
   (e: 'select-create'): void;
   (e: 'select-studio', studioId: 'music-visual'): void;
   (e: 'select-project', projectId: string): void;
+  (e: 'delete-project', projectId: string): void;
   (e: 'toggle-sidebar'): void;
   (e: 'open-settings'): void;
 }
@@ -91,6 +92,7 @@ const handleOpenSettings = (): void => {
       @select-create="handleSelectCreate"
       @select-studio="handleSelectStudio"
       @select-project="handleSelectProject"
+      @delete-project="(id) => emits('delete-project', id)"
       @toggle-collapse="handleToggleSidebar"
       @open-settings="handleOpenSettings"
     />

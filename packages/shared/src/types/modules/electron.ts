@@ -1,4 +1,7 @@
 import type { ModelProfile, SaveModelProfileInput } from './model';
+import type { MusicProjectsAPI } from './music-project';
+import type { MusicAssetsAPI } from './music-assets';
+import type { IPC_CHANNELS } from '../../constants/modules/ipc';
 import type { ThemeAccent, ThemeMode } from './theme';
 import type { UpdateAPI } from './update';
 
@@ -77,7 +80,8 @@ export type IpcChannel =
   | ExportChannel
   | AgentChannel
   | ModelChannel
-  | UpdateChannel;
+  | UpdateChannel
+  | Extract<(typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS], `music:${string}` | `music-visual:${string}`>;
 
 /**
  * 应用运行时基础信息与本机硬件摘要
@@ -546,6 +550,10 @@ export interface ModelsAPI {
  * Preload 通过 contextBridge 暴露给渲染进程的完整桥接接口
  */
 export interface IpcBridge {
+  /**
+   * 音乐工坊工程、导演及受控媒体接口。
+   */
+  musicVisual: MusicProjectsAPI & MusicAssetsAPI;
   /**
    * 应用运行时信息查询
    */

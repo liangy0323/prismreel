@@ -11,6 +11,9 @@ import type {
   ShaderTransitionSpec,
 } from '@/types';
 
+import { flagshipTextureExposure } from '../flagship/flagship-color';
+import { FlagshipSceneHost } from '../flagship/flagship-host';
+import { isFlagshipSceneId } from '../flagship/flagship-loader';
 import { getLoadedThreeModule, getLoadedThreeRenderer, loadThreeModule } from '../three/three-loader';
 import type { ThreeSceneRenderer } from '../three/three-scene-renderer';
 import { hexToRgb01 } from './color';
@@ -59,10 +62,12 @@ export class WebGLShaderRenderer {
   private vao: WebGLVertexArrayObject | null = null;
   private vertexBuffer: WebGLBuffer | null = null;
   private readonly programCache = new Map<string, CompiledShaderProgram>();
-  private postFxProgram: CompiledPostFxProgram | null = null;
-  private postFxCompileFailed = false;
+  private readonly postFxPrograms = new Map<string, CompiledPostFxProgram | null>();
+  private exportTarget: OffscreenRenderTarget | null = null;
   private targetA: OffscreenRenderTarget | null = null;
   private targetB: OffscreenRenderTarget | null = null;
+  private readonly flagshipMain = new FlagshipSceneHost();
+  private readonly flagshipFrom = new FlagshipSceneHost();
   private threeMain: ThreeSceneRenderer | null = null;
   private threeFrom: ThreeSceneRenderer | null = null;
   private bgImageTexture: WebGLTexture | null = null;
@@ -226,6 +231,65 @@ export class WebGLShaderRenderer {
     );
   }
 
+  /** 为离屏编码准备当前场景依赖。 */
+  public async prepareScene(scene: MusicVisualScene, transition?: ShaderTransitionSpec | null): Promise<void> {
+    if (!this.isSupported) throw new Error('WebGL2 舞台不可用。');
+    if (!transition && this.fromBgImageTexture && this.gl) {
+      this.syncBackgroundImageSlot(this.gl, 'from', null);
+    }
+    if (this.threeMain && scene.shaderId !== 'custom-3d') {
+      this.threeMain.dispose();
+      this.threeMain = null;
+    }
+    if (this.threeFrom && transition?.fromScene.shaderId !== 'custom-3d') {
+      this.threeFrom.dispose();
+      this.threeFrom = null;
+    }
+    const customThree = scene.shaderId === 'custom-3d' || transition?.fromScene.shaderId === 'custom-3d';
+    await Promise.all([
+      this.flagshipMain.prepare(scene.shaderId),
+      this.flagshipFrom.prepare(transition?.fromScene.shaderId),
+      customThree ? loadThreeModule() : undefined,
+    ]);
+  }
+
+  /** 读取公共三角形与顶点着色器，供同上下文的 YUV 打包 Pass 使用。 */
+  public getExportGeometry() {
+    return { vao: this.vao, vertex: this.vertexShader };
+  }
+
+  /** 将完整后期输出直接写入供编码器采样的 RGBA 纹理。 */
+  public renderFrameToTexture(
+    scene: MusicVisualScene,
+    timeSec: number,
+    audio: ShaderAudioSample,
+    width: number,
+    height: number,
+    transition?: ShaderTransitionSpec | null,
+    bgScale = 1,
+    backgroundImage?: TexImageSource | null,
+    trackMeta?: Pick<ForegroundOverlayContext, 'trackTitle' | 'artist'>
+  ): WebGLTexture | null {
+    const gl = this.getContext();
+    if (!gl) return null;
+    this.exportTarget = resizeRenderTarget(gl, this.exportTarget, width, height);
+    if (!this.exportTarget) return null;
+    const drawn = this.renderSceneToFramebuffer(
+      gl,
+      this.exportTarget.framebuffer,
+      scene,
+      timeSec,
+      audio,
+      width,
+      height,
+      transition,
+      bgScale,
+      backgroundImage,
+      trackMeta
+    );
+    return drawn ? this.exportTarget.texture : null;
+  }
+
   /**
    * 将当前场景（含可选内置图片背景、双着色器转场与 2-Pass 电影后期）绘制到目标帧缓冲（默认画布或离屏纹理 FBO）
    */
@@ -242,25 +306,25 @@ export class WebGLShaderRenderer {
     backgroundImage?: TexImageSource | null,
     trackMeta?: Pick<ForegroundOverlayContext, 'trackTitle' | 'artist'>
   ): boolean {
+    const postFx = resolvePostFxConfig(scene.postFx);
     const isThree = scene.shaderId === 'custom-3d';
-    const targetBgSource = isThree
-      ? this.renderThreeFrame('main', scene, timeSec, audio, width, height, trackMeta)
-      : scene.shaderId === 'image-backdrop'
-        ? (backgroundImage ?? null)
-        : null;
-    const targetBgSlot = this.syncBackgroundImageSlot(gl, 'main', targetBgSource, isThree);
+    const flagship = isFlagshipSceneId(scene.shaderId);
+    const targetBgSource = flagship
+      ? this.flagshipMain.renderAt(scene, timeSec, audio, width, height, postFx)
+      : isThree
+        ? this.renderThreeFrame('main', scene, timeSec, audio, width, height, trackMeta)
+        : scene.shaderId === 'image-backdrop'
+          ? (backgroundImage ?? null)
+          : null;
+    const targetBgSlot = this.syncBackgroundImageSlot(gl, 'main', targetBgSource, isThree || flagship);
     const compiledTo = this.resolveProgram(scene, 'custom', targetBgSlot !== null);
     if (!compiledTo) {
       return false;
     }
 
-    const postFx = resolvePostFxConfig(scene.postFx);
-    const hasTransition =
-      Boolean(transition) &&
-      transition!.progress > 0.001 &&
-      transition!.progress < 0.999 &&
-      Boolean(transition!.fromScene);
-    const needsPostPass = hasTransition || isPostFxActive(postFx);
+    const hasTransition = Boolean(transition) && transition!.progress < 0.999 && Boolean(transition!.fromScene);
+    const vignetteExtra = scene.vignette === undefined ? 0 : (scene.vignette - 36) / 64;
+    const needsPostPass = hasTransition || isPostFxActive(postFx) || Math.abs(vignetteExtra) > 0.01;
 
     // 快速直通路径：纯净原画且无转场时跳过中间 FBO，保持最低 GPU 负载
     if (!needsPostPass) {
@@ -273,7 +337,7 @@ export class WebGLShaderRenderer {
     const pass1W = Math.max(320, Math.round((width * safeScale) / 2) * 2);
     const pass1H = Math.max(180, Math.round((height * safeScale) / 2) * 2);
 
-    const postProg = this.ensurePostFxProgram(gl);
+    const postProg = this.ensurePostFxProgram(gl, this.flagshipMain.postFragmentShader ?? POST_FX_FRAGMENT_SHADER);
     const fboA = postProg ? this.ensureRenderTarget(gl, 'a', pass1W, pass1H) : null;
     if (!postProg || !fboA) {
       // 极端驱动不支持 FBO 时安全降级为单 Pass 直出，确保绝不黑屏
@@ -289,16 +353,19 @@ export class WebGLShaderRenderer {
 
     if (hasTransition && transition) {
       const fromThree = transition.fromScene.shaderId === 'custom-3d';
-      const fromBgSource = fromThree
-        ? this.renderThreeFrame('from', transition.fromScene, timeSec, audio, width, height, trackMeta)
-        : transition.fromScene.shaderId === 'image-backdrop'
-          ? (transition.fromBackgroundImage ??
-            (transition.fromScene.backgroundImage?.assetId &&
-            transition.fromScene.backgroundImage.assetId === scene.backgroundImage?.assetId
-              ? targetBgSource
-              : null))
-          : null;
-      const fromBgSlot = this.syncBackgroundImageSlot(gl, 'from', fromBgSource, fromThree);
+      const fromFlagship = isFlagshipSceneId(transition.fromScene.shaderId);
+      const fromBgSource = fromFlagship
+        ? this.flagshipFrom.renderAt(transition.fromScene, timeSec, audio, width, height)
+        : fromThree
+          ? this.renderThreeFrame('from', transition.fromScene, timeSec, audio, width, height, trackMeta)
+          : transition.fromScene.shaderId === 'image-backdrop'
+            ? (transition.fromBackgroundImage ??
+              (transition.fromScene.backgroundImage?.assetId &&
+              transition.fromScene.backgroundImage.assetId === scene.backgroundImage?.assetId
+                ? targetBgSource
+                : null))
+            : null;
+      const fromBgSlot = this.syncBackgroundImageSlot(gl, 'from', fromBgSource, fromThree || fromFlagship);
       const compiledFrom = this.resolveProgram(transition.fromScene, 'custom-from', fromBgSlot !== null);
       const fboB = compiledFrom ? this.ensureRenderTarget(gl, 'b', pass1W, pass1H) : null;
       if (compiledFrom && fboB) {
@@ -352,6 +419,7 @@ export class WebGLShaderRenderer {
     gl.uniform1f(postProg.uGrain, postFx.grain);
     gl.uniform1f(postProg.uChromatic, postFx.chromaticOnBeat);
     gl.uniform1f(postProg.uCameraPunch, postFx.cameraPunch);
+    gl.uniform1f(postProg.uVignetteExtra, vignetteExtra);
 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return true;
@@ -361,6 +429,8 @@ export class WebGLShaderRenderer {
    * 释放全部 WebGL2 着色器程序、离屏 FBO/纹理、缓冲区与顶点数组，防止切换页面产生显存泄漏
    */
   public dispose(): void {
+    this.flagshipMain.dispose();
+    this.flagshipFrom.dispose();
     this.threeMain?.dispose();
     this.threeFrom?.dispose();
     this.threeMain = null;
@@ -380,10 +450,12 @@ export class WebGLShaderRenderer {
     }
     this.programCache.clear();
 
-    if (this.postFxProgram) {
-      gl.deleteProgram(this.postFxProgram.program);
-      this.postFxProgram = null;
+    for (const program of this.postFxPrograms.values()) {
+      if (program) gl.deleteProgram(program.program);
     }
+    this.postFxPrograms.clear();
+    releaseRenderTarget(gl, this.exportTarget);
+    this.exportTarget = null;
     releaseRenderTarget(gl, this.targetA);
     this.targetA = null;
     releaseRenderTarget(gl, this.targetB);
@@ -417,6 +489,7 @@ export class WebGLShaderRenderer {
       gl.deleteVertexArray(this.vao);
       this.vao = null;
     }
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
 
   /**
@@ -436,7 +509,11 @@ export class WebGLShaderRenderer {
     const c1 = hexToRgb01(scene.palette.c1, [0.09, 0.34, 0.38]);
     const c2 = hexToRgb01(scene.palette.c2, [0.32, 0.84, 0.64]);
     const scaledIntensity = Math.max(0.2, scene.intensity);
-    const brightness = Math.max(0, 0.96 + scaledIntensity * 0.1 + (scene.exposure ?? 0) / 100);
+    const baseBrightness = 0.96 + scaledIntensity * 0.1;
+    const brightness =
+      scene.shaderId === 'prism-aurora'
+        ? baseBrightness * 2 ** ((scene.exposure ?? 0) * 0.025)
+        : Math.max(0, baseBrightness + (scene.exposure ?? 0) / 100);
 
     gl.viewport(0, 0, width, height);
     gl.bindVertexArray(this.vao);
@@ -448,7 +525,7 @@ export class WebGLShaderRenderer {
     gl.uniform1f(compiled.uHigh, audio.high * scaledIntensity);
     gl.uniform1f(compiled.uBeat, audio.beat * scaledIntensity);
     gl.uniform1f(compiled.uPan, audio.pan);
-    gl.uniform1f(compiled.uBright, brightness);
+    gl.uniform1f(compiled.uBright, isFlagshipSceneId(scene.shaderId) ? flagshipTextureExposure(scene) : brightness);
     gl.uniform3fv(compiled.uC0, c0);
     gl.uniform3fv(compiled.uC1, c1);
     gl.uniform3fv(compiled.uC2, c2);
@@ -610,21 +687,16 @@ export class WebGLShaderRenderer {
   /**
    * 懒编译并缓存 Pass 2 统一电影后期与转场着色器程序
    */
-  private ensurePostFxProgram(gl: WebGL2RenderingContext): CompiledPostFxProgram | null {
-    if (this.postFxProgram) {
-      return this.postFxProgram;
-    }
-    if (this.postFxCompileFailed || !this.vertexShader) {
-      return null;
-    }
-
-    const { program } = linkFragmentProgram(gl, this.vertexShader, POST_FX_FRAGMENT_SHADER);
+  private ensurePostFxProgram(gl: WebGL2RenderingContext, source: string): CompiledPostFxProgram | null {
+    const cached = this.postFxPrograms.get(source);
+    if (cached !== undefined) return cached;
+    if (!this.vertexShader) return null;
+    const { program } = linkFragmentProgram(gl, this.vertexShader, source);
     if (!program) {
-      this.postFxCompileFailed = true;
+      this.postFxPrograms.set(source, null);
       return null;
     }
-
-    this.postFxProgram = {
+    const compiled = {
       program,
       uTexA: gl.getUniformLocation(program, 'uTexA'),
       uTexB: gl.getUniformLocation(program, 'uTexB'),
@@ -638,10 +710,12 @@ export class WebGLShaderRenderer {
       uTransZoom: gl.getUniformLocation(program, 'uTransZoom'),
       uBloom: gl.getUniformLocation(program, 'uBloom'),
       uGrain: gl.getUniformLocation(program, 'uGrain'),
+      uVignetteExtra: gl.getUniformLocation(program, 'uVignetteExtra'),
       uChromatic: gl.getUniformLocation(program, 'uChromatic'),
       uCameraPunch: gl.getUniformLocation(program, 'uCameraPunch'),
     };
-    return this.postFxProgram;
+    this.postFxPrograms.set(source, compiled);
+    return compiled;
   }
 
   private ensureRenderTarget(
@@ -688,6 +762,11 @@ export class WebGLShaderRenderer {
     customCacheKey: string,
     hasBgTexture: boolean
   ): CompiledShaderProgram | null {
+    if (isFlagshipSceneId(scene.shaderId)) {
+      if (!hasBgTexture) return null;
+      const result = this.compileProgram('flagship-canvas', THREE_CANVAS_FRAGMENT_SHADER);
+      return result.ok ? (this.programCache.get('flagship-canvas') ?? null) : null;
+    }
     if (scene.shaderId === 'custom-3d' && hasBgTexture) {
       const result = this.compileProgram('custom-3d', THREE_CANVAS_FRAGMENT_SHADER);
       if (result.ok) return this.programCache.get('custom-3d') ?? null;

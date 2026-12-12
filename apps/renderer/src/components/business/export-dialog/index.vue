@@ -196,7 +196,7 @@ const phaseStatusText = computed(() => {
   const phase = props.progress?.phase;
   if (phase === 'preparing-audio') return '正在离线混流音频并应用首尾淡入淡出…';
   if (phase === 'finalizing') return '正在封装 MP4 与写入 faststart 快启索引…';
-  return '正在逐帧零拷贝写入本地 FFmpeg 编码管道…';
+  return '正在逐帧写入本地 FFmpeg 编码管道…';
 });
 
 const etaLabel = computed(() => {
@@ -241,7 +241,7 @@ const handleConfirmStart = (): void => {
     fps: selectedFps.value,
     quality: selectedQuality.value,
     preferHardwareEncoder: hasHardware.value && preferHardwareEncoder.value,
-    outputPath: customOutputPath.value.trim() || defaultPathPlaceholder.value,
+    outputPath: customOutputPath.value.trim() || undefined,
     noAudioDurationSec: noAudioDurationSec.value,
   });
 };
@@ -412,8 +412,10 @@ const handleConfirmStart = (): void => {
         </div>
 
         <p class="export-dialog__sub-note">
-          {{ props.progress?.encoderLabel ?? 'NVIDIA NVENC H.264' }} · GPU 一步合成直出 YUV420p（6 帧 Credit Window
-          背压稳控内存）
+          {{ props.progress?.encoderLabel || '正在准备编码器' }}
+          <template v-if="props.progress">
+            · {{ props.progress.pixelFormat === 'yuv420p' ? 'GPU YUV420p' : 'RGBA' }} · 6 帧背压</template
+          >
         </p>
       </template>
 

@@ -38,7 +38,7 @@ const emit = defineEmits<Emits>();
 const activeMeta = computed(() => AUDIO_FX_PRESETS.find((item) => item.id === props.fxPreset) ?? AUDIO_FX_PRESETS[0]!);
 
 const slowedDurationHint = computed(() => {
-  const sourceSpan = Math.max(1, props.trimEndSec - props.trimStartSec);
+  const sourceSpan = Math.max(0, props.trimEndSec - props.trimStartSec);
   const outputSpan = sourceSpan / Math.max(0.5, props.playbackRate);
   return `原片段 ${sourceSpan.toFixed(1)}s → 慢放成片 ${outputSpan.toFixed(1)}s（歌词、波形与导出自动锁相）`;
 });

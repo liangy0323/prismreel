@@ -1,15 +1,16 @@
 import type { Ref } from 'vue';
 
-import type { StageCompositionMetrics } from '@prismreel/shared';
+import type { MusicVisualScene, StageCompositionMetrics } from '@prismreel/shared';
 
 import { MusicVisualEngine } from '@/engine/music-visual-engine';
-import { evaluateStoryboardAtTime } from '@/engine/storyboard/storyboard-engine';
+import { createStoryboardEvaluator } from '@/engine/storyboard/storyboard-engine';
 import type {
   EngineAudioFrame,
   ForegroundOverlayContext,
   MusicLyricLine,
   MusicStageParams,
   ShaderCompileResult,
+  ShaderTransitionSpec,
 } from '@/types';
 import { toIpcPayload } from '@/utils';
 
@@ -42,6 +43,7 @@ export const useMusicEngine = (options: {
   let engine: MusicVisualEngine | undefined;
   let shaderProbe: MusicVisualEngine | undefined;
   let state = toVisualScene(options.stage.value);
+  let evaluateScene = createStoryboardEvaluator(state);
   let overlay: ForegroundOverlayContext = {
     trackTitle: '',
     artist: '',
@@ -58,9 +60,34 @@ export const useMusicEngine = (options: {
   const gpuReady = ref(false);
   const renderedFrame = ref(false);
 
+  let preparation = 0;
+  let ready = false;
+  let firstFramePending = true;
+  let preparedShader: string | undefined;
+  let preparedFrom: string | undefined;
+  const prepare = (scene: MusicVisualScene, transition: ShaderTransitionSpec | null | undefined) => {
+    if (!engine) return;
+    const request = ++preparation;
+    ready = false;
+    firstFramePending = true;
+    renderedFrame.value = false;
+    void engine
+      .prepareScene(scene, transition)
+      .then(() => {
+        if (preparation !== request) return;
+        gpuReady.value = true;
+        ready = true;
+        lastTime = Number.NaN;
+      })
+      .catch(() => {
+        if (preparation === request) gpuReady.value = false;
+      });
+  };
+
   watchEffect(() => {
     const input = options.stage.value;
     state = toIpcPayload(toVisualScene(input));
+    evaluateScene = createStoryboardEvaluator(state);
     overlay = {
       ...overlay,
       trackTitle: input.trackTitle,
@@ -110,11 +137,20 @@ export const useMusicEngine = (options: {
   const loop = (): void => {
     const time = options.time();
     if (engine && lastTime !== time) {
-      const { activeScene, transition } = evaluateStoryboardAtTime(state, time);
+      const { activeScene, transition } = evaluateScene(time);
+      if (preparedShader !== activeScene.shaderId || preparedFrom !== transition?.fromScene.shaderId) {
+        preparedShader = activeScene.shaderId;
+        preparedFrom = transition?.fromScene.shaderId;
+        prepare(activeScene, transition);
+      }
       if (
+        ready &&
         engine.renderAt(time, options.audio(time) ?? silentFrame, activeScene, overlay, devicePixelRatio, transition)
       ) {
-        if (!renderedFrame.value) renderedFrame.value = true;
+        if (firstFramePending) {
+          firstFramePending = false;
+          renderedFrame.value = true;
+        }
       }
       lastTime = time;
     }
@@ -131,6 +167,7 @@ export const useMusicEngine = (options: {
   });
 
   onBeforeUnmount(() => {
+    preparation += 1;
     coverLoad += 1;
     backgroundLoad += 1;
     cancelAnimationFrame(frameId);
@@ -140,17 +177,19 @@ export const useMusicEngine = (options: {
   });
 
   const unavailable = (): ShaderCompileResult => ({ ok: false, error: 'WebGL2 舞台不可用。' });
+  const probe = () =>
+    (shaderProbe ??= new MusicVisualEngine(document.createElement('canvas'), document.createElement('canvas')));
   return {
     gpuReady,
     renderedFrame,
+    getOverlay: () => ({ ...overlay }),
     compile: {
       shader: (shader: string) => {
         if (!engine?.isWebGLSupported) return unavailable();
-        shaderProbe ??= new MusicVisualEngine(document.createElement('canvas'), document.createElement('canvas'));
-        return shaderProbe.compileCustomShader(shader);
+        return probe().compileCustomShader(shader);
       },
       scene: async (stage: MusicStageParams) =>
-        engine?.compileCustom3DScene(toVisualScene(stage), overlay) ?? unavailable(),
+        engine?.isWebGLSupported ? probe().compileCustom3DScene(toVisualScene(stage), overlay) : unavailable(),
     },
     sampleComposition: (): StageCompositionMetrics | null => {
       const time = options.time();

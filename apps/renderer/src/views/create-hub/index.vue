@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ArrowRight, ChevronRight, Sparkles } from '@lucide/vue';
+import { ArrowRight, ChevronRight, Play, Sparkles } from '@lucide/vue';
+import PersonalTemplates from './personal-templates.vue';
 
-import type { StudioCardItem, StudioId } from '@/layouts/types';
+import type { InspirationDemoItem, StudioCardItem, StudioId } from '@/layouts/types';
 
 type GalleryFilterId = 'all' | StudioId;
 
@@ -10,10 +11,16 @@ interface Props {
    * 上半区四席场景工坊横卡数据
    */
   studioCardList: readonly StudioCardItem[];
+
+  /**
+   * 下半区内置场景灵感预设列表
+   */
+  inspirationList: readonly InspirationDemoItem[];
 }
 
 interface Emits {
   (e: 'enter-studio', studioId: 'music-visual'): void;
+  (e: 'open-demo', demoId: string): void;
 }
 
 const props = defineProps<Props>();
@@ -28,6 +35,10 @@ const filterTabs: readonly { id: GalleryFilterId; label: string }[] = [
   { id: 'data-motion', label: '数据动态' },
   { id: 'screen-polish', label: '录屏成片' },
 ];
+
+const musicDemoList = computed(() => {
+  return props.inspirationList.filter((item) => item.studioId === 'music-visual');
+});
 
 const selectedPlannedStudio = computed(() => {
   const filterId = activeFilter.value;
@@ -53,6 +64,10 @@ const handleClickStudioCard = (card: StudioCardItem): void => {
 
 const handleEnterMusicStudio = (): void => {
   emits('enter-studio', 'music-visual');
+};
+
+const handleOpenDemo = (demoId: string): void => {
+  emits('open-demo', demoId);
 };
 </script>
 
@@ -107,7 +122,7 @@ const handleEnterMusicStudio = (): void => {
           </button>
         </div>
 
-        <span class="create-hub__gallery-meta">本地创作工坊</span>
+        <span class="create-hub__gallery-meta">本地 60fps 实时渲染 · 零水印直出</span>
       </div>
 
       <!-- 音乐视效 · 旗舰灵感分组 -->
@@ -115,7 +130,7 @@ const handleEnterMusicStudio = (): void => {
         <div class="create-hub__section-head">
           <div class="create-hub__section-title-group">
             <h2 class="create-hub__section-title">音乐视效</h2>
-            <span class="create-hub__section-sub">使用自有素材开启原创舞台</span>
+            <span class="create-hub__section-sub">内置场景灵感 · 点击即可载入舞台并继续由 AI 导演精调</span>
           </div>
 
           <button type="button" class="create-hub__section-link" @click="handleEnterMusicStudio">
@@ -125,14 +140,42 @@ const handleEnterMusicStudio = (): void => {
         </div>
 
         <div class="create-hub__grid">
-          <!-- 原创入口，内置场景将由后续场景列表提供。 -->
+          <button
+            v-for="demo in musicDemoList"
+            :key="demo.id"
+            type="button"
+            class="demo-card"
+            @click="handleOpenDemo(demo.id)"
+          >
+            <div class="demo-card__media">
+              <img :src="demo.cover" :alt="demo.title" class="demo-card__img" />
+
+              <div class="demo-card__overlay">
+                <span class="demo-card__ratio u-tabular">{{ demo.aspectRatio }} · {{ demo.durationLabel }}</span>
+                <span class="demo-card__cta">
+                  <play :size="12" :stroke-width="2.2" />
+                  <span>进入体验</span>
+                </span>
+              </div>
+            </div>
+
+            <div class="demo-card__info">
+              <div class="demo-card__title-row">
+                <span class="demo-card__title">{{ demo.title }}</span>
+                <span class="demo-card__medium">{{ demo.mediumTag }}</span>
+              </div>
+              <p class="demo-card__desc">{{ demo.description }}</p>
+            </div>
+          </button>
+
+          <!-- 自定义空白原创入口卡，补全 3x2 视觉平衡并串联自由创作路径 -->
           <button type="button" class="demo-custom-card" @click="handleEnterMusicStudio">
             <div class="demo-custom-card__media">
               <span class="demo-custom-card__icon">
                 <sparkles :size="20" :stroke-width="1.75" />
               </span>
               <span class="demo-custom-card__prompt">用一句话原创专属视效</span>
-              <span class="demo-custom-card__hint">氛围色板 · 声场 · 封面排版</span>
+              <span class="demo-custom-card__hint">2D 光影 · 3D 舞台 · 封面电影运镜</span>
             </div>
 
             <div class="demo-card__info">
@@ -140,7 +183,7 @@ const handleEnterMusicStudio = (): void => {
                 <span class="demo-card__title">自定义原创舞台</span>
                 <span class="demo-card__medium">AI 导演</span>
               </div>
-              <p class="demo-card__desc">拖入音频与参考图，预览并精调你的舞台</p>
+              <p class="demo-card__desc">拖入音频与参考图，让 AI 导演从零编排专属画面</p>
             </div>
           </button>
         </div>
@@ -173,6 +216,7 @@ const handleEnterMusicStudio = (): void => {
         </div>
       </div>
     </section>
+    <personal-templates v-if="showMusicSection" />
   </div>
 </template>
 

@@ -4,7 +4,7 @@ import type { LlmChatMessage, LlmStreamOptions, ResolvedModelCredentials } from 
 
 import { isPlainRecord } from './director-values';
 
-type WireProtocol = 'openai' | 'anthropic' | 'ollama';
+type WireProtocol = 'openai' | 'responses' | 'anthropic' | 'ollama';
 
 interface ModelRequest {
   protocol: WireProtocol;
@@ -26,6 +26,30 @@ export const buildLlmRequest = (
     throw new TypeError('模型接口地址必须使用 HTTP 或 HTTPS，凭据通过请求头传递。');
   }
   const basePath = endpoint.pathname.replace(/\/+$/, '');
+  if (
+    (credentials.provider === 'openai' || credentials.provider === 'openai-compatible') &&
+    basePath.endsWith('/responses')
+  ) {
+    endpoint.pathname = basePath;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream, application/json',
+    };
+    if (credentials.apiKey) headers.Authorization = 'Bearer ' + credentials.apiKey;
+    return {
+      protocol: 'responses',
+      endpoint,
+      headers,
+      body: {
+        model: credentials.modelId,
+        stream: true,
+        store: false,
+        input: messages,
+        ...(options.maxTokens === undefined ? {} : { max_output_tokens: options.maxTokens }),
+        ...(options.temperature === undefined ? {} : { temperature: options.temperature }),
+      },
+    };
+  }
   const protocol =
     credentials.provider === 'anthropic'
       ? 'anthropic'
@@ -179,6 +203,42 @@ export const normalizeModelEvent = (protocol: WireProtocol, raw: unknown): Model
       usage: usage(reported.input_tokens, reported.output_tokens),
       finishReason: normalizeFinish(delta.stop_reason ?? raw.stop_reason),
       terminal: raw.type === 'message_stop',
+    };
+  }
+
+  if (protocol === 'responses') {
+    if (raw.type === 'response.output_text.delta' || raw.type === 'response.refusal.delta')
+      return { text: string(raw.delta) };
+    if (raw.type === 'response.reasoning_summary_text.delta') return { reasoning: string(raw.delta) };
+    const single = raw.object === 'response';
+    if (!single && !['response.failed', 'response.completed', 'response.incomplete'].includes(String(raw.type)))
+      return {};
+    const response = single ? raw : record(raw.response);
+    if (raw.type === 'response.failed' || response.status === 'failed')
+      return { errorStatus: errorStatus(response.error) };
+    const reported = record(response.usage);
+    const reason = record(response.incomplete_details).reason;
+    // 流的完成帧会重复全文，仅在一次性 JSON 回复中提取全文。
+    const parts =
+      single && Array.isArray(response.output)
+        ? response.output.map(record).flatMap((item) => (Array.isArray(item.content) ? item.content.map(record) : []))
+        : [];
+    return {
+      text:
+        parts
+          .filter((part) => part.type === 'output_text' || part.type === 'refusal')
+          .map((part) => part.text ?? part.refusal)
+          .join('') || undefined,
+      usage: usage(reported.input_tokens, reported.output_tokens, reported.total_tokens),
+      finishReason:
+        reason === 'max_output_tokens'
+          ? 'length'
+          : reason === 'content_filter'
+            ? 'content-filter'
+            : raw.type === 'response.incomplete' || response.status === 'incomplete'
+              ? 'unknown'
+              : 'stop',
+      terminal: true,
     };
   }
 

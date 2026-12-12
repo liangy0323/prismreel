@@ -6,6 +6,7 @@ import type { ModelProfile, ModelProviderId, SaveModelProfileInput } from '@pris
 import type { ModelProfileRow, ResolvedModelCredentials } from '@/types';
 
 import { getDatabase } from './database-service';
+import { inspectModelEndpoint } from './model-privacy';
 import { decryptSecret, encryptSecret, maskApiKey } from './secret-service';
 
 const PROVIDER_SET = new Set<string>(MODEL_PROVIDER_IDS);
@@ -30,18 +31,9 @@ const normalizeBaseUrl = (value: unknown): string => {
     throw new Error('接口地址不能为空。');
   }
 
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new Error('接口地址格式无效，请填写合法的 http:// 或 https:// 地址。');
-  }
-
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('接口地址仅支持 http:// 或 https:// 协议。');
-  }
-
-  return trimmed.replace(/\/+$/, '');
+  const { url, hadCredentials } = inspectModelEndpoint(trimmed);
+  if (hadCredentials) throw new Error('请将凭据填写在 API Key 输入框中，接口地址不能携带凭据。');
+  return url;
 };
 
 /**
@@ -177,13 +169,13 @@ export const listModelProfiles = (): ModelProfile[] => {
  */
 export const saveModelProfile = async (rawInput: unknown): Promise<ModelProfile> => {
   const input = parseSaveInput(rawInput);
-  const db = getDatabase();
   const now = Date.now();
 
   // 先在事务外完成异步安全存储加密，确保 SQLite 事务保持同步原子且不跨 await 持锁。
   const nextEncryptedKey = input.apiKey ? await encryptSecret(input.apiKey) : null;
   const nextKeyHint = input.apiKey ? maskApiKey(input.apiKey) : null;
 
+  const db = getDatabase();
   const savedRow = runInTransaction(db, () => {
     const existing = input.id ? findModelRowById(db, input.id) : null;
     if (input.id && !existing) {
@@ -333,11 +325,9 @@ export const getDecryptedModelCredentials = async (id?: string | null): Promise<
   if (decrypted.shouldReEncrypt && decrypted.plaintext) {
     try {
       const upgraded = await encryptSecret(decrypted.plaintext);
-      db.prepare('UPDATE ai_models SET api_key_encrypted = ?, updated_at = ? WHERE id = ?').run(
-        upgraded,
-        Date.now(),
-        row.id
-      );
+      db.prepare(
+        'UPDATE ai_models SET api_key_encrypted = ?, updated_at = ? WHERE id = ? AND api_key_encrypted = ?'
+      ).run(upgraded, Date.now(), row.id, row.api_key_encrypted);
     } catch {
       // 密钥轮换重加密失败不阻断本次已成功的解密调用。
     }

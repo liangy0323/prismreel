@@ -1,4 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { musicProjectBridge } from './music-project';
+import { musicAssetsBridge } from './music-assets';
 import { IPC_CHANNELS, PORT_BRIDGE_TAG } from '@prismreel/shared';
 import type { IpcBridge, PortBridgeWindowMessage, UpdateStateSnapshot, WindowState } from '@prismreel/shared';
 
@@ -28,6 +30,7 @@ forwardPortChannel(IPC_CHANNELS.AGENT_PORT);
  * 暴露给渲染进程的安全 IPC 桥接对象
  */
 const bridge: IpcBridge = {
+  musicVisual: { ...musicProjectBridge, ...musicAssetsBridge },
   /**
    * 应用运行时信息
    */

@@ -220,13 +220,6 @@
     pointer-events: none;
   }
 
-  &__engine-vignette {
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(ellipse at 50% 46%, transparent 52%, rgb(0 0 0 / 90%) 100%);
-    pointer-events: none;
-  }
-
   &__stage-preparing {
     position: absolute;
     inset: 0;

@@ -23,7 +23,7 @@ import type {
 } from '@prismreel/shared';
 import type { DirectorActionTraceRow, MusicStageParams, ShaderCompileResult } from '@/types';
 
-import { reduceStage } from './scene-reducer';
+import { reduceStage, selectMusicShader } from './scene-reducer';
 
 type Reader = (value: unknown) => boolean;
 const number =
@@ -87,12 +87,33 @@ const readStoryboard = (raw: unknown): MusicStoryboardSection[] => {
 
 const pureAction = (state: MusicStageParams, { tool, args }: DirectorToolCall): Partial<MusicStageParams> => {
   switch (tool) {
-    case 'set_visual_preset':
-      return oneOf(MUSIC_VISUAL_SHADER_IDS.filter((id) => !['custom', 'custom-3d', 'image-backdrop'].includes(id)))(
-        args.preset
-      )
-        ? { shaderId: args.preset as MusicStageParams['shaderId'] }
-        : error('所选着色器流派无效。');
+    case 'set_shader':
+    case 'set_visual_preset': {
+      const requested = tool === 'set_shader' ? args.shaderId : args.preset;
+      const id = MUSIC_VISUAL_SHADER_IDS.find(
+        (shader) => shader === requested && !['custom', 'custom-3d', 'image-backdrop'].includes(shader)
+      );
+      return id ? selectMusicShader(state, id) : error('所选着色器流派无效。');
+    }
+    case 'set_background_image': {
+      const backgroundImage = state.backgroundImage;
+      if (!backgroundImage || args.assetId !== backgroundImage.assetId)
+        return error('背景图片须为当前工程已导入的素材。');
+      const { assetId: _assetId, ...parameters } = args;
+      const patch = Object.keys(parameters).length
+        ? fields<typeof backgroundImage>(parameters, {
+            focalX: number(0, 1),
+            focalY: number(0, 1),
+            zoom: number(1, 2.5),
+            dim: number(0, 1),
+            blur: number(0, 1),
+            drift: number(0, 1),
+            beatZoom: number(0, 1),
+            panParallax: number(0, 1),
+          })
+        : {};
+      return { shaderId: 'image-backdrop', backgroundImage: { ...backgroundImage, ...patch } };
+    }
     case 'patch_3d_camera': {
       if (state.shaderId !== 'custom-3d' || !state.custom3dScene) return error('当前没有可修改的 3D 舞台。');
       const camera = sanitizeCustom3DCameraPatch(args);
@@ -189,7 +210,8 @@ const pureAction = (state: MusicStageParams, { tool, args }: DirectorToolCall): 
   }
 };
 
-interface StageCompile {
+export interface StageCompile {
+  imageAsset?: (id: string) => Promise<NonNullable<MusicStageParams['backgroundImage']>>;
   shader: (source: string) => ShaderCompileResult;
   scene: (state: MusicStageParams) => Promise<ShaderCompileResult>;
 }
@@ -267,7 +289,15 @@ export const reviewStageActions = async (
           patch = { shaderId: 'custom-3d', custom3dScene: checked.scene!, camera3dPatch: undefined };
         }
       } else {
-        patch = pureAction(draft, action);
+        const previousId = draft.backgroundImage?.assetId;
+        const imageId = args.assetId;
+        const needsImage =
+          tool === 'set_background_image' &&
+          typeof imageId === 'string' &&
+          previousId !== imageId &&
+          compile.imageAsset;
+        const source = needsImage ? { ...draft, backgroundImage: await needsImage(imageId) } : draft;
+        patch = pureAction(source, action);
       }
       const candidate = reduceStage(draft, patch);
       if (is3d || tool === 'patch_3d_camera') {

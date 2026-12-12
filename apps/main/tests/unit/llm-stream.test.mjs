@@ -174,6 +174,47 @@ it('Anthropic 原生 SSE 合并开始和结束用量，区分正文与原生思�
   );
 });
 
+it('显式 Responses 地址发送 input 和 max_output_tokens，流式返回正文、推理摘要与用量', async () => {
+  await request(
+    async (req, res) => {
+      const body = await readRequest(req);
+      assert.equal(req.url, '/v1/responses');
+      assert.deepEqual(body.input, baseMessages);
+      assert.equal(body.max_output_tokens, 150);
+      assert.equal(body.store, false);
+      sse(res).end(
+        [
+          { type: 'response.reasoning_summary_text.delta', delta: '推理' },
+          { type: 'response.output_text.delta', delta: '文字' },
+          {
+            type: 'response.completed',
+            response: { status: 'completed', usage: { input_tokens: 8, output_tokens: 2, total_tokens: 10 } },
+          },
+        ]
+          .map(frame)
+          .join('')
+      );
+    },
+    async (base) => {
+      assert.deepEqual(await generate(base + '/v1/responses', { transport: { maxTokens: 150 } }), {
+        text: '文字',
+        reasoning: '推理',
+        finishReason: 'stop',
+        usage: { promptTokens: 8, completionTokens: 2, totalTokens: 10 },
+      });
+    }
+  );
+});
+
+it('流式 HTTP 正常 EOF 但缺失协议结束标记时拒绝交付半截结果', async () => {
+  await request(
+    (_, res) => sse(res).end(frame({ choices: [{ delta: { content: '第一段' } }] })),
+    async (base) => {
+      await assert.rejects(generate(base), normalizeError('NETWORK_ERROR'));
+    }
+  );
+});
+
 it('兼容单包 JSON，并识别内容过滤的结束原因', async () => {
   await request(
     (_, res) => {

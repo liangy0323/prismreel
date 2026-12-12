@@ -124,6 +124,7 @@ const readCompletion = async (
   let finishReason: LlmFinishReason = 'unknown';
   let usage: LlmTokenUsage | undefined;
   let received = false;
+  let completed = false;
   const onReasoning = (chunk: string): void => {
     reasoning += chunk;
     callbacks.onReasoningDelta?.(chunk);
@@ -139,7 +140,7 @@ const readCompletion = async (
     const payload = frame.trim();
     if (!payload || payload.toLowerCase() === 'ping') continue;
     if (payload === '[DONE]') {
-      received = true;
+      completed = true;
       break;
     }
     const event = normalizeModelEvent(protocol, JSON.parse(payload) as unknown);
@@ -152,11 +153,14 @@ const readCompletion = async (
     if (event.text) splitter.push(event.text);
     if (event.finishReason) finishReason = event.finishReason;
     if (event.usage) usage = { ...usage, ...event.usage };
+    if (event.finishReason || event.terminal) completed = true;
     if (event.terminal) break;
   }
 
   signal.throwIfAborted();
   if (!received) throw new LlmStreamError('模型未返回有效的数据包。', 'NETWORK_ERROR', true);
+  if (!completed && !contentType.includes('application/json'))
+    throw new LlmStreamError('模型连接在返回完成标记前中断，请重试。', 'NETWORK_ERROR', true);
   splitter.finish();
   signal.throwIfAborted();
   if (

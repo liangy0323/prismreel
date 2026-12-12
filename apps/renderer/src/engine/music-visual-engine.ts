@@ -38,7 +38,14 @@ export class MusicVisualEngine {
   }
 
   /**
-   * 返回 WebGL2 背景管线是否初始化成功
+   * 在绘制第一帧前装入当前舞台与转场所需的离屏渲染器。
+   */
+  public prepareScene(scene: MusicVisualScene, transition?: ShaderTransitionSpec | null): Promise<void> {
+    return this.bgRenderer.prepareScene(scene, transition);
+  }
+
+  /**
+   * 返回 WebGL2 背景管线是否初始化成功。
    */
   public get isWebGLSupported(): boolean {
     return this.bgRenderer.isSupported;
@@ -122,7 +129,7 @@ export class MusicVisualEngine {
       transition
     );
 
-    return bgRendered || fgRendered;
+    return bgRendered && fgRendered;
   }
 
   /**

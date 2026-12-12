@@ -1,6 +1,16 @@
 import type { AspectRatio, Custom3DCameraPatch, Custom3DSceneSpec, ThemePalette } from './scene';
 
 /**
+ * 使用独立按需渲染器的旗舰舞台标识。
+ */
+export type DedicatedMusicShaderId = 'vinyl-turntable-3d' | 'prism-wave-3d' | 'jiangnan-rain' | 'cassette-deck-3d';
+
+/**
+ * 五席旗舰包含由主 WebGL 管线直接绘制的丝绸极光。
+ */
+export type MusicFlagshipShaderId = DedicatedMusicShaderId | 'prism-aurora';
+
+/**
  * 音乐视效背景着色器标识
  *
  * 8 套流派主力着色器：
@@ -22,7 +32,7 @@ import type { AspectRatio, Custom3DCameraPatch, Custom3DSceneSpec, ThemePalette 
  * - `custom-3d`：由宿主编译和绘制的声明式 3D 舞台
  */
 export type MusicVisualShaderId =
-  | 'prism-aurora'
+  | MusicFlagshipShaderId
   | 'neon-stage'
   | 'velvet-bokeh'
   | 'molten-obsidian'
@@ -264,6 +274,9 @@ export interface LyricLine {
    * 单语歌词文本
    */
   text: string;
+
+  /** 同时间戳的第二语言歌词。 */
+  translation?: string;
 
   /**
    * 可选增强型逐字 LRC 精确时间片（存在时流光扫色严格按真实逐字时刻驱动）

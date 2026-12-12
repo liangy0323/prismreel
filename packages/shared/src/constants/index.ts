@@ -5,3 +5,5 @@ export * from './modules/model';
 export * from './modules/theme';
 export * from './modules/update';
 export * from './modules/music-visual';
+export * from './modules/music-assets';
+export * from './modules/music-project';

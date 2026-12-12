@@ -149,7 +149,8 @@ export interface ResolvePlatformExportDirInput {
  */
 export interface ExportSessionPort {
   postMessage: (message: ExportMainMessage) => void;
-  on: (event: 'message', listener: (event: { data: ExportRendererMessage }) => void) => void;
+  on(event: 'message', listener: (event: { data: ExportRendererMessage }) => void): void;
+  on(event: 'close', listener: () => void): void;
   start: () => void;
   close: () => void;
 }
@@ -171,6 +172,7 @@ export interface ExportSessionRuntimeDeps {
   resolveFfmpegPath: () => string | null;
   getCapabilities: () => Promise<ExportCapabilities>;
   getDefaultExportDir: () => string;
+  getSourceAssetsRoot?: () => string;
   createChannel: () => { mainPort: ExportSessionPort; rendererPort: unknown };
   spawnFfmpeg: (ffmpegPath: string, args: string[]) => ChildProcess;
   maxRenderedWavBytes?: number;

@@ -4,11 +4,12 @@ import { disposeAgentProcess } from '@/agent';
 import { DEV_APP_USER_MODEL_ID, PROD_APP_USER_MODEL_ID } from '@/constants';
 import { closeDatabase } from '@/core/database-service';
 import { initializeExportDirectory } from '@/core/export-dir-service';
-import { disposeActiveExport } from '@/core/ffmpeg-export-service';
+import { disposeActiveExport, hasActiveExport } from '@/core/ffmpeg-export-service';
 import { disposeUpdateService, scheduleUpdateStartupMaintenance } from '@/core/update-service';
 import { createMainWindow, getMainWindow } from '@/core/window-manager';
 import { registerIpcHandlers } from '@/ipc';
 import { isDev } from '@/utils';
+import { registerMusicVisualStudio } from '@/studios/music-visual';
 
 app.setAppUserModelId(isDev() ? DEV_APP_USER_MODEL_ID : PROD_APP_USER_MODEL_ID);
 
@@ -28,13 +29,23 @@ if (!gotTheLock) {
     createMainWindow();
   });
 
-  app.on('before-quit', () => {
+  let exportExit: Promise<void> | undefined;
+  app.on('before-quit', (event) => {
+    if (hasActiveExport()) {
+      event.preventDefault();
+      exportExit ??= disposeActiveExport()
+        .catch((error: unknown) => {
+          console.error('退出时清理导出任务失败。', error);
+        })
+        .finally(() => app.quit());
+      return;
+    }
     disposeUpdateService();
-    disposeActiveExport();
     disposeAgentProcess();
     closeDatabase();
   });
 
+  registerMusicVisualStudio();
   app.whenReady().then(() => {
     initializeExportDirectory();
     registerIpcHandlers();

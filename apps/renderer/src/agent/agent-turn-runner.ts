@@ -55,7 +55,18 @@ export const runAgentTurn = async <State>(input: {
     );
     signal.throwIfAborted();
     if (!final.output.actions.length && !Object.keys(final.output.artifacts ?? {}).length) continue;
-    checked = await review(final.output, checked.draft);
+    const updated = await review(final.output, checked.draft);
+    // 一次反思可以只修复部分动作；只有确实收到对应替换的旧诊断才能移出。
+    const remaining = checked.diagnostics.filter((problem) => {
+      if (problem.artifactKey && Object.hasOwn(final.output.artifacts ?? {}, problem.artifactKey)) return false;
+      return !final.output.actions.some(
+        (action) => action.repairIndex === problem.index && action.tool === problem.tool
+      );
+    });
+    checked = {
+      draft: updated.draft,
+      diagnostics: [...remaining, ...updated.diagnostics].map((problem, index) => ({ ...problem, index: index + 1 })),
+    };
   }
   signal.throwIfAborted();
   return { first, final, review: checked };

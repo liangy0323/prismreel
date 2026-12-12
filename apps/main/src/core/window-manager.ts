@@ -1,8 +1,11 @@
-import { app, BrowserWindow, nativeTheme } from 'electron';
+import { app, BrowserWindow, nativeTheme, screen } from 'electron';
 import { IPC_CHANNELS, THEME_BACKGROUND_COLORS } from '@prismreel/shared';
 import type { WindowState } from '@prismreel/shared';
 
-import { MAIN_DEFAULT_HEIGHT, MAIN_DEFAULT_WIDTH, MAIN_MIN_HEIGHT, MAIN_MIN_WIDTH } from '@/constants';
+import { disposeAgentProcess } from '@/agent';
+import { restoreWindowPlacement } from '@/utils/modules/window-placement';
+import { closeDatabase } from './database-service';
+import { persistWindowPlacement, readWindowPlacement } from './store-service';
 import {
   DEV_RENDERER_URL,
   getAppIconPath,
@@ -44,14 +47,16 @@ export const createMainWindow = (): BrowserWindow => {
   const icon = getAppIconPath();
   nativeTheme.themeSource = mode;
 
+  const { maximized, ...placement } = restoreWindowPlacement(
+    readWindowPlacement(),
+    screen.getPrimaryDisplay().workArea,
+    screen.getAllDisplays().map((display) => display.workArea)
+  );
   const win = new BrowserWindow({
     icon,
-    width: MAIN_DEFAULT_WIDTH,
-    height: MAIN_DEFAULT_HEIGHT,
-    minWidth: MAIN_MIN_WIDTH,
-    minHeight: MAIN_MIN_HEIGHT,
+    ...placement,
     titleBarStyle: 'hidden',
-    center: true,
+
     backgroundColor: THEME_BACKGROUND_COLORS[mode],
     show: false,
     webPreferences: {
@@ -71,6 +76,18 @@ export const createMainWindow = (): BrowserWindow => {
     if (event.isMainFrame && !isTrustedRendererUrl(event.url)) event.preventDefault();
   });
 
+  const releaseDocument = () => {
+    disposeAgentProcess();
+    closeDatabase();
+  };
+  win.webContents.on('did-start-navigation', (navigation) => {
+    if (navigation.isMainFrame && !navigation.isSameDocument) releaseDocument();
+  });
+  win.webContents.on('render-process-gone', releaseDocument);
+  win.on('closed', releaseDocument);
+  win.on('close', () => {
+    persistWindowPlacement(win.getNormalBounds(), win.isMaximized());
+  });
   if (process.platform === 'darwin') {
     win.setWindowButtonVisibility(false);
     // 开发版由 Electron 可执行文件启动，Dock 需要显式应用项目图标。
@@ -93,6 +110,7 @@ export const createMainWindow = (): BrowserWindow => {
   }
 
   win.once('ready-to-show', () => {
+    if (maximized) win.maximize();
     win.show();
   });
 

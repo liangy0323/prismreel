@@ -53,6 +53,7 @@ export class WebAudioMusicPlayer {
   private fallbackMediaEl: HTMLAudioElement | null = null;
   private fallbackMediaSource: MediaElementAudioSourceNode | null = null;
   private fallbackBlobUrl: string | null = null;
+  private abortFallbackLoad: (() => void) | null = null;
 
   private fadeGain: GainNode | null = null;
   private fxChain: AudioFxProcessorChain | null = null;
@@ -399,7 +400,7 @@ export class WebAudioMusicPlayer {
       return current;
     }
 
-    const clipLen = Math.max(0.1, bounds.trimEndSec - bounds.trimStartSec);
+    const clipLen = Math.max(0.001, bounds.trimEndSec - bounds.trimStartSec);
     const elapsedSongSec = Math.max(0, (this.audioCtx.currentTime - this.startedContextAt) * this.fxState.playbackRate);
     const relative = (this.startedOffsetSec - bounds.trimStartSec + elapsedSongSec) % clipLen;
     return bounds.trimStartSec + relative;
@@ -436,7 +437,7 @@ export class WebAudioMusicPlayer {
       this.fxChain.pannerNode.pan.setTargetAtTime(panTarget, now, 0.04);
 
       const rate = Math.max(0.5, this.fxState.playbackRate);
-      const outputClipLen = Math.max(0.5, (analyzedFrame.trimEndSec - analyzedFrame.trimStartSec) / rate);
+      const outputClipLen = Math.max(0.001, (analyzedFrame.trimEndSec - analyzedFrame.trimStartSec) / rate);
       const maxFade = outputClipLen * 0.35;
       const fadeIn = Math.min(maxFade, Math.max(0, this.trim.fadeInSec));
       const fadeOut = Math.min(maxFade, Math.max(0, this.trim.fadeOutSec));
@@ -566,6 +567,8 @@ export class WebAudioMusicPlayer {
 
     await new Promise<void>((resolve, reject) => {
       const cleanup = (): void => {
+        clearTimeout(timeout);
+        this.abortFallbackLoad = null;
         mediaEl.removeEventListener('loadedmetadata', onLoaded);
         mediaEl.removeEventListener('error', onError);
       };
@@ -575,9 +578,13 @@ export class WebAudioMusicPlayer {
       };
       const onError = (): void => {
         cleanup();
+        mediaEl.removeAttribute('src');
+        mediaEl.load();
         URL.revokeObjectURL(blobUrl);
         reject(new Error('浏览器媒体引擎无法解码此音频文件。'));
       };
+      this.abortFallbackLoad = onError;
+      const timeout = setTimeout(onError, 12000);
       mediaEl.addEventListener('loadedmetadata', onLoaded);
       mediaEl.addEventListener('error', onError);
       mediaEl.load();
@@ -610,6 +617,7 @@ export class WebAudioMusicPlayer {
    * 释放降级态 HTMLAudioElement 与 Blob URL
    */
   private releaseFallbackMedia(): void {
+    this.abortFallbackLoad?.();
     if (this.fallbackMediaEl) {
       this.fallbackMediaEl.pause();
       this.fallbackMediaEl.removeAttribute('src');
@@ -700,7 +708,7 @@ export class WebAudioMusicPlayer {
     source.loopEnd = Math.min(this.audioBuffer.duration, bounds.trimEndSec);
     source.connect(this.analyser);
 
-    const safeStart = Math.min(bounds.trimEndSec - 0.05, Math.max(bounds.trimStartSec, offsetSec));
+    const safeStart = Math.max(bounds.trimStartSec, Math.min(bounds.trimEndSec - 0.001, offsetSec));
     source.start(0, safeStart);
 
     this.sourceNode = source;

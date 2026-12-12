@@ -11,6 +11,14 @@ PrismReel 通过独立 FFmpeg 子进程编码视频。PrismReel 源码采用 MIT
 
 发行工作流分别在 Windows x64、macOS ARM64 与 macOS x64 的实际打包目录中运行 `node scripts/verify-packaged-ffmpeg.mjs`，确认构建选项、有效许可证、编码器和随包告知文件，并用随包程序编码、解码带音轨的测试 MP4。[FFmpeg 官方许可证说明](https://www.ffmpeg.org/legal.html)
 
+## 编码路径与兼容性
+
+视频输出为 H.264 MP4。启用硬件优先时，主进程在本机试编码后选择可用编码器，Windows 探测 NVENC、AMF、QSV 和 Media Foundation，macOS 探测 VideoToolbox。关闭硬件优先或探测不到可用硬件时选择 libx264。选择音轨后，制作台先按裁剪范围、播速和声场渲染 WAV，再由 FFmpeg 混入 AAC。无音轨工程可单独输出视频。离线 WAV 上限为 160 MiB，超过时会提示缩短片段。[编码器探测](../apps/main/src/core/ffmpeg-export-service.ts) · [导出参数](../apps/main/src/core/ffmpeg-args.ts) · [离线音频](../apps/renderer/src/engine/audio/offline-audio-renderer.ts)
+
+默认子目录名为 `prismreel-download`。Windows 优先尝试可写的 `D:\prismreel-download`，再依次尝试系统视频、下载和桌面目录。macOS 优先使用系统下载目录，再尝试影片和桌面目录。也可以在应用中更改默认目录，或通过保存对话框选择单次输出路径。FFmpeg 写入目标同目录的临时 MP4，确认帧数与编码结果后改名交付。[平台目录解析](../apps/main/src/core/export-dir-resolver.ts) · [编码会话](../apps/main/src/core/export-session-runner.ts)
+
+本机执行 `pnpm package --dir` 后，可运行 `node scripts/verify-packaged-ffmpeg.mjs` 检查随包二进制及许可附件。`node apps/main/tests/smoke/export-audit.mjs` 另行解码实际合成的 RGBA 与 YUV420p 短片，验证画面方向、色块、音轨与取消清理。[技术栈与帧传输](./tech-stack.md) · [发版流程](./publish.md)
+
 ## English
 
 PrismReel runs the bundled FFmpeg executable as a separate process. PrismReel source is MIT-licensed. FFmpeg and its bundled libraries follow their own licenses. The platform-specific `FFmpeg-*.md` files in each release list the executable version, build configuration, SHA-256, license and source locations. The shipped `.LICENSE` and `.README` files are next to the binary. [Upstream build assets](https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1)

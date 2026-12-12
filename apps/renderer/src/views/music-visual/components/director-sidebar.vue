@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { MUSIC_INSPIRATION_NOTE_ID } from '@prismreel/shared';
 import type BaseScrollbar from '@/components/base/base-scrollbar/index.vue';
 import DirectorActionTrace from '@/components/business/director-action-trace/index.vue';
 import DirectorMessageMarkdown from '@/components/business/director-message-markdown/index.vue';
@@ -138,6 +139,7 @@ interface Emits {
   'select-cover-candidate': [candidate: MusicCoverCandidate];
   'search-cover': [query: string];
   'upload-custom-cover': [file: File];
+  'upload-background': [file: File];
   'apply-cover-palette': [];
   'select-fx-preset': [preset: MusicAudioFxPreset];
   'update-fx-intensity': [intensity: number];
@@ -146,6 +148,7 @@ interface Emits {
 }
 
 const props = defineProps<Props>();
+const turnCount = computed(() => props.messages.filter((message) => message.role === 'user').length);
 const emit = defineEmits<Emits>();
 
 const streamScrollRef = useTemplateRef<InstanceType<typeof BaseScrollbar>>('streamScrollRef');
@@ -246,7 +249,7 @@ watch(
 
         <div class="director-sidebar__session-bar">
           <span class="director-sidebar__session-label u-tabular">
-            {{ props.messages.length > 0 ? `导演对话 · ${Math.ceil(props.messages.length / 2)} 轮` : '导演对话' }}
+            {{ turnCount > 0 ? `导演对话 · ${turnCount} 轮` : '导演对话' }}
           </span>
           <div class="director-sidebar__session-actions">
             <button
@@ -306,6 +309,7 @@ watch(
               <director-reasoning v-if="msg.reasoning" :content="msg.reasoning" :duration-ms="msg.durationMs" />
               <director-action-trace v-if="msg.actionTrace?.length" :items="msg.actionTrace" />
 
+              <strong v-if="msg.id === MUSIC_INSPIRATION_NOTE_ID">灵感模板说明</strong>
               <director-message-markdown :content="msg.content" />
 
               <div
@@ -407,6 +411,7 @@ watch(
       @update-cover-scale="emit('update-cover-scale', $event)"
       @select-cover-candidate="emit('select-cover-candidate', $event)"
       @search-cover="emit('search-cover', $event)"
+      @upload-background="emit('upload-background', $event)"
       @upload-custom-cover="emit('upload-custom-cover', $event)"
       @apply-cover-palette="emit('apply-cover-palette')"
       @select-fx-preset="emit('select-fx-preset', $event)"

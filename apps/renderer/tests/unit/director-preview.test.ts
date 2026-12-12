@@ -100,3 +100,10 @@ it('立项时只采纳无冲突的明确画幅', () => {
   expect(resolvePromptAspectRatio('适配 9：16 竖屏')).toBe('9:16');
   expect(resolvePromptAspectRatio('同时支持 9:16 和 16:9')).toBeUndefined();
 });
+
+it('同一毫秒出现的原文与译文在同一字幕提示中保存，空行不会覆盖原文', () => {
+  expect(parseLrc('[00:00.123]雨落\n[00:00.123]Rain falls\n[00:00.123]\n[00:01.001]')).toEqual([
+    { timeSec: 0.123, text: '雨落', translation: 'Rain falls' },
+    { timeSec: 1.001, text: '' },
+  ]);
+});

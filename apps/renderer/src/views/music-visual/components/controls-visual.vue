@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { MUSIC_VISUAL_FLAGSHIPS, MUSIC_VISUAL_FLAGSHIP_SHADER_IDS } from '@prismreel/shared';
 import type { MusicVisualShaderId } from '@prismreel/shared';
+import { selectMusicShader } from '../domain/scene-reducer';
 import type {
   MusicPostFxConfig,
   MusicPostFxPreset,
@@ -58,6 +60,16 @@ const shaderOptions = [
   { value: 'ink-landscape', label: '水墨山水' },
   { value: 'neon-rain-street', label: '霓虹雨街' },
 ] satisfies { value: MusicVisualShaderId; label: string }[];
+
+const flagshipOptions = MUSIC_VISUAL_FLAGSHIP_SHADER_IDS.map((value) => ({
+  value,
+  label: MUSIC_VISUAL_FLAGSHIPS[value].label,
+}));
+
+const chooseShader = (value: unknown): void => {
+  const shader = [...availableShaders.value, ...flagshipOptions].find((option) => option.value === value);
+  if (shader) emit('update:params', { ...props.params, ...selectMusicShader(props.params, shader.value) });
+};
 
 const availableShaders = computed(() =>
   props.params.backgroundImage
@@ -124,16 +136,21 @@ const exposureReadout = computed(() => {
         <base-select
           :model-value="props.params.shaderId"
           :options="availableShaders"
-          placeholder="当前为生成场景"
-          @update:model-value="
-            (value) => {
-              const preset = availableShaders.find(({ value: id }) => id === value);
-              if (preset) patchParams('shaderId', preset.value);
-            }
-          "
+          placeholder="选择视觉流派"
+          @update:model-value="chooseShader"
         />
         <base-button variant="ghost" size="xs" @click="backgroundInput?.click()">导入背景图片</base-button>
         <input ref="backgroundInput" type="file" accept="image/*" hidden @change="chooseBackgroundImage" />
+      </div>
+
+      <div class="controls-visual__field">
+        <span class="controls-visual__label">旗舰舞台</span>
+        <base-select
+          :model-value="props.params.shaderId"
+          :options="flagshipOptions"
+          placeholder="选择旗舰舞台"
+          @update:model-value="chooseShader"
+        />
       </div>
 
       <base-slider

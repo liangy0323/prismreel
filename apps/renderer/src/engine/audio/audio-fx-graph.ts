@@ -26,7 +26,7 @@ export const resolveExportedClipDurationSec = (
   preset: MusicAudioFxPreset,
   playbackRate?: number
 ): number => {
-  const sourceSpan = Math.max(0.5, trimEndSec - trimStartSec);
+  const sourceSpan = Math.max(0, trimEndSec - trimStartSec);
   const rate = resolveEffectivePlaybackRate(preset, playbackRate);
   return sourceSpan / rate;
 };

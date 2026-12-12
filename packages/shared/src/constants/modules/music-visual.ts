@@ -1,6 +1,7 @@
 import type {
   AudioTrimRange,
   MusicAudioFxPreset,
+  MusicFlagshipShaderId,
   MusicAudioFxPresetMeta,
   MusicBackgroundImageFitMode,
   MusicCoverAnchor,
@@ -82,10 +83,55 @@ export const DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS: Omit<
 };
 
 /**
- * 允许写入本地 SQLite 的合法着色器标识清单（含 8 套主力流派着色器、历史兼容着色器、内置图片背景与 AI 自定义着色器）
+ * 创作大厅和精调面板中的五席旗舰顺序与定稿参数。
+ */
+export const MUSIC_VISUAL_FLAGSHIP_SHADER_IDS = [
+  'vinyl-turntable-3d',
+  'prism-aurora',
+  'prism-wave-3d',
+  'jiangnan-rain',
+  'cassette-deck-3d',
+] as const satisfies readonly MusicFlagshipShaderId[];
+
+/**
+ * 卡片编号、显示名称和首次打开场景时的调色基线。
+ */
+export const MUSIC_VISUAL_FLAGSHIPS = {
+  'vinyl-turntable-3d': {
+    demoId: 'demo-vinyl-3d',
+    label: '3D 复古黑胶唱片机',
+    palette: { bg: '#14110f', c1: '#6e492c', c2: '#e8ae4c', accent: '#f0be69' },
+  },
+  'prism-aurora': {
+    demoId: 'demo-silk-aurora',
+    label: '流体丝绸极光',
+    palette: { bg: '#0a0f24', c1: '#24387a', c2: '#52d1b8', accent: '#52d1b8' },
+  },
+  'prism-wave-3d': {
+    demoId: 'demo-prism-wave',
+    label: '3D 棱镜声浪雕塑',
+    palette: { bg: '#0c1018', c1: '#355c9c', c2: '#68d8d6', accent: '#5b9bff' },
+  },
+  'jiangnan-rain': {
+    demoId: 'demo-ink-mountain',
+    label: '烟雨江南',
+    palette: { bg: '#0c1c22', c1: '#2e5860', c2: '#f2a452', accent: '#7ec4be' },
+  },
+  'cassette-deck-3d': {
+    demoId: 'demo-cassette-3d',
+    label: '3D 透明复古磁带机',
+    palette: { bg: '#131317', c1: '#52493d', c2: '#d99b43', accent: '#2dd4bf' },
+  },
+} as const satisfies Record<
+  MusicFlagshipShaderId,
+  { demoId: string; label: string; palette: Record<'bg' | 'c1' | 'c2' | 'accent', string> }
+>;
+
+/**
+ * 允许写入本地 SQLite 的合法着色器标识清单，含旗舰、流派、兼容及用户创作背景。
  */
 export const MUSIC_VISUAL_SHADER_IDS: readonly MusicVisualShaderId[] = [
-  'prism-aurora',
+  ...MUSIC_VISUAL_FLAGSHIP_SHADER_IDS,
   'neon-stage',
   'velvet-bokeh',
   'molten-obsidian',

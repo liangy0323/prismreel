@@ -1,15 +1,19 @@
 import type { Ref } from 'vue';
 import { DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS } from '@prismreel/shared';
-import type { StageCompositionMetrics } from '@prismreel/shared';
+import type { MusicAssetAttribution, StageCompositionMetrics } from '@prismreel/shared';
 import { toast } from '@/composables/use-toast';
 import { computeSmartCoverPlacement, extractCoverPaletteFromImage } from '@/engine/cover/cover-composer';
 import type { MusicCoverAnchor, MusicCoverCandidate, MusicCoverStyle, MusicStageParams } from '@/types';
+import { getElectronApi } from '@/utils';
+import { useMusicAssets } from './use-music-assets';
 import { toVisualScene } from '../domain/scene-reducer';
 
 /**
  * 本地封面生命周期、调色与基于真实画布的智能择位。
  */
 export const useMusicCover = (
+  projectId: string,
+  getAudioId: () => string | undefined,
   stageParams: Ref<MusicStageParams>,
   hasLyrics: () => boolean,
   sampleComposition: () => StageCompositionMetrics | null
@@ -17,13 +21,14 @@ export const useMusicCover = (
   const isResolvingCover = ref(false);
   const coverStatusMessage = ref('');
   const coverCandidates = ref<MusicCoverCandidate[]>([]);
-  let customCoverObjectUrl: string | null = null;
+  const assets = useMusicAssets(projectId, stageParams);
+  let coverRequest = 0;
 
   let backgroundRequest = 0;
 
   onBeforeUnmount(() => {
     backgroundRequest += 1;
-    customCoverObjectUrl = null;
+    coverRequest += 1;
   });
 
   /**
@@ -31,30 +36,16 @@ export const useMusicCover = (
    */
   const handleUploadBackgroundImage = async (file: File): Promise<void> => {
     const request = ++backgroundRequest;
-    const url = URL.createObjectURL(file);
-    const image = new Image();
-    image.src = url;
     try {
-      await image.decode();
-      if (request !== backgroundRequest) {
-        URL.revokeObjectURL(url);
-        return;
-      }
+      const { summary, image } = await assets.importFile(file);
+      if (request !== backgroundRequest) return;
       stageParams.value = {
         ...stageParams.value,
         shaderId: 'image-backdrop',
-        backgroundImage: {
-          ...DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS,
-          url,
-          assetId: crypto.randomUUID(),
-          fileName: file.name,
-          width: image.naturalWidth,
-          height: image.naturalHeight,
-        },
+        backgroundImage: { ...DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS, ...summary, url: image.src },
       };
     } catch {
-      URL.revokeObjectURL(url);
-      if (request === backgroundRequest) toast.error('无法读取所选背景图片。');
+      if (request === backgroundRequest) toast.error('无法导入所选背景图片。');
     }
   };
 
@@ -84,10 +75,9 @@ export const useMusicCover = (
     coverStatusMessage.value = '已更新封面落点';
   };
 
-  const handleEnableSmartCover = (): void => {
-    const candidate = coverCandidates.value[0];
-    if (!stageParams.value.cover.dataUrl && candidate) handleSelectCoverCandidate(candidate);
-    handleRecomputeCoverPlacement();
+  const handleEnableSmartCover = async (): Promise<void> => {
+    if (!stageParams.value.cover.dataUrl) await queryCovers();
+    if (stageParams.value.cover.dataUrl) handleRecomputeCoverPlacement();
   };
 
   const handleDisableCover = (): void => {
@@ -128,60 +118,86 @@ export const useMusicCover = (
     };
   };
 
-  const handleSelectCoverCandidate = (candidate: MusicCoverCandidate): void => {
+  const applyCover = async (file: File, request: number, candidate?: MusicCoverCandidate): Promise<void> => {
+    const { image, summary } = await assets.importFile(file, candidate?.licenseAttribution);
+    if (request !== coverRequest) return;
+    const palette = extractCoverPaletteFromImage(image) ?? stageParams.value.palette;
     stageParams.value = {
       ...stageParams.value,
       cover: {
         ...stageParams.value.cover,
         enabled: true,
-        source: candidate.source,
-        dataUrl: candidate.dataUrl,
-        title: candidate.title,
-        attribution: candidate.attribution,
-        extractedPalette: { ...candidate.palette },
+        source: candidate?.source ?? 'custom',
+        assetId: summary.assetId,
+        dataUrl: image.src,
+        title: candidate?.title ?? file.name,
+        attribution: candidate?.attribution,
+        licenseAttribution: summary.attribution,
+        extractedPalette: palette,
       },
     };
-    coverStatusMessage.value = `已切换为「${candidate.title}」`;
+    coverStatusMessage.value = '已应用「' + stageParams.value.cover.title + '」';
   };
-
-  const handleSearchCover = (): void => {
-    coverStatusMessage.value = '当前可上传本地图像进行封面预览。';
-  };
-
-  const handleUploadCustomCover = (file: File): void => {
-    const objectUrl = URL.createObjectURL(file);
-    customCoverObjectUrl = objectUrl;
-    const customCandidate: MusicCoverCandidate = {
-      id: `custom-${Date.now()}`,
-      title: file.name,
-      source: 'custom',
-      dataUrl: objectUrl,
-      attribution: `本地图片 · ${file.name}`,
-      palette: { ...stageParams.value.palette },
-    };
-    const image = new Image();
-    image.src = objectUrl;
+  const handleSelectCoverCandidate = async (candidate: MusicCoverCandidate): Promise<void> => {
+    const request = ++coverRequest;
     isResolvingCover.value = true;
-    void image.decode().then(
-      () => {
-        if (customCoverObjectUrl !== objectUrl) {
-          URL.revokeObjectURL(objectUrl);
-          return;
-        }
-        const palette = extractCoverPaletteFromImage(image) ?? customCandidate.palette;
-        const candidate = { ...customCandidate, palette };
-        coverCandidates.value = [candidate];
-        handleSelectCoverCandidate(candidate);
-        isResolvingCover.value = false;
-      },
-      () => {
-        URL.revokeObjectURL(objectUrl);
-        if (customCoverObjectUrl === objectUrl) {
-          coverStatusMessage.value = '无法解码本地封面。';
-          isResolvingCover.value = false;
-        }
-      }
-    );
+    try {
+      const comma = candidate.dataUrl.indexOf(',');
+      const mime = candidate.dataUrl.slice(5, comma).split(';')[0] ?? '';
+      if (!['image/jpeg', 'image/webp', 'image/png'].includes(mime)) throw new Error('无效封面格式。');
+      const binary = atob(candidate.dataUrl.slice(comma + 1));
+      const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+      const ext = mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : 'png';
+      await applyCover(new File([bytes], 'cover.' + ext, { type: mime }), request, candidate);
+    } catch {
+      if (request === coverRequest) coverStatusMessage.value = '封面导入失败。';
+    } finally {
+      if (request === coverRequest) isResolvingCover.value = false;
+    }
+  };
+  const queryCovers = async (query?: string): Promise<void> => {
+    const api = getElectronApi()?.musicVisual;
+    if (!api) {
+      coverStatusMessage.value = '请在桌面应用中使用封面检索。';
+      return;
+    }
+    const request = ++coverRequest;
+    isResolvingCover.value = true;
+    const { trackTitle, artist, palette } = stageParams.value;
+    try {
+      const result = query
+        ? await api.searchCover({ query, trackTitle, artist })
+        : await api.resolveCover({ projectId, audioId: getAudioId(), trackTitle, artist });
+      if (request !== coverRequest) return;
+      const candidates = result.candidates.map((item) => {
+        const source: MusicAssetAttribution['source'] =
+          item.source === 'embedded' || item.source === 'sibling' ? 'local' : item.source;
+        const licenseAttribution: MusicAssetAttribution = {
+          source,
+          title: item.title,
+          creator: item.creator,
+          license: item.license,
+          sourcePageUrl: item.sourcePageUrl,
+        };
+        return { ...item, palette, licenseAttribution };
+      });
+      coverCandidates.value = candidates;
+      coverStatusMessage.value = result.message;
+      if (!query && candidates[0]) await handleSelectCoverCandidate(candidates[0]);
+    } catch {
+      if (request === coverRequest) coverStatusMessage.value = '封面检索失败，请检查网络或上传本地图片。';
+    } finally {
+      if (request === coverRequest) isResolvingCover.value = false;
+    }
+  };
+  const handleSearchCover = (query: string): Promise<void> => queryCovers(query);
+  const handleUploadCustomCover = async (file: File): Promise<void> => {
+    const request = ++coverRequest;
+    try {
+      await applyCover(file, request);
+    } catch {
+      if (request === coverRequest) toast.error('无法导入本地封面。');
+    }
   };
 
   const handleApplyCoverPalette = (): void => {
@@ -192,7 +208,15 @@ export const useMusicCover = (
     toast.success('已从智能封面吸取主色调并同步至舞台');
   };
 
+  const resolveBackgroundAsset = async (id: string) => {
+    const summary = assets.summaries.value.find((item) => item.assetId === id);
+    if (!summary) throw new Error('该图片不属于当前工程。');
+    const image = await assets.resolve(id);
+    return { ...DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS, ...summary, url: image.src };
+  };
   return {
+    resolveBackgroundAsset,
+    assetSummaries: assets.summaries,
     coverCandidates,
     isResolvingCover,
     coverStatusMessage,

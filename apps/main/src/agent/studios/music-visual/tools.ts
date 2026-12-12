@@ -1,17 +1,23 @@
-import { MUSIC_GLSL_FENCE, MUSIC_SCENE_3D_FENCE } from '@prismreel/shared';
+import { MUSIC_GLSL_FENCE, MUSIC_SCENE_3D_FENCE, MUSIC_VISUAL_SHADER_IDS } from '@prismreel/shared';
 import type { DirectorToolDescriptor } from '@prismreel/shared';
 
 const tool = (description: string, artifactFence?: string): DirectorToolDescriptor => ({ description, artifactFence });
+
+const builtinShaderList = MUSIC_VISUAL_SHADER_IDS.filter(
+  (id) => !['custom', 'custom-3d', 'image-backdrop'].includes(id)
+).join('、');
 
 /**
  * 制作台可落地的导演操作。领域执行器核对每项参数。
  */
 export const musicTools = {
-  set_visual_preset: tool(
-    'args.preset 为 prism-aurora、neon-stage、velvet-bokeh、molten-obsidian、golden-dusk、cosmic-nebula、ink-landscape、neon-rain-street 之一。'
-  ),
+  set_shader: tool('args.shaderId 选择旗舰或内置着色器：' + builtinShaderList),
+  set_visual_preset: tool('args.preset 使用同一内置着色器编号：' + builtinShaderList),
   set_custom_shader: tool('args.artifactKey 关联 glsl key=shader。创作新 2D 画面或编辑现有着色器。', MUSIC_GLSL_FENCE),
   set_custom_3d_scene: tool('args.artifactKey 关联 scene-3d key=scene，提交完整节点树。', MUSIC_SCENE_3D_FENCE),
+  set_background_image: tool(
+    'args.assetId 使用当前场景已导入的图片 ID，可调整 focalX、focalY、zoom、dim、blur、drift、beatZoom、panParallax。'
+  ),
   patch_3d_camera: tool('args 可以包含 position、lookAt、fov、lightIntensity、motion。'),
   set_palette: tool('args 可包含 bg、c1、c2、c3、accent，使用 HEX 色值。'),
   set_aspect_ratio: tool('args.aspectRatio 为 16:9、9:16 或 1:1。'),

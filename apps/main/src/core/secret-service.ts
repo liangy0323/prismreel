@@ -21,7 +21,10 @@ export const encryptSecret = async (plaintext: string): Promise<string> => {
     return '';
   }
 
-  if (!(await safeStorage.isAsyncEncryptionAvailable())) {
+  if (
+    !(await safeStorage.isAsyncEncryptionAvailable()) ||
+    (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')
+  ) {
     throw new Error('当前系统安全密钥存储不可用，为保障安全已拒绝明文保存 API Key。');
   }
 
@@ -63,9 +66,7 @@ export const maskApiKey = (apiKey: string): string => {
     return '';
   }
 
-  if (trimmed.length <= 8) {
-    return `••••${trimmed.slice(-2)}`;
-  }
+  if (trimmed.length <= 8) return '••••';
 
   return `${trimmed.slice(0, 3)}••••${trimmed.slice(-4)}`;
 };

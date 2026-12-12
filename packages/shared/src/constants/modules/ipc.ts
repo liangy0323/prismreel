@@ -1,9 +1,14 @@
+import { MUSIC_PROJECT_CHANNELS } from './music-project';
+import { MUSIC_ASSET_CHANNELS } from './music-assets';
+
 /**
  * IPC 通信通道常量表
  *
  * 主进程、Preload 与渲染进程统一引用该常量，避免硬编码字符串漂移。
  */
 export const IPC_CHANNELS = {
+  ...MUSIC_PROJECT_CHANNELS,
+  ...MUSIC_ASSET_CHANNELS,
   /**
    * 获取应用运行时信息（名称、版本、Electron 版本与平台）
    */

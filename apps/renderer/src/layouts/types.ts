@@ -161,6 +161,59 @@ export interface WorkspaceSession {
   /**
    * 本次会话选中的本机素材。
    */
+  audioId?: string | null;
   attachments?: ComposerAttachment[];
   draft?: MusicSessionDraft;
+}
+
+export interface InspirationDemoItem {
+  /**
+   * 灵感唯一标识
+   */
+  id: string;
+
+  /**
+   * 所属工坊标识
+   */
+  studioId: StudioId;
+
+  /**
+   * 所属工坊名称
+   */
+  studioLabel: string;
+
+  /**
+   * 灵感标题
+   */
+  title: string;
+
+  /**
+   * 简洁说明
+   */
+  description: string;
+
+  /**
+   * 渲染媒介与风格短标（如 3D 舞台 · 复古物理）
+   */
+  mediumTag: string;
+
+  /**
+   * 默认输出画幅
+   */
+  aspectRatio: AspectRatio;
+
+  /**
+   * 演示时长文本
+   */
+  durationLabel: string;
+
+  /**
+   * 16:9 电影级封面图
+   */
+  cover: string;
+
+  /**
+   * 进入制作台后 AI 导演的首句上下文说明
+   */
+  directorNote: string;
 }

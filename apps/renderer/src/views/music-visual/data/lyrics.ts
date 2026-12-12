@@ -16,7 +16,17 @@ export const parseLrc = (text: string): MusicLyricLine[] => {
       lyrics.push({ timeSec: Math.max(0, Math.round((timeSec - offsetSec) * 1000) / 1000), text: line });
     }
   }
-  return lyrics.sort((left, right) => left.timeSec - right.timeSec);
+  const grouped: MusicLyricLine[] = [];
+  for (const line of lyrics.sort((left, right) => left.timeSec - right.timeSec)) {
+    const previous = grouped.at(-1);
+    if (previous && previous.timeSec === line.timeSec) {
+      if (!previous.text) previous.text = line.text;
+      else if (line.text && previous.text !== line.text && previous.translation !== line.text) {
+        previous.translation = previous.translation ? previous.translation + ' / ' + line.text : line.text;
+      }
+    } else grouped.push(line);
+  }
+  return grouped;
 };
 
 /**

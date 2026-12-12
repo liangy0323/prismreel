@@ -117,6 +117,7 @@ const handleSearchSubmit = (): void => {
         <base-icon v-if="!props.isResolvingCover" icon="Sparkles" :size="13" aria-hidden="true" />
         <span>{{ props.isResolvingCover ? '正在寻图与 AI 择位…' : '开启智能封面 · AI 择位' }}</span>
       </base-button>
+      <base-button size="xs" variant="secondary" @click="handleTriggerUpload">上传本地封面</base-button>
     </div>
 
     <template v-else>
@@ -208,45 +209,44 @@ const handleSearchSubmit = (): void => {
         :reset-value="1"
         @update:model-value="emit('update-cover-scale', $event)"
       />
-
-      <!-- 搜免费 CC 意境图与候选切换 -->
-      <div class="controls-cover__group">
-        <span class="controls-cover__label">更换封面图</span>
-        <div class="controls-cover__search-row">
-          <base-input
-            v-model="searchQuery"
-            size="sm"
-            class="controls-cover__search-input"
-            placeholder="搜免费 CC 意境图（如：雨夜 / 黑胶）"
-            maxlength="48"
-            @keydown.enter.prevent="handleSearchSubmit"
-          />
-          <base-button variant="secondary" size="sm" :loading="props.isResolvingCover" @click="handleSearchSubmit">
-            <base-icon v-if="!props.isResolvingCover" icon="Search" :size="13" aria-hidden="true" />
-            <span>搜图</span>
-          </base-button>
-        </div>
-
-        <div class="controls-cover__candidates" aria-label="候选封面图">
-          <div
-            v-for="cand in props.coverCandidates"
-            :key="cand.id"
-            role="button"
-            tabindex="0"
-            class="controls-cover__cand-item"
-            :class="{ 'controls-cover__cand-item--active': cand.dataUrl === props.cover.dataUrl }"
-            :title="cand.attribution ? `${cand.title} · ${cand.attribution}` : cand.title"
-            @click="emit('select-cover-candidate', cand)"
-            @keydown.enter.prevent="emit('select-cover-candidate', cand)"
-          >
-            <img :src="cand.dataUrl" :alt="cand.title" class="controls-cover__cand-img" />
-          </div>
-        </div>
-
-        <p v-if="props.coverStatusMessage" class="controls-cover__note" role="status">{{ props.coverStatusMessage }}</p>
-        <p v-if="props.cover.attribution" class="controls-cover__note">来源署名：{{ props.cover.attribution }}</p>
-      </div>
     </template>
+    <!-- 搜免费 CC 意境图与候选切换 -->
+    <div class="controls-cover__group">
+      <span class="controls-cover__label">更换封面图</span>
+      <div class="controls-cover__search-row">
+        <base-input
+          v-model="searchQuery"
+          size="sm"
+          class="controls-cover__search-input"
+          placeholder="搜免费 CC 意境图（如：雨夜 / 黑胶）"
+          maxlength="48"
+          @keydown.enter.prevent="handleSearchSubmit"
+        />
+        <base-button variant="secondary" size="sm" :loading="props.isResolvingCover" @click="handleSearchSubmit">
+          <base-icon v-if="!props.isResolvingCover" icon="Search" :size="13" aria-hidden="true" />
+          <span>搜图</span>
+        </base-button>
+      </div>
+
+      <div class="controls-cover__candidates" aria-label="候选封面图">
+        <div
+          v-for="cand in props.coverCandidates"
+          :key="cand.id"
+          role="button"
+          tabindex="0"
+          class="controls-cover__cand-item"
+          :class="{ 'controls-cover__cand-item--active': cand.dataUrl === props.cover.dataUrl }"
+          :title="cand.attribution ? `${cand.title} · ${cand.attribution}` : cand.title"
+          @click="emit('select-cover-candidate', cand)"
+          @keydown.enter.prevent="emit('select-cover-candidate', cand)"
+        >
+          <img :src="cand.dataUrl" :alt="cand.title" class="controls-cover__cand-img" />
+        </div>
+      </div>
+
+      <p v-if="props.coverStatusMessage" class="controls-cover__note" role="status">{{ props.coverStatusMessage }}</p>
+      <p v-if="props.cover.attribution" class="controls-cover__note">来源署名：{{ props.cover.attribution }}</p>
+    </div>
   </div>
 </template>
 

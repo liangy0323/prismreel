@@ -1,3 +1,5 @@
+import { MUSIC_VISUAL_FLAGSHIPS, MUSIC_VISUAL_FLAGSHIP_SHADER_IDS } from '@prismreel/shared';
+import type { MusicVisualShaderId } from '@prismreel/shared';
 import type { AspectRatio } from '@/layouts/types';
 import type {
   MusicAudioFxPreset,
@@ -76,14 +78,19 @@ export const findLoudestWindow = (
 };
 
 /**
- * 当前预览画布的中性默认色板。
+ * 还原当前旗舰的定稿色板，其他舞台使用中性默认色板。
  */
-export const resolveDefaultPalette = (): MusicScenePalette => ({
-  bg: '#111116',
-  c1: '#333443',
-  c2: '#747687',
-  accent: '#d3d4dd',
-});
+export const resolveDefaultPalette = (shaderId: MusicVisualShaderId): MusicScenePalette => {
+  const flagship = MUSIC_VISUAL_FLAGSHIP_SHADER_IDS.find((id) => id === shaderId);
+  return flagship
+    ? { ...MUSIC_VISUAL_FLAGSHIPS[flagship].palette }
+    : {
+        bg: '#111116',
+        c1: '#333443',
+        c2: '#747687',
+        accent: '#d3d4dd',
+      };
+};
 
 /**
  * 只在指令明确且无冲突时给出目标画幅。

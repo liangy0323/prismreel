@@ -144,7 +144,7 @@ export const computeTransitionBlend = (progress: number, style: MusicTransitionS
  *
  * 对 6 套内置着色器及所有 AI 自定义 GLSL 统一生效，100% 确定性数学无帧间累积，保证预览与导出像素一致。
  */
-export const POST_FX_FRAGMENT_SHADER = `#version 300 es
+export const POST_FX_HEADER = `#version 300 es
 precision highp float;
 
 uniform sampler2D uTexA;
@@ -161,6 +161,7 @@ uniform float uBloom;
 uniform float uGrain;
 uniform float uChromatic;
 uniform float uCameraPunch;
+uniform float uVignetteExtra;
 
 out vec4 outColor;
 
@@ -174,6 +175,9 @@ vec3 sampleStage(vec2 p) {
   return mix(colA, colB, uMix);
 }
 
+`;
+
+export const POST_FX_FRAGMENT_SHADER = `${POST_FX_HEADER}
 vec3 extractHighlight(vec3 col) {
   float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
   float mask = smoothstep(0.42, 0.96, luma);
@@ -237,6 +241,11 @@ void main() {
   if (fxPresence > 0.001) {
     float vig = smoothstep(1.02, 0.24, radial * (1.16 - bassClamped * 0.05));
     col *= mix(1.0, 0.84 + 0.16 * vig, fxPresence);
+  }
+
+  if (abs(uVignetteExtra) > 0.005) {
+    float extraVig = smoothstep(0.96, 0.28, radial * 1.15);
+    col *= clamp(mix(1.0, 0.45 + 0.55 * extraVig, uVignetteExtra), 0.25, 1.2);
   }
 
   // 6. 确定性 24fps 35mm 电影胶片颗粒（中暗部柔和分布，彻底洗掉数字梯度带）

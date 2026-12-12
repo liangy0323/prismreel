@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { app } from 'electron';
+import { scrubLegacyModelProfiles } from './model-privacy';
 
 /**
  * 应用本地 SQLite 数据库文件名（保存在 Electron userData 目录）
@@ -82,7 +83,7 @@ const applySchemaMigrations = (db: DatabaseSync, dbPath: string): void => {
     backupDatabaseBeforeMigration(db, dbPath, version);
   }
 
-  if (version >= CURRENT_SCHEMA_VERSION && studioMigrations.size === 0) return;
+  let redacted: boolean;
   db.exec('BEGIN IMMEDIATE');
   try {
     if (version < CURRENT_SCHEMA_VERSION) {
@@ -105,12 +106,14 @@ const applySchemaMigrations = (db: DatabaseSync, dbPath: string): void => {
       `);
       db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`);
     }
+    redacted = scrubLegacyModelProfiles(db);
     for (const migrate of studioMigrations.values()) migrate(db);
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;
   }
+  if (redacted) db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
 };
 
 /**
@@ -129,6 +132,7 @@ export const getDatabase = (): DatabaseSync => {
     db.exec('PRAGMA busy_timeout = 5000;');
     db.exec('PRAGMA journal_mode = WAL;');
     db.exec('PRAGMA foreign_keys = ON;');
+    db.exec('PRAGMA secure_delete = ON;');
     applySchemaMigrations(db, dbPath);
   } catch (error) {
     db.close();

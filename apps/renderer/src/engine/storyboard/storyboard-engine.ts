@@ -118,7 +118,7 @@ export const buildRuleBasedStoryboard = (
   const keepImage = baseScene.shaderId === 'image-backdrop' && Boolean(baseScene.backgroundImage);
   const keepCustom = baseScene.shaderId === 'custom' && Boolean(baseScene.customFragmentShader);
   const keepThree = baseScene.shaderId === 'custom-3d' && Boolean(baseScene.custom3dScene);
-  const baseBuiltin: BuiltinMusicShaderId =
+  const baseBuiltin =
     baseScene.shaderId === 'custom' || baseScene.shaderId === 'custom-3d' || baseScene.shaderId === 'image-backdrop'
       ? 'prism-aurora'
       : baseScene.shaderId;
@@ -132,7 +132,7 @@ export const buildRuleBasedStoryboard = (
         : baseBuiltin === 'ink-landscape'
           ? 'golden-dusk'
           : 'neon-stage';
-  const verseShader: BuiltinMusicShaderId =
+  const verseShader =
     baseBuiltin === 'prism-aurora' ? 'velvet-bokeh' : baseBuiltin === 'velvet-bokeh' ? 'neon-rain-street' : baseBuiltin;
   const preChorusShader: BuiltinMusicShaderId = baseBuiltin === 'cosmic-nebula' ? 'molten-obsidian' : 'cosmic-nebula';
   const bridgeShader: BuiltinMusicShaderId = baseBuiltin === 'velvet-bokeh' ? 'prism-aurora' : 'velvet-bokeh';
@@ -283,7 +283,11 @@ export const buildRuleBasedStoryboard = (
  * @param baseScene 项目基准场景配置（含可选 `storyboard`）
  * @param timeSec 当前曲目时刻（秒）
  */
-export const evaluateStoryboardAtTime = (baseScene: MusicVisualScene, timeSec: number): EvaluatedStoryboardFrame => {
+export const evaluateStoryboardAtTime = (
+  baseScene: MusicVisualScene,
+  timeSec: number,
+  preparedSections?: readonly MusicVisualScene[]
+): EvaluatedStoryboardFrame => {
   const storyboard = baseScene.storyboard;
   if (!storyboard?.enabled || storyboard.sections.length === 0) {
     return {
@@ -308,7 +312,7 @@ export const evaluateStoryboardAtTime = (baseScene: MusicVisualScene, timeSec: n
   }
 
   const activeSection = sections[activeIndex]!;
-  const activeScene = applySectionPatchToScene(baseScene, activeSection.scenePatch);
+  const activeScene = preparedSections?.[activeIndex] ?? applySectionPatchToScene(baseScene, activeSection.scenePatch);
 
   // 当处于新段落入段转场窗口内，驱动 2-Pass FBO 双着色器平滑溶解 / 强拍闪切 / 推拉穿梭转场
   if (activeIndex > 0) {
@@ -317,7 +321,8 @@ export const evaluateStoryboardAtTime = (baseScene: MusicVisualScene, timeSec: n
     const effectiveTransSec = Math.min(activeSection.transitionSec, sectionSpan * 0.45);
     if (elapsedInSection >= 0 && elapsedInSection < effectiveTransSec && effectiveTransSec > 0.05) {
       const prevSection = sections[activeIndex - 1]!;
-      const fromScene = applySectionPatchToScene(baseScene, prevSection.scenePatch);
+      const fromScene =
+        preparedSections?.[activeIndex - 1] ?? applySectionPatchToScene(baseScene, prevSection.scenePatch);
       const progress = Math.min(1, Math.max(0, elapsedInSection / effectiveTransSec));
       return {
         activeScene,
@@ -338,4 +343,14 @@ export const evaluateStoryboardAtTime = (baseScene: MusicVisualScene, timeSec: n
     activeSection,
     activeIndex,
   };
+};
+
+/**
+ * 为不可变工程快照预合并分镜场景，使 60fps 采样只计算段落与转场进度。
+ */
+export const createStoryboardEvaluator = (scene: MusicVisualScene) => {
+  const sections = scene.storyboard?.enabled
+    ? scene.storyboard.sections.map((section) => applySectionPatchToScene(scene, section.scenePatch))
+    : undefined;
+  return (timeSec: number) => evaluateStoryboardAtTime(scene, timeSec, sections);
 };

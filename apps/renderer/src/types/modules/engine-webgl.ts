@@ -1,4 +1,10 @@
-import type { MusicTransitionStyle, MusicVisualScene, MusicVisualShaderId, ThemeMode } from '@prismreel/shared';
+import type {
+  DedicatedMusicShaderId,
+  MusicTransitionStyle,
+  MusicVisualScene,
+  MusicVisualShaderId,
+  ThemeMode,
+} from '@prismreel/shared';
 
 /**
  * 归一化 RGB 三元组（每通道范围 0~1），供 WebGL2 vec3 uniform 直接消费
@@ -8,7 +14,10 @@ export type RgbTuple = [number, number, number];
 /**
  * 内置程序化着色器键名联合类型（排除自定义 AI GLSL 与本地图片背景模式）
  */
-export type BuiltinMusicShaderId = Exclude<MusicVisualShaderId, 'custom' | 'custom-3d' | 'image-backdrop'>;
+export type BuiltinMusicShaderId = Exclude<
+  MusicVisualShaderId,
+  DedicatedMusicShaderId | 'custom' | 'custom-3d' | 'image-backdrop'
+>;
 
 /**
  * 单帧音频能量与声场特征，供确定性 renderAt(t) 与离屏封面截帧共用
@@ -107,6 +116,7 @@ export interface CompiledPostFxProgram {
   uTransZoom: WebGLUniformLocation | null;
   uBloom: WebGLUniformLocation | null;
   uGrain: WebGLUniformLocation | null;
+  uVignetteExtra: WebGLUniformLocation | null;
   uChromatic: WebGLUniformLocation | null;
   uCameraPunch: WebGLUniformLocation | null;
 }

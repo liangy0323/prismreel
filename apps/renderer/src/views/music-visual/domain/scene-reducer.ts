@@ -1,8 +1,24 @@
-import { DEFAULT_MUSIC_VISUAL_SCENE } from '@prismreel/shared';
+import {
+  DEFAULT_MUSIC_VISUAL_SCENE,
+  MUSIC_VISUAL_FLAGSHIPS,
+  MUSIC_VISUAL_FLAGSHIP_SHADER_IDS,
+} from '@prismreel/shared';
 import type { MusicVisualScene } from '@prismreel/shared';
 
 import type { MusicStageParams } from '@/types';
 import { resolveAnchorCoordinates } from '@/engine/cover/cover-composer';
+
+/**
+ * 从精调或导演切换旗舰时使用其定稿色板；重复选择当前场景保留用户已有调色。
+ */
+export const selectMusicShader = (
+  state: MusicStageParams,
+  shaderId: MusicStageParams['shaderId']
+): Partial<MusicStageParams> => {
+  if (state.shaderId === shaderId) return {};
+  const flagship = MUSIC_VISUAL_FLAGSHIP_SHADER_IDS.find((key) => key === shaderId);
+  return flagship ? { shaderId, palette: { ...MUSIC_VISUAL_FLAGSHIPS[flagship].palette } } : { shaderId };
+};
 
 /**
  * 将制作台的画面、封面、分镜与文字状态投影为统一的渲染快照。

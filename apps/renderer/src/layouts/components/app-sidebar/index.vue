@@ -40,6 +40,7 @@ interface Emits {
   (e: 'select-create'): void;
   (e: 'select-studio', studioId: 'music-visual'): void;
   (e: 'select-project', projectId: string): void;
+  (e: 'delete-project', projectId: string): void;
   (e: 'toggle-collapse'): void;
   (e: 'open-settings'): void;
 }
@@ -155,6 +156,8 @@ const handleOpenSettings = (): void => {
           class="app-sidebar__recent-item"
           :class="{ 'app-sidebar__recent-item--active': isProjectActive(project.id) }"
           @click="handleSelectProject(project.id)"
+          title="右键删除作品"
+          @contextmenu.prevent="emits('delete-project', project.id)"
         >
           <span class="app-sidebar__recent-title">{{ project.title }}</span>
           <span class="app-sidebar__recent-meta u-tabular">{{ project.aspectRatio }}</span>

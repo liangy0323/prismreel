@@ -1,6 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, normalize, relative } from 'node:path';
 import type { Writable } from 'node:stream';
@@ -41,6 +40,7 @@ interface ActiveExportSession {
   child: ChildProcess | null;
   port: ExportSessionPort | null;
   expectedFrameBytes: number;
+  receivedFrames: number;
   readonly queue: QueuedFrame[];
   encodedFrames: number;
   draining: boolean;
@@ -160,11 +160,22 @@ export const validateExportStartOptions = (
   ) {
     return { ok: false, reason: '视频分辨率或帧率参数不合法。' };
   }
+  if (
+    typeof candidate.durationSec !== 'number' ||
+    !Number.isFinite(candidate.durationSec) ||
+    candidate.durationSec <= 0 ||
+    !Number.isSafeInteger(Math.round(candidate.durationSec * candidate.fps))
+  ) {
+    return { ok: false, reason: '导出时长无效。' };
+  }
   if (candidate.outputPath !== undefined && typeof candidate.outputPath !== 'string') {
     return { ok: false, reason: '导出目标路径格式不合法。' };
   }
   if (candidate.audio !== undefined && (typeof candidate.audio !== 'object' || candidate.audio === null)) {
     return { ok: false, reason: '导出音轨配置格式不合法。' };
+  }
+  if (candidate.audio && !['none', 'rendered-wav', 'source-file'].includes(candidate.audio.mode)) {
+    return { ok: false, reason: '导出音轨模式无效。' };
   }
   const audioFilters = candidate.audio?.audioFilters;
   if (audioFilters !== undefined && (!Array.isArray(audioFilters) || !audioFilters.every(isAllowedAudioFilter))) {
@@ -177,11 +188,18 @@ export const validateExportStartOptions = (
  * 清理单次导出任务创建的临时音频与临时视频文件（绝不触碰用户原有的最终目标路径）
  */
 const cleanupTaskTempFiles = async (tempAudioPath: string | null, tempOutputPath: string | null): Promise<void> => {
-  if (tempAudioPath) {
-    await rm(tempAudioPath, { force: true, maxRetries: 6, retryDelay: 120 }).catch(() => undefined);
-  }
-  if (tempOutputPath) {
-    await rm(tempOutputPath, { force: true, maxRetries: 6, retryDelay: 120 }).catch(() => undefined);
+  for (const path of [tempAudioPath, tempOutputPath]) {
+    if (!path) continue;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await rm(path, { force: true });
+        break;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (attempt === 5 || !['EBUSY', 'EPERM', 'EACCES'].includes(code ?? '')) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 120 * (attempt + 1)));
+      }
+    }
   }
 };
 
@@ -250,6 +268,9 @@ const safePostPortMessage = (port: ExportSessionPort | null, message: ExportMain
 export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
   const maxRenderedWavBytes = deps.maxRenderedWavBytes ?? EXPORT_MAX_RENDERED_WAV_BYTES;
   const creditWindow = deps.creditWindow ?? EXPORT_CREDIT_WINDOW;
+  const reportCleanupFailure = (error: unknown): void => {
+    console.error('导出临时文件清理失败。', error);
+  };
 
   let activeSession: ActiveExportSession | null = null;
   let lastExportedFilePath: string | null = null;
@@ -307,32 +328,9 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
   };
 
   /**
-   * 应用退出前同步终止正在运行的 FFmpeg 子进程并清理本任务临时文件
+   * 应用退出前等待编码子进程关闭并回收本次任务临时文件
    */
-  const disposeActiveExport = (): void => {
-    const session = activeSession;
-    if (!session) {
-      return;
-    }
-    session.canceled = true;
-    session.phase = 'settled';
-    session.queue.length = 0;
-    detachSessionResources(session);
-    try {
-      session.port?.close();
-    } catch {
-      // 忽略端口重复关闭。
-    }
-    if (session.child) {
-      try {
-        session.child.stdin?.destroy();
-        session.child.kill('SIGKILL');
-      } catch {
-        // 忽略进程已退出异常。
-      }
-    }
-    void cleanupTaskTempFiles(session.tempAudioPath, session.tempOutputPath);
-  };
+  const disposeActiveExport = cancelActiveExport;
 
   /**
    * 启动一次本地 FFmpeg 二进制流背压 MP4 导出会话
@@ -345,7 +343,7 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
     win: ExportSessionWindowAdapter,
     rawOptions: unknown
   ): Promise<ExportStartResult> => {
-    if (activeSession && activeSession.phase !== 'settled') {
+    if (activeSession) {
       return {
         ok: false,
         reason: '当前已有视频正在导出，请等待完成或先取消后再开始新任务。',
@@ -370,13 +368,16 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
     sessionCounter += 1;
     const sessionId = `${Date.now()}-${sessionCounter}-${Math.random().toString(36).slice(2, 7)}`;
 
+    let childClosed: Promise<void> | undefined;
+    let audioWrite: Promise<void> | undefined;
+    let retiring: Promise<void> | undefined;
     const session: ActiveExportSession = {
       id: sessionId,
       startedAt: Date.now(),
       win,
       onWindowDestroyed: () => {
         if (activeSession === session) {
-          void session.cancel();
+          void session.cancel().catch(reportCleanupFailure);
         }
       },
       phase: 'preparing',
@@ -386,6 +387,7 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
       child: null,
       port: null,
       expectedFrameBytes: 0,
+      receivedFrames: 0,
       queue: [],
       encodedFrames: 0,
       draining: false,
@@ -393,41 +395,34 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
       canceled: false,
       stderrTail: '',
       listenerDetached: false,
-      cancel: async () => {
-        if (session.phase === 'settled') {
-          return;
-        }
-        session.canceled = true;
+      cancel: () => {
+        if (retiring) return retiring;
         session.phase = 'settled';
+        session.canceled = true;
         session.queue.length = 0;
-        detachSessionResources(session);
-
-        if (session.child) {
+        retiring = (async () => {
           const proc = session.child;
-          try {
-            proc.stdin?.destroy();
-            proc.kill('SIGTERM');
-          } catch {
-            // 忽略进程已退出异常。
-          }
-          const killTimer = setTimeout(() => {
-            if (proc.exitCode === null) {
-              try {
-                proc.kill('SIGKILL');
-              } catch {
-                // 忽略已退出异常。
-              }
+          if (proc && childClosed) {
+            const killTimer = setTimeout(() => proc.kill('SIGKILL'), 1500);
+            killTimer.unref();
+            try {
+              proc.stdin?.destroy();
+              if (proc.exitCode === null && !proc.signalCode) proc.kill('SIGTERM');
+              await childClosed;
+            } finally {
+              clearTimeout(killTimer);
             }
-          }, 1_500);
-          killTimer.unref();
-        }
-
-        try {
-          session.port?.close();
-        } catch {
-          // 忽略端口已关闭异常。
-        }
-        await cleanupTaskTempFiles(session.tempAudioPath, session.tempOutputPath);
+          }
+          await audioWrite?.catch(() => undefined);
+          await cleanupTaskTempFiles(session.tempAudioPath, session.tempOutputPath);
+        })().finally(() => {
+          try {
+            session.port?.close();
+          } finally {
+            detachSessionResources(session);
+          }
+        });
+        return retiring;
       },
     };
 
@@ -437,9 +432,7 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
     const isPreparingAborted = (): boolean => session.canceled || session.phase === 'settled' || win.isDestroyed();
 
     const abortPreparing = async (reason: string): Promise<ExportStartResult> => {
-      session.phase = 'settled';
-      detachSessionResources(session);
-      await cleanupTaskTempFiles(session.tempAudioPath, session.tempOutputPath);
+      await session.cancel();
       return { ok: false, reason };
     };
 
@@ -491,7 +484,7 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
         return await abortPreparing('导出任务已在准备阶段取消。');
       }
 
-      // 严格校验音轨模式：对超限或无效预渲染 WAV 显式拒绝，绝不静默降级为 `-an` 静音视频。
+      // 校验音轨模式：对超限或无效预渲染 WAV 显式拒绝，绝不静默降级为 `-an` 静音视频。
       let audioMode: ExportAudioSourceMode = 'none';
       let audioInputPath: string | undefined;
 
@@ -510,7 +503,8 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
         const tempAudioPath = join(tmpdir(), `prismreel-export-audio-${sessionId}.wav`);
         session.tempAudioPath = tempAudioPath;
         const wavBuf = Buffer.from(wavView.buffer, wavView.byteOffset, wavView.byteLength);
-        await writeFile(tempAudioPath, wavBuf);
+        audioWrite = writeFile(tempAudioPath, wavBuf);
+        await audioWrite;
 
         if (isPreparingAborted()) {
           return await abortPreparing('导出任务已在音频准备阶段取消。');
@@ -527,11 +521,21 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
         if (!isAbsolute(normalizedAudio) || !isAllowedExportAudioExtension(normalizedAudio)) {
           return await abortPreparing('音频源路径不合法或不在支持的音频格式白名单中。');
         }
-        if (!existsSync(normalizedAudio)) {
-          return await abortPreparing('找不到原始本地音频文件，请重新导入音频后再导出。');
+        const root = deps.getSourceAssetsRoot?.();
+        if (!root || !isPathInsideDirectory(normalizedAudio, root)) {
+          return await abortPreparing('请选择已导入到受控资产目录的音轨。');
         }
+        const [source, allowedRoot] = await Promise.all([realpath(normalizedAudio), realpath(root)]);
+        if (
+          !isPathInsideDirectory(source, allowedRoot) ||
+          !isAllowedExportAudioExtension(source) ||
+          !(await stat(source)).isFile()
+        ) {
+          return await abortPreparing('原音轨未通过受控资产校验。');
+        }
+        if (isPreparingAborted()) return await abortPreparing('导出任务已取消。');
         audioMode = 'source-file';
-        audioInputPath = normalizedAudio;
+        audioInputPath = source;
       }
 
       const ffmpegArgs = buildFfmpegExportArgs({
@@ -551,7 +555,11 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
         audioFilters: options.audio?.audioFilters,
       });
 
+      const expectedFrames = Math.max(1, Math.round(options.durationSec * fps));
       const child = deps.spawnFfmpeg(ffmpegPath, ffmpegArgs);
+      session.child = child;
+      childClosed = new Promise<void>((resolve) => child.once('close', () => resolve()));
+      child.on('error', (error) => failSession('启动 FFmpeg 子进程失败：' + error.message));
       if (!child.stdin) {
         try {
           child.kill('SIGKILL');
@@ -562,34 +570,15 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
       }
 
       const { mainPort, rendererPort } = deps.createChannel();
-      session.child = child;
       session.port = mainPort;
       session.expectedFrameBytes = pixelFormat === 'yuv420p' ? (width * height * 3) / 2 : width * height * 4;
       session.phase = 'running';
 
-      const failSession = (message: string): void => {
-        if (session.phase === 'settled') {
-          return;
-        }
-        session.phase = 'settled';
-        session.queue.length = 0;
-        detachSessionResources(session);
+      function failSession(message: string): void {
+        if (session.phase === 'settled') return;
         safePostPortMessage(session.port, { type: 'error', message });
-        try {
-          child.stdin?.destroy();
-          if (child.exitCode === null) {
-            child.kill('SIGKILL');
-          }
-        } catch {
-          // 忽略清理异常。
-        }
-        try {
-          session.port?.close();
-        } catch {
-          // 忽略关闭异常。
-        }
-        void cleanupTaskTempFiles(session.tempAudioPath, session.tempOutputPath);
-      };
+        void session.cancel().catch(reportCleanupFailure);
+      }
 
       const drainFrameQueue = async (): Promise<void> => {
         if (session.draining || session.phase !== 'running') {
@@ -640,44 +629,22 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
         failSession(`FFmpeg 管道写入错误：${error.message}`);
       });
 
-      child.on('error', (error) => {
-        failSession(`启动 FFmpeg 子进程失败：${error.message}`);
-      });
-
       child.on('close', (code) => {
         if (session.phase === 'settled') {
           return;
         }
-        session.phase = 'settled';
-        detachSessionResources(session);
-
-        if (session.canceled) {
-          void cleanupTaskTempFiles(session.tempAudioPath, session.tempOutputPath);
-          try {
-            session.port?.close();
-          } catch {
-            // 忽略关闭异常。
-          }
-          return;
-        }
-
         if (code !== 0) {
-          const detail = session.stderrTail.trim() || `退出码 ${String(code)}`;
-          safePostPortMessage(session.port, {
-            type: 'error',
-            message: `FFmpeg 导出失败：${detail}`,
-          });
-          void cleanupTaskTempFiles(session.tempAudioPath, session.tempOutputPath);
-          try {
-            session.port?.close();
-          } catch {
-            // 忽略关闭异常。
-          }
+          failSession('FFmpeg 导出失败：' + (session.stderrTail.trim() || String(code)));
           return;
         }
-
-        void (async () => {
+        if (!session.finishRequested || session.encodedFrames !== expectedFrames) {
+          failSession('FFmpeg 提前退出，实际帧数与导出时长不符。');
+          return;
+        }
+        session.phase = 'settled';
+        retiring = (async () => {
           try {
+            await cleanupTaskTempFiles(session.tempAudioPath, null);
             const fileSizeBytes = await commitTempExportFile(session.tempOutputPath!, finalOutputPath);
             lastExportedFilePath = finalOutputPath;
             safePostPortMessage(session.port, {
@@ -686,7 +653,6 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
               durationMs: Math.max(1, Date.now() - session.startedAt),
               fileSizeBytes,
             });
-            await cleanupTaskTempFiles(session.tempAudioPath, null);
           } catch (error) {
             const detail = error instanceof Error ? error.message : '替换最终 MP4 文件失败。';
             safePostPortMessage(session.port, {
@@ -697,11 +663,12 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
           } finally {
             try {
               session.port?.close();
-            } catch {
-              // 忽略关闭异常。
+            } finally {
+              detachSessionResources(session);
             }
           }
         })();
+        void retiring.catch(reportCleanupFailure);
       });
 
       mainPort.on('message', (event) => {
@@ -715,17 +682,33 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
         }
 
         if (msg.type === 'cancel') {
-          void session.cancel();
+          void session.cancel().catch(reportCleanupFailure);
           return;
         }
 
+        if (session.finishRequested) {
+          failSession('结束后仍收到导出帧或重复结束消息。');
+          return;
+        }
         if (msg.type === 'finish') {
+          if (session.receivedFrames !== expectedFrames) {
+            failSession('导出提前结束，收到的帧数与导出时长不符。');
+            return;
+          }
           session.finishRequested = true;
           void drainFrameQueue();
           return;
         }
 
         if (msg.type === 'frame') {
+          if (msg.seq !== session.receivedFrames || msg.seq >= expectedFrames) {
+            failSession('视频帧序号或帧数与导出任务不符。');
+            return;
+          }
+          if (session.receivedFrames - session.encodedFrames >= creditWindow) {
+            failSession('超出导出通道的在途帧信用窗口。');
+            return;
+          }
           const raw = msg.buffer;
           let chunk: Buffer;
           if (raw instanceof ArrayBuffer) {
@@ -745,9 +728,15 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
             return;
           }
 
+          session.receivedFrames++;
           session.queue.push({ seq: msg.seq, chunk });
           void drainFrameQueue();
+        } else {
+          failSession('无法识别的导出消息。');
         }
+      });
+      mainPort.on('close', () => {
+        if (session.phase === 'running') void session.cancel().catch(reportCleanupFailure);
       });
 
       mainPort.start();
@@ -771,7 +760,7 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
   /**
    * 判断当前是否存在正在准备或编码中的视频导出会话（供应用更新流程做防打断拦截）
    */
-  const hasActiveExport = (): boolean => Boolean(activeSession && activeSession.phase !== 'settled');
+  const hasActiveExport = (): boolean => activeSession !== null;
 
   return {
     registerApprovedSavePath,

@@ -24,6 +24,7 @@ interface Props {
    * 音频总时长（秒）
    */
   durationSec: number;
+  effectiveRate: number;
 
   /**
    * 当前绑定音轨名称
@@ -75,7 +76,13 @@ const waveCanvasRef = useTemplateRef<HTMLCanvasElement>('waveCanvasRef');
 let isScrubbing = false;
 let resizeObserver: ResizeObserver | undefined;
 
-const safeDuration = computed(() => Math.max(1, props.durationSec));
+const safeDuration = computed(() => Math.max(0.001, props.durationSec));
+const clipDuration = computed(
+  () => Math.max(0, Math.min(props.durationSec, props.trim.endSec) - props.trim.startSec) / props.effectiveRate
+);
+const clipTime = computed(() =>
+  Math.min(clipDuration.value, Math.max(0, props.currentTimeSec - props.trim.startSec) / props.effectiveRate)
+);
 const playheadPct = computed(() => Math.min(100, Math.max(0, (props.currentTimeSec / safeDuration.value) * 100)));
 const trimStartPct = computed(() => Math.min(100, Math.max(0, (props.trim.startSec / safeDuration.value) * 100)));
 const trimEndPct = computed(() => Math.min(100, Math.max(0, (props.trim.endSec / safeDuration.value) * 100)));
@@ -277,9 +284,9 @@ onBeforeUnmount(() => {
         </base-button>
 
         <span class="stage-timeline__timecode u-tabular">
-          <strong class="stage-timeline__time-now">{{ formatPreciseTimecode(props.currentTimeSec) }}</strong>
+          <strong class="stage-timeline__time-now">{{ formatPreciseTimecode(clipTime) }}</strong>
           <span class="stage-timeline__time-sep">/</span>
-          <span>{{ formatPreciseTimecode(safeDuration) }}</span>
+          <span>{{ formatPreciseTimecode(clipDuration) }}</span>
         </span>
       </div>
 
