@@ -36,6 +36,10 @@ it('音乐视效插件公布工具与两类产物，拒绝无效 3D 和 GLSL', (
   const prompt = buildDirectorSystemPrompt(musicVisualDirector, 'turn');
   assert.equal(Object.keys(musicVisualDirector.tools).length, 14);
   assert.match(musicVisualDirector.tools.set_shader.description, /vinyl-turntable-3d.*jiangnan-rain.*cassette-deck-3d/);
+  for (const tool of [musicVisualDirector.tools.set_shader, musicVisualDirector.tools.set_visual_preset]) {
+    assert.match(tool.description, /starry-piano-3d.*summer-train/);
+    assert.doesNotMatch(tool.description, /prism-wave-3d|moon-tide/);
+  }
   assert.match(prompt, /scene-3d/);
   assert.match(prompt, /glsl/);
   assert.match(prompt, /set_storyboard/);

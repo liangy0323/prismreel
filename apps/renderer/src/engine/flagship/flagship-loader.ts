@@ -5,6 +5,8 @@ import type { FlagshipConstructor, FlagshipSceneId } from '@/types';
  */
 export const isFlagshipSceneId = (id?: string): id is FlagshipSceneId =>
   id === 'vinyl-turntable-3d' ||
+  id === 'starry-piano-3d' ||
+  id === 'summer-train' ||
   id === 'prism-wave-3d' ||
   id === 'jiangnan-rain' ||
   id === 'cassette-deck-3d' ||
@@ -17,6 +19,10 @@ export const loadFlagshipRenderer = async (id: FlagshipSceneId): Promise<Flagshi
   switch (id) {
     case 'vinyl-turntable-3d':
       return (await import(/* webpackChunkName: "vinyl-turntable" */ './vinyl-turntable')).VinylTurntableSceneRenderer;
+    case 'starry-piano-3d':
+      return (await import(/* webpackChunkName: "starry-piano" */ './starry-piano')).StarryPianoRenderer;
+    case 'summer-train':
+      return (await import(/* webpackChunkName: "summer-train" */ './summer-train')).SummerTrainRenderer;
     case 'prism-wave-3d':
       return (await import(/* webpackChunkName: "prism-wave" */ './prism-wave')).PrismWaveSceneRenderer;
     case 'jiangnan-rain':

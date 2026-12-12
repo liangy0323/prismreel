@@ -6,7 +6,7 @@
 
 **开源、本地优先、零水印的桌面音乐动效工坊**
 
-把一首歌做成一张会动的唱片封面、一座跟随低音起伏的棱镜舞台，或一支带同步歌词的竖屏 MV。
+把一首歌做成一张会动的唱片封面、一架星空下随旋律演奏的钢琴，或一支带同步歌词的竖屏 MV。
 
 <p>
   <a href="https://github.com/liangy0323/prismreel/releases/latest"><img src="https://img.shields.io/github/v/release/liangy0323/prismreel?label=Release&color=42b883" alt="Latest Release" /></a>
@@ -62,11 +62,11 @@ FFmpeg 的版本、构建参数、许可证与源码入口随发行包提供。[
 | 实机封面                                                                                                       | 舞台              | 画面与声音                                           |
 | -------------------------------------------------------------------------------------------------------------- | ----------------- | ---------------------------------------------------- |
 | <img alt="3D 复古黑胶唱片机" width="142" src="./apps/renderer/src/assets/images/showcase/demo-vinyl-3d.jpg" /> | 3D 复古黑胶唱片机 | 唱片在胡桃木底座上旋转，低频驱动唱臂与暖金聚光。     |
-| <img alt="流体丝绸极光" width="142" src="./apps/renderer/src/assets/images/showcase/demo-silk-aurora.jpg" />   | 流体丝绸极光      | 半透明绸带随人声和鼓点起伏，在深蓝背景上折射青色光。 |
-| <img alt="3D 棱镜声浪雕塑" width="142" src="./apps/renderer/src/assets/images/showcase/demo-prism-wave.jpg" /> | 3D 棱镜声浪雕塑   | 频谱驱动玻璃声浪同心环，低鼓在地面投下脉动的焦散光。 |
-| <img alt="烟雨江南" width="142" src="./apps/renderer/src/assets/images/showcase/demo-ink-mountain.jpg" />      | 烟雨江南          | 青石拱桥、雨丝与暖灯映入运河，水纹随旋律起伏。       |
+| <img alt="3D 星夜钢琴" width="142" src="./apps/renderer/src/assets/images/showcase/demo-starry-piano.jpg" />   | 3D 星夜钢琴       | 星光与暖金色灯束交织，黑白琴键随频谱起落。           |
 | <img alt="3D DJ 舞台" width="142" src="./apps/renderer/src/assets/images/showcase/demo-dj-stage.jpg" />        | 3D DJ 舞台        | 环形 LED 屏随低音起伏，交错光束扫过 DJ 台和人群。    |
-| <img alt="月海潮汐" width="142" src="./apps/renderer/src/assets/images/showcase/demo-moon-tide.jpg" />         | 月海潮汐          | 暮色山海映着暖月，水面金色波光随节拍起伏。           |
+| <img alt="烟雨江南" width="142" src="./apps/renderer/src/assets/images/showcase/demo-ink-mountain.jpg" />      | 烟雨江南          | 青石拱桥、雨丝与暖灯映入运河，水纹随旋律起伏。       |
+| <img alt="流体丝绸极光" width="142" src="./apps/renderer/src/assets/images/showcase/demo-silk-aurora.jpg" />   | 流体丝绸极光      | 半透明绸带随人声和鼓点起伏，在深蓝背景上折射青色光。 |
+| <img alt="夏日列车" width="142" src="./apps/renderer/src/assets/images/showcase/demo-summer-train.jpg" />      | 夏日列车          | 薄帘随风摆动，车窗外掠过稻田、屋舍和远山。           |
 
 精调面板的流派画廊含八套 WebGL2 着色器。「棱镜极光」与旗舰「流体丝绸极光」共用同一着色器。
 

@@ -23,3 +23,20 @@ it('每席灵感的卡片、色板和导演工具选择映射到同一个旗舰'
   }
   expect(() => createInspirationStage('missing', '未知')).toThrow();
 });
+
+it('星夜钢琴和夏日列车取代旧灵感，已保存的舞台仍可按原编号渲染', async () => {
+  const stage = createInspirationStage('demo-starry-piano', '3D 星夜钢琴');
+  expect(stage.shaderId).toBe('starry-piano-3d');
+  expect(createInspirationStage('demo-summer-train', '夏日列车').shaderId).toBe('summer-train');
+  for (const shaderId of ['prism-wave-3d', 'moon-tide'] as const) {
+    expect(() => createInspirationStage(MUSIC_VISUAL_FLAGSHIPS[shaderId].demoId, '旧场景')).toThrow();
+    expect(toVisualScene({ ...stage, shaderId }).shaderId).toBe(shaderId);
+    const result = await reviewStageActions(
+      { replyText: '', actions: [{ tool: 'set_shader', args: { shaderId } }] },
+      stage,
+      { shader: () => ({ ok: true }), scene: async () => ({ ok: true }) }
+    );
+    expect(result.diagnostics).toHaveLength(1);
+    expect(result.draft.shaderId).toBe(stage.shaderId);
+  }
+});

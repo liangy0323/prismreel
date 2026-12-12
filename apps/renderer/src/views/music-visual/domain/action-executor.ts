@@ -10,7 +10,7 @@ import {
   MUSIC_TRANSITION_STYLES,
   MUSIC_VISUAL_LYRIC_STYLES,
   MUSIC_VISUAL_SAFE_AREA_PRESETS,
-  MUSIC_VISUAL_SHADER_IDS,
+  MUSIC_DIRECTOR_SHADER_IDS,
   sanitizeCustom3DCameraPatch,
   sanitizeCustom3DScene,
   validateMusicFragment,
@@ -120,9 +120,7 @@ const pureAction = (state: MusicStageParams, { tool, args }: DirectorToolCall): 
     case 'set_shader':
     case 'set_visual_preset': {
       const requested = tool === 'set_shader' ? args.shaderId : args.preset;
-      const id = MUSIC_VISUAL_SHADER_IDS.find(
-        (shader) => shader === requested && !['custom', 'custom-3d', 'image-backdrop'].includes(shader)
-      );
+      const id = MUSIC_DIRECTOR_SHADER_IDS.find((shader) => shader === requested);
       return id ? selectMusicShader(state, id) : error('所选着色器流派无效。');
     }
     case 'set_background_image': {

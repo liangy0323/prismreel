@@ -240,14 +240,7 @@ export async function auditMedia({ waitFor, getVisible, click, clickText, projec
     return paint.apply(this, arguments);
   };
   try {
-    for (const title of [
-      '3D 复古黑胶唱片机',
-      '3D 棱镜声浪雕塑',
-      '3D DJ 舞台',
-      '月海潮汐',
-      '烟雨江南',
-      '流体丝绸极光',
-    ]) {
+    for (const title of ['3D 复古黑胶唱片机', '3D 星夜钢琴', '3D DJ 舞台', '夏日列车', '烟雨江南', '流体丝绸极光']) {
       document.querySelectorAll('.controls-visual .base-select__trigger')[0].click();
       await clickText('[role="option"]', title);
       for (const ratio of ['1:1', '9:16', '16:9']) {

@@ -257,10 +257,10 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
   for (const [title, shaderId] of [
     ['3D 复古黑胶唱片机', 'vinyl-turntable-3d'],
     ['流体丝绸极光', 'prism-aurora'],
-    ['3D 棱镜声浪雕塑', 'prism-wave-3d'],
+    ['3D 星夜钢琴', 'starry-piano-3d'],
     ['烟雨江南', 'jiangnan-rain'],
     ['3D DJ 舞台', 'dj-stage-3d'],
-    ['月海潮汐', 'moon-tide'],
+    ['夏日列车', 'summer-train'],
   ]) {
     const before = (await api.musicVisual.listProjects()).length;
     await clickText('.demo-card', title);

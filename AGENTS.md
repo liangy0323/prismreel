@@ -81,7 +81,7 @@ node apps/main/tests/smoke/packaged-app.mjs
 4. **冷启动零白屏与懒加载**：窗口在创建前应用已保存的主题底色，默认浅色，通过 `ready-to-show` 显示；AI 导演进程、专家模块与重型 Shader 全部按需懒加载。
 5. **克制 GPU 合成层开销**：严禁在 60fps WebGL 画布上方大面积叠加多层 `backdrop-filter: blur()`。
 
-制作台与离线导出共用场景配置和分镜时钟。丝绸极光与月海潮汐使用 WebGL2 着色器，其余四套旗舰在 [旗舰加载器](./apps/renderer/src/engine/flagship/flagship-loader.ts) 中分别动态导入。宿主负责切场时销毁旧资源，并在同一帧只执行一次 Bloom、颗粒和色散。离线合成必须先 `await prepareScene(scene)`，再绘制第 0 帧。
+制作台与离线导出共用场景配置和分镜时钟。丝绸极光使用 WebGL2 着色器，其余五套旗舰在 [旗舰加载器](./apps/renderer/src/engine/flagship/flagship-loader.ts) 中分别动态导入。宿主负责切场时销毁旧资源，并在同一帧只执行一次 Bloom、颗粒和色散。离线合成必须先 `await prepareScene(scene)`，再绘制第 0 帧。
 
 ## 5. 规范索引（`.rules/`）
 

@@ -1,11 +1,9 @@
-import { MUSIC_GLSL_FENCE, MUSIC_SCENE_3D_FENCE, MUSIC_VISUAL_SHADER_IDS } from '@prismreel/shared';
+import { MUSIC_GLSL_FENCE, MUSIC_SCENE_3D_FENCE, MUSIC_DIRECTOR_SHADER_IDS } from '@prismreel/shared';
 import type { DirectorToolDescriptor } from '@prismreel/shared';
 
 const tool = (description: string, artifactFence?: string): DirectorToolDescriptor => ({ description, artifactFence });
 
-const builtinShaderList = MUSIC_VISUAL_SHADER_IDS.filter(
-  (id) => !['custom', 'custom-3d', 'image-backdrop'].includes(id)
-).join('、');
+const builtinShaderList = MUSIC_DIRECTOR_SHADER_IDS.join('、');
 
 /**
  * 制作台可落地的导演操作。领域执行器核对每项参数。

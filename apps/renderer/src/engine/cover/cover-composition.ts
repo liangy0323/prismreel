@@ -1,4 +1,4 @@
-import { MUSIC_COVER_ANCHORS } from '@prismreel/shared';
+import { MUSIC_COVER_ANCHORS, MUSIC_VISUAL_FLAGSHIPS } from '@prismreel/shared';
 import type {
   MusicCoverAnchor,
   MusicCoverPlacementAdvice,
@@ -100,14 +100,7 @@ export const computeSmartCoverPlacement = (
 
   // 1. 结合当前着色器视觉密度与前景主体形态选择最协调的封面融合样式
   let style: MusicCoverStyle = 'floating-card';
-  const hasStageSubject = [
-    'vinyl-turntable-3d',
-    'jiangnan-rain',
-    'prism-wave-3d',
-    'cassette-deck-3d',
-    'dj-stage-3d',
-    'moon-tide',
-  ].includes(scene.shaderId);
+  const hasStageSubject = scene.shaderId !== 'prism-aurora' && Object.hasOwn(MUSIC_VISUAL_FLAGSHIPS, scene.shaderId);
   if (hasStageSubject) {
     style = 'corner-badge';
   } else if (

@@ -23,6 +23,10 @@ export type BuiltinMusicShaderId = Exclude<
  */
 export interface ShaderAudioSample {
   /**
+   * 可选的归一化频谱，逐键响应时复用音频引擎已计算的频带。
+   */
+  spectrum?: readonly number[];
+  /**
    * 低频鼓点能量（0~1）
    */
   bass: number;

@@ -6,7 +6,7 @@
 
 **An open-source, local-first desktop studio for watermark-free music visuals**
 
-Turn a track into a moving record sleeve, a prism sculpture that pulses with the bass, or a vertical music video with synced lyrics.
+Turn a track into a moving record sleeve, a grand piano playing under the stars, or a vertical music video with synced lyrics.
 
 <p>
   <a href="https://github.com/liangy0323/prismreel/releases/latest"><img src="https://img.shields.io/github/v/release/liangy0323/prismreel?label=Release&color=42b883" alt="Latest Release" /></a>
@@ -59,14 +59,14 @@ Click a card in the creation hub (创作) for a live preview. Choose an aspect r
 
 ### 1. Six flagship stages and eight genre shaders
 
-| In-engine still                                                                                                        | Stage                   | What moves with the music                                                                          |
-| ---------------------------------------------------------------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------- |
-| <img alt="Vintage 3D Turntable" width="142" src="./apps/renderer/src/assets/images/showcase/demo-vinyl-3d.jpg" />      | Vintage 3D Turntable    | A record spins on a walnut plinth. Bass animates the tonearm and warm spotlight.                   |
-| <img alt="Silk Aurora" width="142" src="./apps/renderer/src/assets/images/showcase/demo-silk-aurora.jpg" />            | Silk Aurora             | Translucent ribbons undulate with the voice and beat, refracting teal light over deep blue.        |
-| <img alt="3D Prism Wave Sculpture" width="142" src="./apps/renderer/src/assets/images/showcase/demo-prism-wave.jpg" /> | 3D Prism Wave Sculpture | Spectrum-driven glass rings cast patterns of light that pulse with the kick.                       |
-| <img alt="Jiangnan Rain" width="142" src="./apps/renderer/src/assets/images/showcase/demo-ink-mountain.jpg" />         | Jiangnan Rain           | An arched stone bridge and warm lamps reflect in a rain-streaked canal. Ripples follow the melody. |
-| <img alt="3D DJ Stage" width="142" src="./apps/renderer/src/assets/images/showcase/demo-dj-stage.jpg" />               | 3D DJ Stage             | A circular LED display pulses with the bass as spotlights sweep across the DJ booth and crowd.     |
-| <img alt="Moonlit Tide" width="142" src="./apps/renderer/src/assets/images/showcase/demo-moon-tide.jpg" />             | Moonlit Tide            | A warm moon lights a violet seascape. Golden reflections ripple with the beat.                     |
+| In-engine still                                                                                                   | Stage                | What moves with the music                                                                          |
+| ----------------------------------------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------- |
+| <img alt="Vintage 3D Turntable" width="142" src="./apps/renderer/src/assets/images/showcase/demo-vinyl-3d.jpg" /> | Vintage 3D Turntable | A record spins on a walnut plinth. Bass animates the tonearm and warm spotlight.                   |
+| <img alt="3D Starry Piano" width="142" src="./apps/renderer/src/assets/images/showcase/demo-starry-piano.jpg" />  | 3D Starry Piano      | Piano keys follow the spectrum under warm spotlights and a starry sky.                             |
+| <img alt="3D DJ Stage" width="142" src="./apps/renderer/src/assets/images/showcase/demo-dj-stage.jpg" />          | 3D DJ Stage          | A circular LED display pulses with the bass as spotlights sweep across the DJ booth and crowd.     |
+| <img alt="Jiangnan Rain" width="142" src="./apps/renderer/src/assets/images/showcase/demo-ink-mountain.jpg" />    | Jiangnan Rain        | An arched stone bridge and warm lamps reflect in a rain-streaked canal. Ripples follow the melody. |
+| <img alt="Silk Aurora" width="142" src="./apps/renderer/src/assets/images/showcase/demo-silk-aurora.jpg" />       | Silk Aurora          | Translucent ribbons undulate with the voice and beat, refracting teal light over deep blue.        |
+| <img alt="Summer Train" width="142" src="./apps/renderer/src/assets/images/showcase/demo-summer-train.jpg" />     | Summer Train         | A curtain catches the breeze as rice fields and distant hills pass the train window.               |
 
 Fine Tune also offers eight genre-oriented WebGL2 shaders. Silk Aurora appears in both collections.
 

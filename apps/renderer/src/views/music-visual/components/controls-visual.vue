@@ -236,7 +236,11 @@
 </template>
 
 <script setup lang="ts">
-import { MUSIC_VISUAL_FLAGSHIPS, MUSIC_VISUAL_FLAGSHIP_SHADER_IDS } from '@prismreel/shared';
+import {
+  MUSIC_VISUAL_FLAGSHIPS,
+  MUSIC_VISUAL_FLAGSHIP_SHADER_IDS,
+  MUSIC_VISUAL_ARCHIVED_SHADER_IDS,
+} from '@prismreel/shared';
 import type { MusicVisualShaderId } from '@prismreel/shared';
 import { selectMusicShader } from '../domain/scene-reducer';
 import type {
@@ -334,11 +338,15 @@ const handleChooseShader = (value: unknown): void => {
   if (shader) emits('update:params', { ...props.params, ...selectMusicShader(props.params, shader.value) });
 };
 
+// 只在打开历史工程时显示它正在使用的旧舞台。
+const legacyOptions = (['cassette-deck-3d', ...MUSIC_VISUAL_ARCHIVED_SHADER_IDS] as const).map((value) => ({
+  value,
+  label: MUSIC_VISUAL_FLAGSHIPS[value].label,
+}));
+
 const availableShaders = computed(() => [
   ...flagshipOptions,
-  ...(props.params.shaderId === 'cassette-deck-3d'
-    ? [{ value: 'cassette-deck-3d' as const, label: MUSIC_VISUAL_FLAGSHIPS['cassette-deck-3d'].label }]
-    : []),
+  ...legacyOptions.filter(({ value }) => value === props.params.shaderId),
   ...shaderOptions,
   ...(props.params.backgroundImage ? [{ value: 'image-backdrop' as const, label: '本地背景图片' }] : []),
   ...(props.params.custom3dScene ? [{ value: 'custom-3d' as const, label: 'AI 原创三维场景' }] : []),

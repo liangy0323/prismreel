@@ -5,13 +5,15 @@ import type { AspectRatio, Custom3DCameraPatch, Custom3DSceneSpec, ThemePalette 
  */
 export type DedicatedMusicShaderId =
   | 'vinyl-turntable-3d'
+  | 'starry-piano-3d'
+  | 'summer-train'
   | 'prism-wave-3d'
   | 'jiangnan-rain'
   | 'cassette-deck-3d'
   | 'dj-stage-3d';
 
 /**
- * 旗舰舞台共用主 WebGL 管线或按需加载独立渲染器，保留旧工程的磁带机标识。
+ * 旗舰舞台共用主 WebGL 管线或按需加载独立渲染器，保留旧工程中的磁带机、棱镜声浪和月海潮汐标识。
  */
 export type MusicFlagshipShaderId = DedicatedMusicShaderId | 'prism-aurora' | 'moon-tide';
 

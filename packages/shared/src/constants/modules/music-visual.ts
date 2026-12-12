@@ -60,6 +60,14 @@ export const MUSIC_COMPOSER_ACCEPT_RULES: readonly string[] = [
 ] as const;
 
 /**
+ * 已被新灵感替换的舞台。仅为存量工程保留原始标识及渲染能力。
+ */
+export const MUSIC_VISUAL_ARCHIVED_SHADER_IDS = [
+  'prism-wave-3d',
+  'moon-tide',
+] as const satisfies readonly MusicFlagshipShaderId[];
+
+/**
  * 允许写入本地 SQLite 的合法图片背景填充模式清单
  */
 export const MUSIC_BACKGROUND_IMAGE_FIT_MODES: readonly MusicBackgroundImageFitMode[] = ['cover', 'contain'] as const;
@@ -83,15 +91,15 @@ export const DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS: Omit<
 };
 
 /**
- * 创作大厅和精调面板共用的六个舞台，旧版磁带机仅保留工程读取和渲染能力。
+ * 创作大厅和精调面板共用的六个舞台，不在这里展示已退下的旧场景。
  */
 export const MUSIC_VISUAL_FLAGSHIP_SHADER_IDS = [
   'vinyl-turntable-3d',
-  'prism-aurora',
-  'prism-wave-3d',
-  'jiangnan-rain',
+  'starry-piano-3d',
   'dj-stage-3d',
-  'moon-tide',
+  'jiangnan-rain',
+  'prism-aurora',
+  'summer-train',
 ] as const satisfies readonly MusicFlagshipShaderId[];
 
 /**
@@ -107,6 +115,16 @@ export const MUSIC_VISUAL_FLAGSHIPS = {
     demoId: 'demo-silk-aurora',
     label: '流体丝绸极光',
     palette: { bg: '#0a0f24', c1: '#24387a', c2: '#52d1b8', accent: '#52d1b8' },
+  },
+  'starry-piano-3d': {
+    demoId: 'demo-starry-piano',
+    label: '3D 星夜钢琴',
+    palette: { bg: '#06112b', c1: '#487de5', c2: '#ffc77f', accent: '#ffda90' },
+  },
+  'summer-train': {
+    demoId: 'demo-summer-train',
+    label: '夏日列车',
+    palette: { bg: '#173e50', c1: '#208de7', c2: '#aed94c', accent: '#ffe098' },
   },
   'prism-wave-3d': {
     demoId: 'demo-prism-wave',
@@ -144,6 +162,7 @@ export const MUSIC_VISUAL_FLAGSHIPS = {
 export const MUSIC_VISUAL_SHADER_IDS: readonly MusicVisualShaderId[] = [
   ...MUSIC_VISUAL_FLAGSHIP_SHADER_IDS,
   'cassette-deck-3d',
+  ...MUSIC_VISUAL_ARCHIVED_SHADER_IDS,
   'neon-stage',
   'velvet-bokeh',
   'molten-obsidian',
@@ -160,6 +179,13 @@ export const MUSIC_VISUAL_SHADER_IDS: readonly MusicVisualShaderId[] = [
   'custom',
   'custom-3d',
 ] as const;
+
+/**
+ * 导演切换内置舞台时可用的编号。自定义产物和背景图片有独立工具，历史舞台仍可通过原工程加载。
+ */
+export const MUSIC_DIRECTOR_SHADER_IDS = MUSIC_VISUAL_SHADER_IDS.filter(
+  (id) => !['custom', 'custom-3d', 'image-backdrop', ...MUSIC_VISUAL_ARCHIVED_SHADER_IDS].includes(id)
+);
 
 /**
  * 允许写入本地 SQLite 的合法前景主体模式清单

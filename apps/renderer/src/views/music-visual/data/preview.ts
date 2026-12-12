@@ -1,4 +1,8 @@
-import { MUSIC_VISUAL_FLAGSHIPS, MUSIC_VISUAL_FLAGSHIP_SHADER_IDS } from '@prismreel/shared';
+import {
+  MUSIC_VISUAL_FLAGSHIPS,
+  MUSIC_VISUAL_FLAGSHIP_SHADER_IDS,
+  MUSIC_VISUAL_ARCHIVED_SHADER_IDS,
+} from '@prismreel/shared';
 import type { MusicVisualShaderId } from '@prismreel/shared';
 import type {
   AspectRatio,
@@ -81,7 +85,9 @@ export const findLoudestWindow = (
  * 还原当前旗舰的定稿色板，其他舞台使用中性默认色板。
  */
 export const resolveDefaultPalette = (shaderId: MusicVisualShaderId | null): MusicScenePalette => {
-  const flagship = MUSIC_VISUAL_FLAGSHIP_SHADER_IDS.find((id) => id === shaderId);
+  const flagship =
+    MUSIC_VISUAL_FLAGSHIP_SHADER_IDS.find((id) => id === shaderId) ??
+    MUSIC_VISUAL_ARCHIVED_SHADER_IDS.find((id) => id === shaderId);
   return flagship
     ? { ...MUSIC_VISUAL_FLAGSHIPS[flagship].palette }
     : {

@@ -1,3 +1,4 @@
+import { MUSIC_VISUAL_FLAGSHIPS } from '@prismreel/shared';
 import type { MusicVisualScene } from '@prismreel/shared';
 import type { EngineAudioFrame, ForegroundOverlayContext, ShaderTransitionSpec } from '@/types';
 import { computeCameraTransform, resolvePostFxConfig } from '../webgl/post-fx';
@@ -129,15 +130,7 @@ export class ForegroundCanvasRenderer {
       drawSmartCover(ctx, scene, overlay, timeSec, audio, w, h, unit, accent, isPortrait);
     }
 
-    const compactTitle = [
-      'vinyl-turntable-3d',
-      'prism-wave-3d',
-      'jiangnan-rain',
-      'cassette-deck-3d',
-      'dj-stage-3d',
-      'moon-tide',
-      'prism-aurora',
-    ].includes(scene.shaderId);
+    const compactTitle = Object.hasOwn(MUSIC_VISUAL_FLAGSHIPS, scene.shaderId);
     if (overlay.trackTitle.trim())
       drawTrackEditorial(
         ctx,

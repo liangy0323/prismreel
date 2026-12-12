@@ -516,7 +516,7 @@ const updateWaveRingVertices = (
 };
 
 /**
- * 【内置场景 3】3D 棱镜声浪雕塑（`prism-wave`，纯 TS Three.js，确定性 `renderAt(t)`）
+ * 【旧工程兼容】3D 棱镜声浪雕塑（`prism-wave`，纯 TS Three.js，确定性 `renderAt(t)`）
  *
  * 复刻封面级极简暗黑美术馆光学装置艺术：
  * - 中央双交错切割光学晶体棱镜（三棱镜 + 八面体晶体），逐晶面 RGB 物理色散火彩 + 精抛晶棱亮线；
