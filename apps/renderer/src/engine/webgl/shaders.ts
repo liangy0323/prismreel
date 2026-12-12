@@ -1,17 +1,18 @@
 import type { BuiltinMusicShaderId } from '@/types';
-import fragment0 from './shaders/ocean-glow';
-import fragment1 from './shaders/prism-aurora';
-import fragment2 from './shaders/rain-glass';
-import fragment3 from './shaders/vinyl-orbit';
-import fragment4 from './shaders/sonic-terrain';
-import fragment5 from './shaders/spectrum-matrix';
-import fragment6 from './shaders/neon-stage';
-import fragment7 from './shaders/velvet-bokeh';
-import fragment8 from './shaders/molten-obsidian';
-import fragment9 from './shaders/golden-dusk';
-import fragment10 from './shaders/cosmic-nebula';
-import fragment11 from './shaders/ink-landscape';
-import fragment12 from './shaders/neon-rain-street';
+import { OCEAN_GLOW_FRAGMENT_SHADER } from './shaders/ocean-glow';
+import { PRISM_AURORA_FRAGMENT_SHADER } from './shaders/prism-aurora';
+import { RAIN_GLASS_FRAGMENT_SHADER } from './shaders/rain-glass';
+import { VINYL_ORBIT_FRAGMENT_SHADER } from './shaders/vinyl-orbit';
+import { SONIC_TERRAIN_FRAGMENT_SHADER } from './shaders/sonic-terrain';
+import { SPECTRUM_MATRIX_FRAGMENT_SHADER } from './shaders/spectrum-matrix';
+import { NEON_STAGE_FRAGMENT_SHADER } from './shaders/neon-stage';
+import { VELVET_BOKEH_FRAGMENT_SHADER } from './shaders/velvet-bokeh';
+import { MOLTEN_OBSIDIAN_FRAGMENT_SHADER } from './shaders/molten-obsidian';
+import { GOLDEN_DUSK_FRAGMENT_SHADER } from './shaders/golden-dusk';
+import { COSMIC_NEBULA_FRAGMENT_SHADER } from './shaders/cosmic-nebula';
+import { INK_LANDSCAPE_FRAGMENT_SHADER } from './shaders/ink-landscape';
+import { NEON_RAIN_STREET_FRAGMENT_SHADER } from './shaders/neon-rain-street';
+import { MOON_TIDE_FRAGMENT_SHADER } from './shaders/moon-tide';
 
 /**
  * 全屏三角形顶点着色器（单三角形覆盖整幅画布，避免两三角形接缝与多余顶点开销）
@@ -36,17 +37,18 @@ void main() {
  * - `uC0 / uC1 / uC2`：场景暗底 / 中调 / 辉光三阶色板
  */
 export const BUILTIN_FRAGMENT_SHADERS: Record<BuiltinMusicShaderId, string> = {
-  'ocean-glow': fragment0,
-  'prism-aurora': fragment1,
-  'rain-glass': fragment2,
-  'vinyl-orbit': fragment3,
-  'sonic-terrain': fragment4,
-  'spectrum-matrix': fragment5,
-  'neon-stage': fragment6,
-  'velvet-bokeh': fragment7,
-  'molten-obsidian': fragment8,
-  'golden-dusk': fragment9,
-  'cosmic-nebula': fragment10,
-  'ink-landscape': fragment11,
-  'neon-rain-street': fragment12,
+  'moon-tide': MOON_TIDE_FRAGMENT_SHADER,
+  'ocean-glow': OCEAN_GLOW_FRAGMENT_SHADER,
+  'prism-aurora': PRISM_AURORA_FRAGMENT_SHADER,
+  'rain-glass': RAIN_GLASS_FRAGMENT_SHADER,
+  'vinyl-orbit': VINYL_ORBIT_FRAGMENT_SHADER,
+  'sonic-terrain': SONIC_TERRAIN_FRAGMENT_SHADER,
+  'spectrum-matrix': SPECTRUM_MATRIX_FRAGMENT_SHADER,
+  'neon-stage': NEON_STAGE_FRAGMENT_SHADER,
+  'velvet-bokeh': VELVET_BOKEH_FRAGMENT_SHADER,
+  'molten-obsidian': MOLTEN_OBSIDIAN_FRAGMENT_SHADER,
+  'golden-dusk': GOLDEN_DUSK_FRAGMENT_SHADER,
+  'cosmic-nebula': COSMIC_NEBULA_FRAGMENT_SHADER,
+  'ink-landscape': INK_LANDSCAPE_FRAGMENT_SHADER,
+  'neon-rain-street': NEON_RAIN_STREET_FRAGMENT_SHADER,
 };

@@ -73,7 +73,10 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
 
   const workspaceSelectors = ['.app-shell', '.app-sidebar', '.app-titlebar', '.create-hub'];
   for (const selector of workspaceSelectors) await getVisible(selector);
-  await getVisible('.app-sidebar__recent-empty');
+  await getVisible('.app-sidebar__item:enabled');
+  if (document.querySelector('.app-sidebar__group--recent')) {
+    throw new Error('没有作品时应隐藏最近作品分组。');
+  }
   const title = (await getVisible('.app-titlebar__label')).textContent.trim();
   const studioCards = await waitFor(() => {
     const images = [...document.querySelectorAll('.studio-card img')];
@@ -131,6 +134,9 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
   const root = document.documentElement;
   const chromeTheme = matchMedia('(prefers-color-scheme: light)');
   const initialAccent = await api.theme.getAccent();
+  if (root.dataset.theme !== 'light' || !chromeTheme.matches) throw new Error('首次启动应使用浅色主题');
+  await clickText('.appearance-panel .base-segmented__option', '深色暗房');
+  await waitFor(() => root.dataset.theme === 'dark' && !chromeTheme.matches, '首次切换深色');
   await clickText('.appearance-panel .base-segmented__option', '浅色美术纸');
   await waitFor(
     () =>
@@ -162,8 +168,17 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
 
   await waitFor(() => {
     const cards = [...document.querySelectorAll('.demo-card__img')];
-    return cards.length === 5 && cards.every((image) => image.naturalWidth === 1280 && image.naturalHeight === 720);
-  }, '五张真机封面');
+    return cards.length === 6 && cards.every((image) => image.naturalWidth === 1280 && image.naturalHeight === 720);
+  }, '六张真机封面');
+  const projectsBefore = await api.musicVisual.listProjects();
+  await clickText('.demo-card', '3D DJ 舞台');
+  await getVisible('.inspiration-preview canvas');
+  await click('[aria-label="下一个灵感"]');
+  await clickText('[aria-label="预览画幅"] [role="radio"]', '9:16');
+  await click('.inspiration-preview .base-dialog__close');
+  await waitFor(() => !document.querySelector('.inspiration-preview'), '关闭灵感预览');
+  if ((await api.musicVisual.listProjects()).length !== projectsBefore.length)
+    throw new Error('浏览灵感或切换画幅不应创建历史记录');
   const rate = 8000;
   const samples = rate * 6;
   const tone = new ArrayBuffer(44 + samples * 2);
@@ -244,13 +259,19 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
     ['流体丝绸极光', 'prism-aurora'],
     ['3D 棱镜声浪雕塑', 'prism-wave-3d'],
     ['烟雨江南', 'jiangnan-rain'],
-    ['3D 透明复古磁带机', 'cassette-deck-3d'],
+    ['3D DJ 舞台', 'dj-stage-3d'],
+    ['月海潮汐', 'moon-tide'],
   ]) {
+    const before = (await api.musicVisual.listProjects()).length;
     await clickText('.demo-card', title);
+    const create = await getVisible('.inspiration-preview__create');
+    create.click();
+    create.click();
     const project = await waitFor(
       async () => (await api.musicVisual.listProjects()).find((row) => row.title === title),
       'SQLite 灵感工程 ' + title
     );
+    if ((await api.musicVisual.listProjects()).length !== before + 1) throw new Error('一次确认只能创建一个工程');
     if ((await api.musicVisual.getProject(project.id)).stage.shaderId !== shaderId)
       throw new Error('旗舰场景映射不符 ' + shaderId);
     if (shaderId === 'vinyl-turntable-3d') {
@@ -272,6 +293,12 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
       '灵感开场白'
     );
     const canvas = await getVisible('.project-editor__engine-background[data-rendered="true"]');
+    if (document.querySelector('.project-editor__stage-preparing')) throw new Error('首帧完成后仍有占位图 ' + title);
+    const track = await getVisible('.stage-timeline__canvas');
+    await waitFor(() => {
+      const row = track.getContext('2d').getImageData(0, Math.floor(track.height / 2), track.width, 1).data;
+      return row.some((value, index) => index % 4 === 3 && value > 0);
+    }, '未选择音频时显示平轨');
     const sampleCanvas = () => {
       const gl = canvas.getContext('webgl2');
       if (!gl || gl.isContextLost()) return false;
@@ -414,8 +441,9 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
     () => document.querySelector('.director-sidebar__user-bubble')?.textContent.trim() === editorPrompt,
     '制作台保留起手提示词'
   );
-  const expectEmptyStage = async () => {
-    await getVisible('.project-editor__stage-preparing');
+  const expectEmptyStage = async (loading = true) => {
+    await getVisible('.project-editor__stage-preparing .stage-placeholder__art');
+    await getVisible(loading ? '.stage-placeholder__loading' : '.stage-placeholder__choose');
     if (
       [...document.querySelectorAll('.project-editor__engine-background,.project-editor__engine-foreground')].some(
         visible
@@ -635,7 +663,7 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
     () => document.querySelector('.project-editor__stage-preparing')?.textContent.includes('尚未生成画面'),
     '首轮失败保留空舞台'
   );
-  await expectEmptyStage();
+  await expectEmptyStage(false);
   const failedRow = (await api.musicVisual.listProjects()).find((item) => item.prompt === quickPrompt);
   const failedProject = await api.musicVisual.getProject(failedRow.id);
   if (
@@ -1264,7 +1292,7 @@ try {
   console.log(
     'PrismReel ' +
       info.version +
-      ' 免安装冒烟通过。五席 × 三画幅、26 次切换、双主题 1200×760、4 格式与 7 声场、首轮音轨与追问封面、4 次流式并发、取消重试、5 部 MP4 与冷启动恢复通过。'
+      ' 免安装冒烟通过。六席 × 三画幅、28 次切换、双主题 1200×760、4 格式与 7 声场、首轮音轨与追问封面、4 次流式并发、取消重试、5 部 MP4 与冷启动恢复通过。'
   );
 } catch (error) {
   if (logs) console.error(logs);

@@ -124,7 +124,7 @@
     }
   }
 
-  /* ==================== 中央纯黑影院预览舞台 ==================== */
+  /* ==================== 中央预览舞台 ==================== */
   &__stage {
     container-type: size;
     position: relative;
@@ -136,8 +136,8 @@
     min-height: 0;
     padding: 18px 22px;
     border-radius: var(--radius-lg);
-    background-color: var(--bg-stage);
-    border: 1px solid var(--border-subtle);
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-default);
     overflow: hidden;
     transition: border-color var(--duration-fast) ease;
 
@@ -171,8 +171,8 @@
     border-radius: var(--radius-md);
     overflow: hidden;
     border: 1px solid rgb(255 255 255 / 12%);
-    background-color: #0b0b0c;
-    box-shadow: 0 24px 64px -24px rgb(0 0 0 / 88%);
+    background-color: var(--bg-stage-frame);
+    box-shadow: var(--shadow-card-hover);
     transition:
       width var(--duration-normal) var(--ease-out),
       height var(--duration-normal) var(--ease-out);
@@ -201,61 +201,5 @@
     width: 100%;
     height: 100%;
     pointer-events: none;
-  }
-
-  &__stage-preparing {
-    position: absolute;
-    inset: 0;
-    z-index: 8;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    background:
-      radial-gradient(ellipse at 50% 39%, #10363480, transparent 65%),
-      linear-gradient(#91eddf08 1px, transparent 1px) center/100% 33.333%,
-      linear-gradient(90deg, #91eddf08 1px, transparent 1px) center/33.333% 100%,
-      #0c1014;
-    &::before {
-      content: '';
-      position: absolute;
-      inset: 5%;
-      pointer-events: none;
-      background:
-        linear-gradient(#70d5c2aa 0 0) left top,
-        linear-gradient(#70d5c2aa 0 0) right top,
-        linear-gradient(#70d5c2aa 0 0) left bottom,
-        linear-gradient(#70d5c2aa 0 0) right bottom;
-      background-size: 13px 1px;
-      background-repeat: no-repeat;
-      border-inline: 1px solid #68d6c02e;
-    }
-    .project-editor__prism {
-      width: min(60cqw, 42cqh);
-      max-height: 34cqh;
-      filter: drop-shadow(0 0 10px #48e7c740);
-    }
-    button {
-      background: #55dcc617;
-      border: 1px solid #60e6d13a;
-      border-radius: 8px;
-      color: #98e6dd;
-      padding: 6px 15px;
-      cursor: pointer;
-    }
-    text-align: center;
-    padding: 20px;
-  }
-
-  &__preparing-title {
-    font-size: 14px;
-    font-weight: 500;
-    color: #efefef;
-  }
-
-  &__preparing-sub {
-    font-size: 12.5px;
-    color: rgb(255 255 255 / 62%);
   }
 }

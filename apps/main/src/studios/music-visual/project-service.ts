@@ -11,7 +11,7 @@ import type {
   MusicProjectSummary,
   MusicTemplateSummary,
 } from '@prismreel/shared';
-import type { MusicDirectorMessageRow, MusicProjectRow, MusicProjectSummaryRow, MusicTemplateRow } from '@/types';
+
 import {
   checkAspect,
   checkId,
@@ -22,11 +22,13 @@ import {
   checkTrace,
   checkTrim,
 } from './project-validator';
-
-interface AssetOwners {
-  copy: (from: string, to: string) => Promise<void>;
-  remove: (id: string) => Promise<void>;
-}
+import type {
+  AssetOwners,
+  MusicDirectorMessageRow,
+  MusicProjectRow,
+  MusicProjectSummaryRow,
+  MusicTemplateRow,
+} from '@/types';
 
 const summary = (row: MusicProjectSummaryRow): MusicProjectSummary => ({
   id: row.id,

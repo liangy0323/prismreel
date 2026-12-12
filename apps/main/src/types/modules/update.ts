@@ -1,4 +1,5 @@
 import type {
+  UpdateAPI,
   UpdateInstallFlavor,
   UpdateInstallResult,
   UpdatePackageKind,
@@ -143,10 +144,25 @@ export interface UpdateManagerDeps {
   fetchUrl: (
     url: string,
     options: {
+      /**
+       * 下载时附带的请求头
+       */
       headers?: Record<string, string>;
+      /**
+       * 用于中止网络请求的取消信号
+       */
       signal: AbortSignal;
+      /**
+       * 本次检查使用的更新镜像根地址
+       */
       mirrorBaseUrl: string;
+      /**
+       * 开发调试是否允许使用本机地址
+       */
       allowDevLocalhost: boolean;
+      /**
+       * 请求超时时间，单位毫秒
+       */
       timeoutMs: number;
     }
   ) => Promise<UpdateFetchResponse>;
@@ -175,4 +191,80 @@ export interface UpdateManagerDeps {
    * 弹出原生文件选择框供用户挑选本地离线安装包（取消返回 null）
    */
   pickLocalPackageFile: () => Promise<string | null>;
+}
+
+/**
+ * 语义化版本号解析结果（遵循 SemVer 2.0.0 核心规则）
+ */
+export interface ParsedSemVer {
+  /**
+   * 主版本号
+   */
+  major: number;
+
+  /**
+   * 次版本号
+   */
+  minor: number;
+
+  /**
+   * 修订版本号
+   */
+  patch: number;
+
+  /**
+   * 预发布标识符列表（正式版本为空数组）
+   */
+  prerelease: readonly (number | string)[];
+}
+
+/**
+ * 检查更新时的触发方式
+ */
+export interface UpdateCheckOptions {
+  /**
+   * 是否由用户手动发起
+   */
+  manual?: boolean;
+}
+
+/**
+ * 主进程的更新状态与安装包生命周期
+ */
+export interface UpdateManager extends Pick<
+  UpdateAPI,
+  'getPreferences' | 'setPreferences' | 'clearCache' | 'openReleasePage' | 'revealDownloaded' | 'verifyLocalFile'
+> {
+  /**
+   * 同步读取更新状态
+   */
+  getState: () => UpdateStateSnapshot;
+  /**
+   * 按触发方式检查可用版本
+   */
+  checkForUpdates: (options?: UpdateCheckOptions) => Promise<UpdateStateSnapshot>;
+  /**
+   * 下载并校验当前版本的安装包
+   */
+  downloadUpdate: UpdateAPI['download'];
+  /**
+   * 中止下载并返回最新状态
+   */
+  cancelDownload: () => UpdateStateSnapshot;
+  /**
+   * 启动已经核验的安装包
+   */
+  installUpdate: UpdateAPI['install'];
+  /**
+   * 记录用户跳过的版本
+   */
+  skipCurrentVersion: () => UpdateStateSnapshot;
+  /**
+   * 延迟执行启动维护，等待时间以毫秒计
+   */
+  scheduleStartupMaintenance: (delayMs?: number) => void;
+  /**
+   * 释放计时器并中止进行中的更新任务
+   */
+  dispose: () => void;
 }

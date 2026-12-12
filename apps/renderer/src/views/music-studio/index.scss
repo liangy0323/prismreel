@@ -4,8 +4,15 @@
   flex: 1;
   min-height: 100%;
   width: 100%;
-  max-width: 820px;
-  margin: 0 auto;
+  position: relative;
+
+  &__center,
+  &__foot {
+    position: relative;
+    width: 100%;
+    max-width: 820px;
+    margin: 0 auto;
+  }
 
   &__center {
     display: flex;

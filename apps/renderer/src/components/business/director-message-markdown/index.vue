@@ -1,7 +1,11 @@
+<template>
+  <div ref="containerRef" class="director-markdown" @click="handleCopy" @keydown="handleKeydown" />
+</template>
+
 <script setup lang="ts">
 import morphdom from 'morphdom';
 
-import { toast } from '@/composables/use-toast';
+import { toast } from '@/composables';
 
 import { alignSurrogateBoundary, directorMarkdown, preprocessMarkdown } from './markdown';
 
@@ -144,9 +148,3 @@ onBeforeUnmount(() => {
   copyResetTimers.clear();
 });
 </script>
-
-<template>
-  <div ref="containerRef" class="director-markdown" @click="handleCopy" @keydown="handleKeydown" />
-</template>
-
-<style lang="scss" src="./index.scss"></style>

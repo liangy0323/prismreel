@@ -1,4 +1,8 @@
 import type {
+  AgentServerMessage,
+  StudioReflectRequest,
+  StudioTaskRequest,
+  StudioTurnRequest,
   DirectorArtifactBlock,
   DirectorProgressStage,
   DirectorToolDescriptor,
@@ -118,7 +122,9 @@ export interface StudioDirectorDefinition {
    * 工坊特有的操作和表达约束。
    */
   instructions?: readonly string[];
-  /** 为本轮及其修复选择工坊允许公开与执行的工具和规则。 */
+  /**
+   * 为本轮及其修复选择工坊允许公开与执行的工具和规则。
+   */
   configureTurn?: (
     context: Readonly<Record<string, unknown>>
   ) => Pick<StudioDirectorDefinition, 'tools' | 'instructions'>;
@@ -143,3 +149,18 @@ export interface StudioDirectorDefinition {
    */
   tasks?: Readonly<Record<string, StudioTaskDefinition>>;
 }
+
+/**
+ * 经工坊协议校验的普通回合、反思修复或独立任务请求。
+ */
+export type StudioRequest = StudioTurnRequest | StudioReflectRequest | StudioTaskRequest;
+
+/**
+ * 向当前导演回合的消息端口发送事件。
+ */
+export type SendDirectorEvent = (message: AgentServerMessage) => void;
+
+/**
+ * 报告当前执行阶段和可以直接展示的进度文案。
+ */
+export type ReportDirectorStage = (stage: DirectorProgressStage, message: string) => void;

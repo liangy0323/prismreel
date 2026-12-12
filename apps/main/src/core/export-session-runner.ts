@@ -1,4 +1,3 @@
-import type { ChildProcess } from 'node:child_process';
 import { mkdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, normalize, relative } from 'node:path';
@@ -15,41 +14,19 @@ import type {
   ExportVideoEncoderInfo,
 } from '@prismreel/shared';
 
-import type { ExportSessionPort, ExportSessionRuntimeDeps, ExportSessionWindowAdapter } from '../types/modules/export';
 import {
   buildFfmpegExportArgs,
   getVideoEncoderInfo,
   isAllowedExportAudioExtension,
   sanitizeExportFileName,
 } from './ffmpeg-args';
-
-interface QueuedFrame {
-  seq: number;
-  chunk: Buffer;
-}
-
-interface ActiveExportSession {
-  readonly id: string;
-  readonly startedAt: number;
-  readonly win: ExportSessionWindowAdapter;
-  readonly onWindowDestroyed: () => void;
-  phase: 'preparing' | 'running' | 'settled';
-  finalOutputPath: string | null;
-  tempOutputPath: string | null;
-  tempAudioPath: string | null;
-  child: ChildProcess | null;
-  port: ExportSessionPort | null;
-  expectedFrameBytes: number;
-  receivedFrames: number;
-  readonly queue: QueuedFrame[];
-  encodedFrames: number;
-  draining: boolean;
-  finishRequested: boolean;
-  canceled: boolean;
-  stderrTail: string;
-  listenerDetached: boolean;
-  cancel: () => Promise<void>;
-}
+import type {
+  ActiveExportSession,
+  ExportSessionPort,
+  ExportSessionRuntimeDeps,
+  ExportSessionWindowAdapter,
+  ExportSessionManager,
+} from '@/types';
 
 /**
  * 为单次导出任务生成与最终目标同目录的专用临时文件路径（确保同卷原子替换，取消/失败绝不误删用户原有 MP4）
@@ -265,7 +242,7 @@ const safePostPortMessage = (port: ExportSessionPort | null, message: ExportMain
  * 4. 所有终态（完成、报错、取消、退出）统一显式注销窗口 `destroyed` 监听并释放会话锁，零闭包残留；
  * 5. 自定义输出路径须通过主进程保存对话框白名单校验或位于默认导出目录内，拦截越权落盘。
  */
-export const createExportSessionManager = (deps: ExportSessionRuntimeDeps) => {
+export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): ExportSessionManager => {
   const maxRenderedWavBytes = deps.maxRenderedWavBytes ?? EXPORT_MAX_RENDERED_WAV_BYTES;
   const creditWindow = deps.creditWindow ?? EXPORT_CREDIT_WINDOW;
   const reportCleanupFailure = (error: unknown): void => {

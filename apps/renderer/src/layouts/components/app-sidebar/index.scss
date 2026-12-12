@@ -160,6 +160,8 @@
   &__item {
     display: flex;
     align-items: center;
+    text-align: left;
+    line-height: inherit;
     gap: 11px;
     width: 100%;
     height: 40px;
@@ -173,7 +175,8 @@
       background-color var(--duration-fast) ease,
       color var(--duration-fast) ease;
 
-    &:hover:not(&--soon) {
+    &:hover:not(&--soon),
+    &:focus-visible {
       background-color: var(--bg-nav-hover);
       color: var(--text-primary);
     }
@@ -252,32 +255,6 @@
       background-color: var(--bg-nav-active);
       color: var(--text-primary);
       font-weight: 500;
-    }
-  }
-
-  &__recent-empty {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    padding: 12px;
-    border-radius: var(--radius-md);
-    border: 1px dashed var(--border-subtle);
-    color: var(--text-secondary);
-    cursor: pointer;
-
-    strong,
-    small {
-      display: block;
-    }
-
-    strong {
-      margin-bottom: 3px;
-      font-size: 12px;
-      font-weight: 500;
-    }
-
-    small {
-      font-size: 11px;
     }
   }
 
@@ -409,7 +386,7 @@
     width: 148px;
     background: var(--bg-surface-elevated);
     border: 1px solid var(--border-default);
-    box-shadow: 0 8px 28px #0003;
+    box-shadow: var(--shadow-popover);
     padding: 5px;
     border-radius: 10px;
     button {
@@ -420,7 +397,7 @@
       border: none;
       border-radius: 6px;
       padding: 9px 12px;
-      color: var(--color-danger, #de5353);
+      color: var(--color-danger);
       background: transparent;
       cursor: pointer;
       &:hover,

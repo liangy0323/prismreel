@@ -1,0 +1,75 @@
+.inspiration-preview {
+  &__heading,
+  &__footer {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    color: var(--text-muted);
+    font-size: 13px;
+
+    h3 {
+      color: var(--text-primary);
+      font-size: 16px;
+      font-weight: 600;
+    }
+  }
+
+  &__stage {
+    display: grid;
+    grid-template-columns: 40px 1fr 40px;
+    align-items: center;
+    gap: 14px;
+    padding: 20px 16px;
+    background: var(--bg-surface);
+  }
+
+  &__well {
+    container-type: size;
+    display: grid;
+    place-items: center;
+    height: min(54vh, 460px);
+  }
+
+  &__frame {
+    position: relative;
+    width: min(100cqw, 100cqh * var(--ratio));
+    aspect-ratio: var(--ratio);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    background: var(--bg-stage-frame);
+    box-shadow: var(--shadow-card-hover);
+
+    canvas,
+    img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+  }
+
+  &__step {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    color: var(--text-secondary);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-default);
+
+    &:hover,
+    &:focus-visible {
+      color: var(--text-primary);
+      background: var(--bg-nav-active);
+    }
+  }
+
+  &__footer {
+    width: 100%;
+  }
+
+  &__create {
+    margin-left: auto;
+  }
+}

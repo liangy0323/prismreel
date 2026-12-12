@@ -1,14 +1,17 @@
 import type { Ref } from 'vue';
 import { WebAudioMusicPlayer } from '@/engine/audio/web-audio-player';
-import { toast } from '@/composables/use-toast';
-import type { AudioTrimRange, MusicStageParams } from '@/types';
+import { toast } from '@/composables';
+import type { AudioTrimRange, MusicStageParams, MusicPlaybackController } from '@/types';
 
-export function useMusicPlayback(
+/**
+ * 以音频或预览时钟驱动舞台播放，按较低频率同步时间轴状态。
+ */
+export const useMusicPlayback = (
   stageParams: Ref<MusicStageParams>,
   audioDurationSec: Ref<number>,
   hasLocalAudio: Ref<boolean>,
   audioFailed: Ref<boolean>
-) {
+): MusicPlaybackController => {
   const player = new WebAudioMusicPlayer();
   const isPlaying = ref(false);
   const isMuted = ref(false);
@@ -155,4 +158,4 @@ export function useMusicPlayback(
       internalTimeSec = sec;
     },
   };
-}
+};

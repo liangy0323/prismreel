@@ -1,9 +1,7 @@
 import { DIRECTOR_DEFAULT_MAX_REFLECT_ATTEMPTS } from '@prismreel/shared';
-import type { StudioReflectRequest, StudioTaskRequest, StudioTurnRequest } from '@prismreel/shared';
 
 import { isNonBlankString, isPlainRecord, isPositiveInteger } from './director-values';
-
-type StudioRequest = StudioTurnRequest | StudioReflectRequest | StudioTaskRequest;
+import type { StudioRequest } from '@/types';
 
 const optionalString = (value: unknown): boolean => value === undefined || typeof value === 'string';
 

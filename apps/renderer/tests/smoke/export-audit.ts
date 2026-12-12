@@ -1,8 +1,9 @@
 import { DEFAULT_MUSIC_VISUAL_SCENE } from '@prismreel/shared';
 import type { MusicVisualScene } from '@prismreel/shared';
 import { OffscreenMusicCompositor } from '../../src/engine/export/offscreen-compositor';
-import { runMp4Export, ExportCanceledError, type ExportTaskHandle } from '../../src/engine/export/mp4-session';
+import { runMp4Export, ExportCanceledError } from '../../src/engine/export/mp4-session';
 import { encodePcmChannelsToWav } from '../../src/engine/audio/offline-audio-renderer';
+import type { ExportTaskHandle } from '../../src/types';
 
 const scene: MusicVisualScene = {
   ...DEFAULT_MUSIC_VISUAL_SCENE,

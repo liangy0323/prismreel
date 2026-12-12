@@ -89,3 +89,17 @@ export interface ResolvedModelCredentials {
    */
   apiKey: string;
 }
+
+/**
+ * 异步密钥解密结果，附带操作系统安全存储提示的密钥轮换标记
+ */
+export interface DecryptedSecretResult {
+  /**
+   * 仅在授权进程的本轮请求中使用的明文凭据
+   */
+  plaintext: string;
+  /**
+   * 操作系统是否建议以当前密钥重新加密原密文
+   */
+  shouldReEncrypt: boolean;
+}

@@ -1,7 +1,9 @@
 import { MUSIC_VISUAL_FLAGSHIPS, MUSIC_VISUAL_FLAGSHIP_SHADER_IDS } from '@prismreel/shared';
-import type { WorkspaceSession } from '@/layouts/types';
-import type { MusicStageParams } from '@/types';
+import type { MusicStageParams, WorkspaceSession } from '@/types';
 
+/**
+ * 为内置场景生成初始舞台参数，原创请求在生成完成前使用等待画面。
+ */
 export const createDefaultStageParams = (
   session: Pick<WorkspaceSession, 'title' | 'aspectRatio'> & Partial<Pick<WorkspaceSession, 'prompt'>>
 ): MusicStageParams => {

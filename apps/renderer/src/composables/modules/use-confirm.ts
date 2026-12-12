@@ -1,18 +1,4 @@
-import type { ConfirmDialogOptions, ConfirmDialogTone } from '@/types';
-
-/**
- * 规范化后的确认弹框队列条目
- */
-export interface ConfirmDialogRequest {
-  title: string;
-  message: string;
-  type: ConfirmDialogTone;
-  confirmText: string;
-  cancelText: string;
-  closeOnClickModal: boolean;
-  beforeConfirm?: () => void | Promise<void>;
-  resolve: (confirmed: boolean) => void;
-}
+import type { ConfirmDialogOptions, ConfirmDialogRequest, ConfirmDialogTone, ConfirmHost } from '@/types';
 
 const activeRequest = ref<ConfirmDialogRequest | null>(null);
 const isConfirmPending = ref(false);
@@ -65,7 +51,7 @@ export const confirmDialog = (options: ConfirmDialogOptions): Promise<boolean> =
 /**
  * 供全局单一宿主组件 `<base-confirm />` 消费的状态与交互回调
  */
-export const useConfirmHost = () => {
+export const useConfirmHost = (): ConfirmHost => {
   const handleCancel = (): void => {
     if (isConfirmPending.value) {
       return;

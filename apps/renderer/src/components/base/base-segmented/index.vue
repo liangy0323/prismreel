@@ -1,3 +1,38 @@
+<template>
+  <div
+    ref="groupRef"
+    class="base-segmented"
+    :class="[`base-segmented--${props.size}`, `base-segmented--${props.layout}`]"
+    role="radiogroup"
+    :aria-label="props.label"
+    :aria-disabled="props.disabled || undefined"
+  >
+    <div
+      v-for="(option, index) in props.options"
+      :key="String(option.value)"
+      role="radio"
+      class="base-segmented__option"
+      :class="{
+        'base-segmented__option--active': props.modelValue === option.value,
+        'base-segmented__option--disabled': props.disabled || option.disabled,
+      }"
+      :aria-checked="props.modelValue === option.value"
+      :aria-disabled="props.disabled || option.disabled || undefined"
+      :tabindex="props.disabled || option.disabled ? -1 : index === tabIndex ? 0 : -1"
+      @click="!props.disabled && !option.disabled && handleSelect(option.value, $event)"
+      @keydown="handleKeydown(index, $event)"
+    >
+      <slot name="option" :option="option" :selected="props.modelValue === option.value">
+        <base-icon v-if="option.icon" :icon="option.icon" :size="14" class="base-segmented__icon" aria-hidden="true" />
+        <span class="base-segmented__label">
+          <span>{{ option.label }}</span>
+          <span v-if="option.description" class="base-segmented__description">{{ option.description }}</span>
+        </span>
+      </slot>
+    </div>
+  </div>
+</template>
+
 <script setup lang="ts" generic="Value extends string | number">
 import type { SegmentedOption } from '@/types';
 
@@ -34,7 +69,13 @@ interface Props {
 }
 
 interface Emits {
+  /**
+   * 同步当前选项
+   */
   'update:modelValue': [value: Value];
+  /**
+   * 通知选项及触发事件
+   */
   select: [value: Value, event: MouseEvent | KeyboardEvent];
 }
 
@@ -44,7 +85,7 @@ const props = withDefaults(defineProps<Props>(), {
   disabled: false,
 });
 
-const emit = defineEmits<Emits>();
+const emits = defineEmits<Emits>();
 const groupRef = useTemplateRef<HTMLDivElement>('groupRef');
 
 const availableIndexes = computed(() => props.options.flatMap((option, index) => (option.disabled ? [] : [index])));
@@ -56,8 +97,8 @@ const tabIndex = computed(() => {
 
 const handleSelect = (value: Value, event: MouseEvent | KeyboardEvent): void => {
   if (props.disabled || value === props.modelValue) return;
-  emit('update:modelValue', value);
-  emit('select', value, event);
+  emits('update:modelValue', value);
+  emits('select', value, event);
 };
 
 const handleKeydown = (index: number, event: KeyboardEvent): void => {
@@ -95,40 +136,5 @@ const handleKeydown = (index: number, event: KeyboardEvent): void => {
   handleSelect(option.value, event);
 };
 </script>
-
-<template>
-  <div
-    ref="groupRef"
-    class="base-segmented"
-    :class="[`base-segmented--${props.size}`, `base-segmented--${props.layout}`]"
-    role="radiogroup"
-    :aria-label="props.label"
-    :aria-disabled="props.disabled || undefined"
-  >
-    <div
-      v-for="(option, index) in props.options"
-      :key="String(option.value)"
-      role="radio"
-      class="base-segmented__option"
-      :class="{
-        'base-segmented__option--active': props.modelValue === option.value,
-        'base-segmented__option--disabled': props.disabled || option.disabled,
-      }"
-      :aria-checked="props.modelValue === option.value"
-      :aria-disabled="props.disabled || option.disabled || undefined"
-      :tabindex="props.disabled || option.disabled ? -1 : index === tabIndex ? 0 : -1"
-      @click="!props.disabled && !option.disabled && handleSelect(option.value, $event)"
-      @keydown="handleKeydown(index, $event)"
-    >
-      <slot name="option" :option="option" :selected="props.modelValue === option.value">
-        <base-icon v-if="option.icon" :icon="option.icon" :size="14" class="base-segmented__icon" aria-hidden="true" />
-        <span class="base-segmented__label">
-          <span>{{ option.label }}</span>
-          <span v-if="option.description" class="base-segmented__description">{{ option.description }}</span>
-        </span>
-      </slot>
-    </div>
-  </div>
-</template>
 
 <style lang="scss" src="./index.scss" scoped></style>

@@ -1,12 +1,5 @@
 import { safeStorage } from 'electron';
-
-/**
- * 异步密钥解密结果，附带操作系统安全存储提示的密钥轮换标记
- */
-export interface DecryptedSecretResult {
-  plaintext: string;
-  shouldReEncrypt: boolean;
-}
+import type { DecryptedSecretResult } from '@/types';
 
 /**
  * 使用操作系统级异步安全存储加密敏感密钥并返回 Base64 密文

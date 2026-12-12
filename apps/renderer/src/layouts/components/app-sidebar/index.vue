@@ -1,8 +1,122 @@
+<template>
+  <aside class="app-sidebar" :class="{ 'app-sidebar--collapsed': props.isCollapsed }" aria-label="工作台导航">
+    <div class="app-sidebar__head">
+      <div class="app-sidebar__brand" title="返回创作大厅" @click="handleSelectCreate">
+        <img :src="prismreelLogo" alt="PrismReel" class="app-sidebar__logo" />
+        <span v-if="!props.isCollapsed" class="app-sidebar__brand-name">PrismReel</span>
+      </div>
+
+      <div
+        class="app-sidebar__fold-btn"
+        :title="props.isCollapsed ? '展开侧栏' : '收起侧栏'"
+        :aria-label="props.isCollapsed ? '展开侧栏' : '收起侧栏'"
+        @click="handleToggleCollapse"
+      >
+        <panel-left-open v-if="props.isCollapsed" :size="17" :stroke-width="1.75" />
+        <panel-left-close v-else :size="17" :stroke-width="1.75" />
+      </div>
+    </div>
+
+    <div class="app-sidebar__primary-wrap">
+      <div
+        class="app-sidebar__primary-item"
+        :class="{ 'app-sidebar__primary-item--active': isCreateActive }"
+        :title="props.isCollapsed ? '创作' : undefined"
+        @click="handleSelectCreate"
+      >
+        <span class="app-sidebar__icon">
+          <compass :size="18" :stroke-width="1.85" />
+        </span>
+        <span v-if="!props.isCollapsed" class="app-sidebar__label">创作</span>
+      </div>
+    </div>
+
+    <nav class="app-sidebar__nav">
+      <section class="app-sidebar__group" aria-label="场景工坊">
+        <h2 v-if="!props.isCollapsed" class="app-sidebar__group-title">场景</h2>
+        <button
+          v-for="studio in props.studioList"
+          :key="studio.id"
+          type="button"
+          class="app-sidebar__item"
+          :class="{
+            'app-sidebar__item--active': isStudioActive(studio.id),
+            'app-sidebar__item--soon': !studio.isReady,
+          }"
+          :disabled="!studio.isReady"
+          :title="props.isCollapsed ? studio.label : studio.tooltip"
+          @click="handleSelectStudio(studio)"
+        >
+          <span class="app-sidebar__icon">
+            <component :is="studio.icon" :size="18" :stroke-width="1.75" />
+          </span>
+          <span v-if="!props.isCollapsed" class="app-sidebar__label">{{ studio.label }}</span>
+          <span v-if="!props.isCollapsed && studio.badge" class="app-sidebar__badge">{{ studio.badge }}</span>
+        </button>
+      </section>
+
+      <section
+        v-if="!props.isCollapsed && props.recentProjectList.length > 0"
+        class="app-sidebar__group app-sidebar__group--recent"
+        aria-label="最近作品"
+      >
+        <h2 class="app-sidebar__group-title">最近作品</h2>
+        <div
+          v-for="project in props.recentProjectList"
+          :key="project.id"
+          class="app-sidebar__recent-item"
+          :class="{ 'app-sidebar__recent-item--active': isProjectActive(project.id) }"
+          @click="handleSelectProject(project.id)"
+          tabindex="0"
+          @keydown.enter.self.prevent="handleSelectProject(project.id)"
+          :data-open="menu?.id === project.id"
+          @contextmenu.prevent="openMenu($event, project.id)"
+        >
+          <span class="app-sidebar__recent-title">{{ project.title }}</span>
+          <span class="app-sidebar__recent-meta u-tabular">{{ project.aspectRatio }}</span>
+          <button
+            class="app-sidebar__more"
+            type="button"
+            :aria-label="'更多操作 ' + project.title"
+            aria-haspopup="menu"
+            :aria-expanded="menu?.id === project.id"
+            @click.stop="openMenu($event, project.id)"
+          >
+            <more-horizontal :size="16" />
+          </button>
+        </div>
+      </section>
+    </nav>
+
+    <teleport to="body"
+      ><div v-if="menu" role="menu" class="app-sidebar__menu" :style="{ top: menu.top + 'px', left: menu.left + 'px' }">
+        <button type="button" role="menuitem" ref="menuButton" @click.stop="handleRemoveSelected">
+          <trash2 :size="15" />删除作品
+        </button>
+      </div></teleport
+    >
+    <div class="app-sidebar__footer">
+      <div
+        class="app-sidebar__foot-item"
+        :class="{ 'app-sidebar__foot-item--active': props.isSettingsOpen }"
+        :title="props.hasUnreadUpdate ? '设置（有可用新版本）' : '设置'"
+        @click="handleOpenSettings"
+      >
+        <span class="app-sidebar__icon">
+          <settings :size="18" :stroke-width="1.75" />
+        </span>
+        <span v-if="!props.isCollapsed" class="app-sidebar__label">设置</span>
+        <span v-if="props.hasUnreadUpdate" class="app-sidebar__update-dot" aria-label="发现新版本" />
+      </div>
+    </div>
+  </aside>
+</template>
+
 <script setup lang="ts">
 import { MoreHorizontal, Trash2, Compass, PanelLeftClose, PanelLeftOpen, Settings } from '@lucide/vue';
 
 import prismreelLogo from '@/assets/images/prismreel.svg';
-import type { ActiveViewTarget, RecentProjectItem, StudioNavItem } from '@/layouts/types';
+import type { ActiveViewTarget, RecentProjectItem, StudioNavItem } from '@/types';
 
 interface Props {
   /**
@@ -37,12 +151,30 @@ interface Props {
 }
 
 interface Emits {
-  (e: 'select-create'): void;
-  (e: 'select-studio', studioId: 'music-visual'): void;
-  (e: 'select-project', projectId: string): void;
-  (e: 'delete-project', projectId: string): void;
-  (e: 'toggle-collapse'): void;
-  (e: 'open-settings'): void;
+  /**
+   * 返回创作大厅
+   */
+  'select-create': [];
+  /**
+   * 切换到指定工坊
+   */
+  'select-studio': [studioId: 'music-visual'];
+  /**
+   * 打开指定历史工程
+   */
+  'select-project': [projectId: string];
+  /**
+   * 请求删除指定工程
+   */
+  'delete-project': [projectId: string];
+  /**
+   * 展开或收起导航
+   */
+  'toggle-collapse': [];
+  /**
+   * 打开设置中心
+   */
+  'open-settings': [];
 }
 
 const props = defineProps<Props>();
@@ -109,7 +241,7 @@ const escape = (event: KeyboardEvent) => {
     closeMenu(true);
   }
 };
-const removeSelected = () => {
+const handleRemoveSelected = () => {
   const id = menu.value?.id;
   closeMenu();
   if (id) emits('delete-project', id);
@@ -129,126 +261,5 @@ onBeforeUnmount(() => {
   document.removeEventListener('scroll', dismiss, true);
 });
 </script>
-
-<template>
-  <aside class="app-sidebar" :class="{ 'app-sidebar--collapsed': props.isCollapsed }" aria-label="工作台导航">
-    <div class="app-sidebar__head">
-      <div class="app-sidebar__brand" title="返回创作大厅" @click="handleSelectCreate">
-        <img :src="prismreelLogo" alt="PrismReel" class="app-sidebar__logo" />
-        <span v-if="!props.isCollapsed" class="app-sidebar__brand-name">PrismReel</span>
-      </div>
-
-      <div
-        class="app-sidebar__fold-btn"
-        :title="props.isCollapsed ? '展开侧栏' : '收起侧栏'"
-        :aria-label="props.isCollapsed ? '展开侧栏' : '收起侧栏'"
-        @click="handleToggleCollapse"
-      >
-        <panel-left-open v-if="props.isCollapsed" :size="17" :stroke-width="1.75" />
-        <panel-left-close v-else :size="17" :stroke-width="1.75" />
-      </div>
-    </div>
-
-    <div class="app-sidebar__primary-wrap">
-      <div
-        class="app-sidebar__primary-item"
-        :class="{ 'app-sidebar__primary-item--active': isCreateActive }"
-        :title="props.isCollapsed ? '创作' : undefined"
-        @click="handleSelectCreate"
-      >
-        <span class="app-sidebar__icon">
-          <compass :size="18" :stroke-width="1.85" />
-        </span>
-        <span v-if="!props.isCollapsed" class="app-sidebar__label">创作</span>
-      </div>
-    </div>
-
-    <nav class="app-sidebar__nav">
-      <section class="app-sidebar__group" aria-label="场景工坊">
-        <h2 v-if="!props.isCollapsed" class="app-sidebar__group-title">场景</h2>
-        <div
-          v-for="studio in props.studioList"
-          :key="studio.id"
-          class="app-sidebar__item"
-          :class="{
-            'app-sidebar__item--active': isStudioActive(studio.id),
-            'app-sidebar__item--soon': !studio.isReady,
-          }"
-          :aria-disabled="!studio.isReady"
-          :title="props.isCollapsed ? studio.label : studio.tooltip"
-          @click="handleSelectStudio(studio)"
-        >
-          <span class="app-sidebar__icon">
-            <component :is="studio.icon" :size="18" :stroke-width="1.75" />
-          </span>
-          <span v-if="!props.isCollapsed" class="app-sidebar__label">{{ studio.label }}</span>
-          <span v-if="!props.isCollapsed && studio.badge" class="app-sidebar__badge">{{ studio.badge }}</span>
-        </div>
-      </section>
-
-      <section v-if="!props.isCollapsed" class="app-sidebar__group app-sidebar__group--recent" aria-label="最近作品">
-        <h2 class="app-sidebar__group-title">最近作品</h2>
-        <div
-          v-if="!props.recentProjectList.length"
-          class="app-sidebar__recent-empty"
-          role="button"
-          tabindex="0"
-          @click="emits('select-studio', 'music-visual')"
-          @keydown.enter.prevent="emits('select-studio', 'music-visual')"
-          @keydown.space.prevent="emits('select-studio', 'music-visual')"
-        >
-          <base-icon icon="Music" :size="14" aria-hidden="true" />
-          <span><strong>暂无最近作品</strong><small>拖入音频开始创作</small></span>
-        </div>
-        <div
-          v-for="project in props.recentProjectList"
-          :key="project.id"
-          class="app-sidebar__recent-item"
-          :class="{ 'app-sidebar__recent-item--active': isProjectActive(project.id) }"
-          @click="handleSelectProject(project.id)"
-          tabindex="0"
-          @keydown.enter.self.prevent="handleSelectProject(project.id)"
-          :data-open="menu?.id === project.id"
-          @contextmenu.prevent="openMenu($event, project.id)"
-        >
-          <span class="app-sidebar__recent-title">{{ project.title }}</span>
-          <span class="app-sidebar__recent-meta u-tabular">{{ project.aspectRatio }}</span>
-          <button
-            class="app-sidebar__more"
-            type="button"
-            :aria-label="'更多操作 ' + project.title"
-            aria-haspopup="menu"
-            :aria-expanded="menu?.id === project.id"
-            @click.stop="openMenu($event, project.id)"
-          >
-            <more-horizontal :size="16" />
-          </button>
-        </div>
-      </section>
-    </nav>
-
-    <teleport to="body"
-      ><div v-if="menu" role="menu" class="app-sidebar__menu" :style="{ top: menu.top + 'px', left: menu.left + 'px' }">
-        <button type="button" role="menuitem" ref="menuButton" @click.stop="removeSelected">
-          <trash2 :size="15" />删除作品
-        </button>
-      </div></teleport
-    >
-    <div class="app-sidebar__footer">
-      <div
-        class="app-sidebar__foot-item"
-        :class="{ 'app-sidebar__foot-item--active': props.isSettingsOpen }"
-        :title="props.hasUnreadUpdate ? '设置（有可用新版本）' : '设置'"
-        @click="handleOpenSettings"
-      >
-        <span class="app-sidebar__icon">
-          <settings :size="18" :stroke-width="1.75" />
-        </span>
-        <span v-if="!props.isCollapsed" class="app-sidebar__label">设置</span>
-        <span v-if="props.hasUnreadUpdate" class="app-sidebar__update-dot" aria-label="发现新版本" />
-      </div>
-    </div>
-  </aside>
-</template>
 
 <style lang="scss" src="./index.scss" scoped></style>

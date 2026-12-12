@@ -3,7 +3,6 @@ import type {
   MusicTransitionStyle,
   MusicVisualScene,
   MusicVisualShaderId,
-  ThemeMode,
 } from '@prismreel/shared';
 
 /**
@@ -78,24 +77,81 @@ export interface ShaderTransitionSpec {
  * 单个编译完成的 WebGL2 场景着色器程序及全部 Uniform 句柄
  */
 export interface CompiledShaderProgram {
+  /**
+   * 链接完成的着色器程序
+   */
   program: WebGLProgram;
+  /**
+   * 缓存命中的片段着色器源码
+   */
   fragmentSource: string;
+  /**
+   * 画面像素尺寸
+   */
   uRes: WebGLUniformLocation | null;
+  /**
+   * 场景时间
+   */
   uTime: WebGLUniformLocation | null;
+  /**
+   * 低频能量
+   */
   uBass: WebGLUniformLocation | null;
+  /**
+   * 中频能量
+   */
   uMid: WebGLUniformLocation | null;
+  /**
+   * 高频能量
+   */
   uHigh: WebGLUniformLocation | null;
+  /**
+   * 节拍强度
+   */
   uBeat: WebGLUniformLocation | null;
+  /**
+   * 声像偏移
+   */
   uPan: WebGLUniformLocation | null;
+  /**
+   * 曝光亮度
+   */
   uBright: WebGLUniformLocation | null;
+  /**
+   * 场景底色
+   */
   uC0: WebGLUniformLocation | null;
+  /**
+   * 场景主色
+   */
   uC1: WebGLUniformLocation | null;
+  /**
+   * 场景辅助色
+   */
   uC2: WebGLUniformLocation | null;
+  /**
+   * 封面纹理采样器
+   */
   uCoverTex: WebGLUniformLocation | null;
+  /**
+   * 背景图片采样器
+   */
   uBgImageTex: WebGLUniformLocation | null;
+  /**
+   * 背景原图尺寸
+   */
   uBgImageSize: WebGLUniformLocation | null;
+  /**
+   * 背景适配方式
+   */
   uBgImageLayout: WebGLUniformLocation | null;
+  /**
+   * 背景运动方式
+   */
   uBgImageMotion: WebGLUniformLocation | null;
+  /**
+   * 背景视差强度
+   */
   uBgImageParallax: WebGLUniformLocation | null;
 }
 
@@ -103,21 +159,69 @@ export interface CompiledShaderProgram {
  * Pass 2 统一电影后期与双着色器混合程序句柄
  */
 export interface CompiledPostFxProgram {
+  /**
+   * 链接完成的着色器程序
+   */
   program: WebGLProgram;
+  /**
+   * 转场起始画面
+   */
   uTexA: WebGLUniformLocation | null;
+  /**
+   * 转场目标画面
+   */
   uTexB: WebGLUniformLocation | null;
+  /**
+   * 画面像素尺寸
+   */
   uRes: WebGLUniformLocation | null;
+  /**
+   * 场景时间
+   */
   uTime: WebGLUniformLocation | null;
+  /**
+   * 低频能量
+   */
   uBass: WebGLUniformLocation | null;
+  /**
+   * 节拍强度
+   */
   uBeat: WebGLUniformLocation | null;
+  /**
+   * 声像偏移
+   */
   uPan: WebGLUniformLocation | null;
+  /**
+   * 转场混合比例
+   */
   uMix: WebGLUniformLocation | null;
+  /**
+   * 转场闪光强度
+   */
   uTransFlash: WebGLUniformLocation | null;
+  /**
+   * 转场缩放量
+   */
   uTransZoom: WebGLUniformLocation | null;
+  /**
+   * 高光辉光强度
+   */
   uBloom: WebGLUniformLocation | null;
+  /**
+   * 胶片颗粒强度
+   */
   uGrain: WebGLUniformLocation | null;
+  /**
+   * 额外暗角强度
+   */
   uVignetteExtra: WebGLUniformLocation | null;
+  /**
+   * 强拍色散强度
+   */
   uChromatic: WebGLUniformLocation | null;
+  /**
+   * 强拍镜头推进量
+   */
   uCameraPunch: WebGLUniformLocation | null;
 }
 
@@ -125,9 +229,21 @@ export interface CompiledPostFxProgram {
  * 离屏 FBO 颜色纹理渲染目标
  */
 export interface OffscreenRenderTarget {
+  /**
+   * 写入离屏画面的帧缓冲
+   */
   framebuffer: WebGLFramebuffer;
+  /**
+   * 可供下一遍渲染采样的颜色纹理
+   */
   texture: WebGLTexture;
+  /**
+   * 像素宽度
+   */
   width: number;
+  /**
+   * 像素高度
+   */
   height: number;
 }
 
@@ -219,35 +335,4 @@ export interface WebGLDeviceInfo {
    * WebGL2 最大纹理边长（像素），用于反映显卡渲染规格
    */
   maxTextureSize: number;
-}
-
-/**
- * Aurora 极光点阵背景控制器句柄
- */
-export interface AuroraBannerHandle {
-  /**
-   * 切换深浅主题，实时同步底色、极光高光与点阵穿透参数
-   */
-  setTheme: (mode: ThemeMode) => void;
-
-  /**
-   * 更新极光主色调（支持 #RGB / #RRGGBB）
-   */
-  setColor: (color: string) => void;
-
-  /**
-   * 销毁动画帧、观察器与全部 WebGL 显存资源
-   */
-  dispose: () => void;
-}
-
-export interface AuroraThemePreset {
-  baseRgb: readonly [number, number, number];
-  dotRgb: readonly [number, number, number];
-  peak: number;
-  shape: readonly [number, number];
-  core: number;
-  gamma: number;
-  pulse: number;
-  dotOpacity: number;
 }

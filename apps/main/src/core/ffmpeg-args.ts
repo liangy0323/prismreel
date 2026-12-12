@@ -6,8 +6,8 @@ import type {
   ExportVideoEncoderKind,
 } from '@prismreel/shared';
 
-import type { BuildFfmpegExportArgsInput, VideoBitrateProfile } from '../types/modules/export';
 import { resolveUnpackedFfmpegPath } from '../utils/modules/ffmpeg-path';
+import type { BuildFfmpegExportArgsInput, VideoBitrateProfile } from '@/types';
 
 export type { BuildFfmpegExportArgsInput, VideoBitrateProfile };
 export { resolveUnpackedFfmpegPath };

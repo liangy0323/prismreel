@@ -1,9 +1,10 @@
+import type { LocalAudioLocation, LocalAudioFile } from '@/types';
 import { randomUUID } from 'node:crypto';
 import { basename, extname, join, dirname, isAbsolute } from 'node:path';
 import { decodeLrcBytes, type MusicLyricQuery, type MusicLyricResult } from '@prismreel/shared';
 import { readTrackTags, lookupLyrics } from './lyrics';
 import { readdir, mkdir, readFile, stat, rename, rm, writeFile } from 'node:fs/promises';
-import type { ImportMusicAudioInput, MusicAudioAssetRef } from '@prismreel/shared';
+import type { MusicAssetsAPI, ImportMusicAudioInput, MusicAudioAssetRef } from '@prismreel/shared';
 import { ownerDirectory } from './asset-service';
 import { tryReadSiblingCover } from './cover-local';
 
@@ -29,7 +30,9 @@ const readLimited = async (file: string, limit: number): Promise<Buffer> => {
 /**
  * 导入音轨与同目录素材，完整就绪后一次发布。重开工程无需原文件。
  */
-export const importAudioAsset = async (input: ImportMusicAudioInput) => {
+export const importAudioAsset = async (
+  input: ImportMusicAudioInput
+): ReturnType<MusicAssetsAPI['importAudioAsset']> => {
   const fileName = basename(input.fileName);
   const ext = extname(fileName).toLowerCase();
   if (!fileName || !allowed.has(ext)) throw new Error('音频格式不受支持。');
@@ -76,7 +79,7 @@ export const importAudioAsset = async (input: ImportMusicAudioInput) => {
 /**
  * 使用归属和编号找到受控音轨，不向页面传输绝对路径。
  */
-export const locateAudio = async (input: MusicAudioAssetRef) => {
+export const locateAudio = async (input: MusicAudioAssetRef): Promise<LocalAudioLocation> => {
   const dir = audioDirectory(input);
   const { fileName } = JSON.parse(await readFile(join(dir, 'info.json'), 'utf8')) as { fileName: string };
   const ext = extname(fileName).toLowerCase();
@@ -84,11 +87,17 @@ export const locateAudio = async (input: MusicAudioAssetRef) => {
   return { fileName: basename(fileName), path: join(dir, 'track' + ext) };
 };
 
-export const readLocalAudioFile = async (input: MusicAudioAssetRef) => {
+/**
+ * 根据工程和音轨标识限量读取音频，返回文件名与字节内容。
+ */
+export const readLocalAudioFile = async (input: MusicAudioAssetRef): Promise<LocalAudioFile> => {
   const audio = await locateAudio(input);
   return { fileName: audio.fileName, data: await readLimited(audio.path, audioLimit) };
 };
 
+/**
+ * 依次尝试内嵌歌词、同名歌词文件和用户允许的在线检索。
+ */
 export const resolveMusicLyrics = async (input: MusicLyricQuery): Promise<MusicLyricResult> => {
   const track = await locateAudio(input);
   const tags = await readTrackTags(track.path, track.fileName);

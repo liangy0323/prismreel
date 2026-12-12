@@ -2,11 +2,13 @@ import type { MusicPostFxConfig, MusicVisualScene } from '@prismreel/shared';
 
 import { isPostFxActive, resolvePostFxConfig } from '../webgl/post-fx';
 import { isFlagshipSceneId, loadFlagshipRenderer } from './flagship-loader';
-import type { FlagshipRenderer, FlagshipSceneId, RenderAudioFrame } from './types';
+import type { FlagshipRenderer, FlagshipSceneId, RenderAudioFrame } from '@/types';
 
 const cleanOutput = { enabled: false, bloom: 0, grain: 0, chromaticOnBeat: 0, cameraPunch: 0 };
 
-/** 一个纹理槽位最多持有一套独立渲染器，上下文随场景退出释放。 */
+/**
+ * 一个纹理槽位最多持有一套独立渲染器，上下文随场景退出释放。
+ */
 export class FlagshipSceneHost {
   private id: FlagshipSceneId | null = null;
   private renderer: FlagshipRenderer | null = null;

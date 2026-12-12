@@ -2,7 +2,8 @@ import { normalizeAllowedCcLicense } from './cover-request';
 import { randomUUID } from 'node:crypto';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, normalize, relative } from 'node:path';
-import type { MusicAssetAttribution, MusicProjectImageAssetSummary } from '@prismreel/shared';
+import type { MusicAssetAttribution } from '@prismreel/shared';
+import type { StoredAssetManifestEntry, SupportedImageMime, NormalizedImageOutput } from '@/types';
 
 /**
  * 允许作为本地图片背景导入的文件扩展名白名单
@@ -22,66 +23,23 @@ export const MAX_NORMALIZED_IMAGE_EDGE = 2560;
 /**
  * 按最长边 2560px 等比缩放，短边至少保留一个像素。
  */
-export const normalizedDimensions = (width: number, height: number) => {
+export const normalizedDimensions = (
+  width: number,
+  height: number
+): Pick<NormalizedImageOutput, 'width' | 'height'> => {
   const scale = Math.min(1, MAX_NORMALIZED_IMAGE_EDGE / Math.max(width, height));
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 };
 
+/**
+ * 限制素材标识的长度和字符范围，避免拼接目录时引入路径分隔符。
+ */
 export const SAFE_ID_PATTERN = /^[a-zA-Z0-9_-]{4,120}$/;
 
+/**
+ * 每个工程或模板素材目录下用于记录图片元数据的清单文件名。
+ */
 export const MANIFEST_FILE_NAME = 'manifest.json';
-
-export type SupportedImageMime = 'image/png' | 'image/jpeg' | 'image/webp';
-
-/**
- * 落盘清单单条资产元数据
- */
-export interface StoredAssetManifestEntry extends MusicProjectImageAssetSummary {
-  diskFileName: string;
-  importedAt: number;
-}
-
-/**
- * 图像解码与尺寸规范化钩子返回结构
- */
-export interface NormalizedImageOutput {
-  bytes: Uint8Array;
-  mimeType: SupportedImageMime;
-  width: number;
-  height: number;
-}
-
-/**
- * 跨归属方复制受控图片资产入参（用于项目 ↔ 模板之间建立独立资产副本）
- */
-export interface CopyImageAssetInput {
-  fromOwnerId: string;
-  assetId: string;
-  toOwnerId: string;
-}
-
-/**
- * 项目图片资产存储服务外部依赖（便于单元测试隔离 Electron 运行时与故障注入）
- */
-export interface ProjectImageAssetStoreDeps {
-  /**
-   * 返回存放全部项目与模板图片资产的根目录绝对路径（如 `userData/assets`）
-   */
-  getAssetsRootDir: () => string;
-
-  /**
-   * 解码校验真实像素并在超限时等比缩放图片
-   */
-  decodeAndNormalizeImage: (
-    rawBytes: Uint8Array,
-    detectedMime: SupportedImageMime
-  ) => Promise<NormalizedImageOutput> | NormalizedImageOutput;
-
-  /**
-   * 可选清单写入钩子（供单元测试注入写入失败故障，默认执行临时文件原子替换）
-   */
-  writeManifest?: (ownerDir: string, entries: StoredAssetManifestEntry[]) => Promise<void>;
-}
 
 /**
  * 构造个人模板专属受控资产目录标识，彻底与源项目目录物理隔离
@@ -171,6 +129,9 @@ export const validateLocalImageSourcePath = (rawPath: string): string => {
   return normalized;
 };
 
+/**
+ * 导入与复制图片时允许保留的署名来源。
+ */
 export const ALLOWED_ATTRIBUTION_SOURCES = new Set<MusicAssetAttribution['source']>([
   'openverse',
   'wikimedia',

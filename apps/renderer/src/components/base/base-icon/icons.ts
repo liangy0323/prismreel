@@ -67,6 +67,7 @@ import {
   X as XIcon,
   Zap as ZapIcon,
 } from '@lucide/vue';
+import type { LucideIconName } from '@/types';
 
 /**
  * 字符串图标名只解析到明确导入的 Lucide 组件，保持树摇裁剪可控。
@@ -140,11 +141,6 @@ export const lucideIcons = {
   X: XIcon,
   Zap: ZapIcon,
 } as const;
-
-/**
- * 已注册的字符串图标名联合类型
- */
-export type LucideIconName = keyof typeof lucideIcons;
 
 /**
  * 判断字符串是否为本地图标注册表持有的合法名称。

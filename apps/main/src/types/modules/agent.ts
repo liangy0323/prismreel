@@ -239,3 +239,87 @@ export type StreamLlm = (
 ) => Promise<LlmStreamResult>;
 
 export type * from './studio-director';
+
+/**
+ * 服务端请求格式，分别对应 OpenAI 聊天、Responses、Anthropic 消息及 Ollama 原生接口。
+ */
+export type WireProtocol = 'openai' | 'responses' | 'anthropic' | 'ollama';
+
+/**
+ * 模型提供方适配完成的单次请求，认证信息仅在导演进程内使用。
+ */
+export interface ModelRequest {
+  /**
+   * 供应商使用的请求和响应格式
+   */
+  protocol: WireProtocol;
+  /**
+   * 按配置解析后的模型接口地址
+   */
+  endpoint: URL;
+  /**
+   * 本轮调用所需的认证与内容协商请求头
+   */
+  headers: Record<string, string>;
+  /**
+   * 已映射为目标协议的对话及采样参数
+   */
+  body: Record<string, unknown>;
+}
+
+/**
+ * 从不同供应商流式响应中提取的正文、推理、计量和结束信号。
+ */
+export interface ModelEvent {
+  /**
+   * 本次事件新增的可见正文
+   */
+  text?: string;
+  /**
+   * 模型单独返回的推理增量
+   */
+  reasoning?: string;
+  /**
+   * 服务端报告的令牌消耗
+   */
+  usage?: LlmTokenUsage;
+  /**
+   * 供应商结束原因归一化后的分类
+   */
+  finishReason?: LlmFinishReason;
+  /**
+   * 是否已读到当前协议的终止事件
+   */
+  terminal?: boolean;
+  /**
+   * 服务端错误对应的状态码
+   */
+  errorStatus?: number;
+}
+
+/**
+ * 执行一条工坊导演请求并通过消息端口返回进度。
+ */
+export type StudioRequestHandler = (
+  port: Pick<AgentMessagePort, 'postMessage'>,
+  raw: unknown,
+  context: AgentStudioContext
+) => Promise<void>;
+
+/**
+ * 导演进程按工坊请求种类分发的处理入口
+ */
+export interface TurnOrchestrator {
+  /**
+   * 处理常规对话轮次
+   */
+  handleStudioTurn: StudioRequestHandler;
+  /**
+   * 处理作品复核请求
+   */
+  handleStudioReflect: StudioRequestHandler;
+  /**
+   * 执行工坊声明的专项任务
+   */
+  handleStudioTask: StudioRequestHandler;
+}

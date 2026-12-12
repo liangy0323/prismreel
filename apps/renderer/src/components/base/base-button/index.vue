@@ -1,3 +1,16 @@
+<template>
+  <button
+    :type="props.type"
+    class="base-button"
+    :class="[`base-button--${props.variant}`, `base-button--${props.size}`]"
+    :disabled="props.disabled || props.loading"
+    :aria-busy="props.loading || undefined"
+  >
+    <base-loading v-if="props.loading" :size="13" color="currentColor" aria-hidden="true" />
+    <slot />
+  </button>
+</template>
+
 <script setup lang="ts">
 interface Props {
   /**
@@ -34,18 +47,5 @@ const props = withDefaults(defineProps<Props>(), {
   loading: false,
 });
 </script>
-
-<template>
-  <button
-    :type="props.type"
-    class="base-button"
-    :class="[`base-button--${props.variant}`, `base-button--${props.size}`]"
-    :disabled="props.disabled || props.loading"
-    :aria-busy="props.loading || undefined"
-  >
-    <base-loading v-if="props.loading" :size="13" color="currentColor" aria-hidden="true" />
-    <slot />
-  </button>
-</template>
 
 <style lang="scss" src="./index.scss" scoped></style>

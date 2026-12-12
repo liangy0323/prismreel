@@ -1,3 +1,15 @@
+<template>
+  <input
+    :checked="checked"
+    class="base-switch"
+    type="checkbox"
+    role="switch"
+    :disabled="props.disabled"
+    :aria-label="props.ariaLabel"
+    @change="handleChange"
+  />
+</template>
+
 <script setup lang="ts">
 const checked = defineModel<boolean>({ required: true });
 
@@ -24,18 +36,6 @@ const handleChange = (event: Event): void => {
   input.checked = checked.value;
 };
 </script>
-
-<template>
-  <input
-    :checked="checked"
-    class="base-switch"
-    type="checkbox"
-    role="switch"
-    :disabled="props.disabled"
-    :aria-label="props.ariaLabel"
-    @change="handleChange"
-  />
-</template>
 
 <style lang="scss" scoped>
 .base-switch {

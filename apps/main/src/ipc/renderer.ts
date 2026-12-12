@@ -19,8 +19,10 @@ const trustedWindow = (event: IpcMainEvent | IpcMainInvokeEvent) => {
   }
   return win;
 };
-/** 仅供文档即将卸载时提交尚未发出的最后一次编辑。 */
-export function handleFinalSave<A extends unknown[]>(channel: IpcChannel, save: (...args: A) => unknown) {
+/**
+ * 仅供文档即将卸载时提交尚未发出的最后一次编辑。
+ */
+export function handleFinalSave<A extends unknown[]>(channel: IpcChannel, save: (...args: A) => unknown): void {
   ipcMain.on(channel, (event, ...args: A) => {
     try {
       trustedWindow(event);

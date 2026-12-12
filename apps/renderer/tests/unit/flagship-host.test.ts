@@ -3,8 +3,7 @@ import { DEFAULT_MUSIC_VISUAL_SCENE } from '@prismreel/shared';
 import { configureFlagshipColorOutput } from '../../src/engine/flagship/three-output';
 import { ACESFilmicToneMapping, SRGBColorSpace, type WebGLRenderer } from 'three';
 import { FlagshipSceneHost } from '../../src/engine/flagship/flagship-host';
-import type { FlagshipConstructor } from '../../src/engine/flagship/flagship-loader';
-import type { FlagshipRenderer, FlagshipSceneId } from '../../src/engine/flagship/types';
+import type { FlagshipConstructor, FlagshipRenderer, FlagshipSceneId } from '../../src/types';
 
 const audio = { bass: 0.36, mid: 0.28, high: 0.22, beat: 0.2, pan: -0.24 };
 const canvas = {} as HTMLCanvasElement;

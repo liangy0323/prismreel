@@ -1,7 +1,7 @@
 import { MUSIC_VISUAL_FLAGSHIPS, MUSIC_VISUAL_FLAGSHIP_SHADER_IDS } from '@prismreel/shared';
 import type { MusicVisualShaderId } from '@prismreel/shared';
-import type { AspectRatio } from '@/layouts/types';
 import type {
+  AspectRatio,
   MusicAudioFxPreset,
   MusicCoverAnchor,
   MusicCoverStyle,
@@ -103,6 +103,9 @@ export const resolvePromptAspectRatio = (prompt: string): AspectRatio | undefine
   return portrait ? '9:16' : landscape ? '16:9' : '1:1';
 };
 
+/**
+ * 制作台选择本地素材时传给文件选择器的类型过滤条件。
+ */
 export const MUSIC_PREVIEW_ACCEPT = [
   'audio/*',
   'image/*',

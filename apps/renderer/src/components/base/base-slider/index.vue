@@ -1,3 +1,39 @@
+<template>
+  <span class="base-slider">
+    <span v-if="props.label" class="base-slider__header">
+      <label :for="inputId" class="base-slider__label">{{ props.label }}</label>
+      <span class="base-slider__meta">
+        <span v-if="props.readout !== undefined" class="base-slider__value u-tabular">{{ props.readout }}</span>
+        <base-button
+          v-if="props.resetValue !== undefined"
+          variant="ghost"
+          size="xs"
+          :aria-label="`重置${props.label}`"
+          :disabled="props.disabled || model === props.resetValue"
+          @click="handleReset"
+        >
+          重置
+        </base-button>
+      </span>
+    </span>
+
+    <input
+      :id="inputId"
+      class="base-slider__input"
+      :style="{ '--slider-progress': progress }"
+      type="range"
+      :min="props.min"
+      :max="props.max"
+      :step="props.step"
+      :value="model"
+      :aria-label="props.ariaLabel ?? props.label"
+      :aria-valuetext="props.readout"
+      :disabled="props.disabled || props.max <= props.min"
+      @input="handleInput"
+    />
+  </span>
+</template>
+
 <script setup lang="ts">
 const model = defineModel<number>({ required: true });
 
@@ -79,41 +115,5 @@ const handleReset = (): void => {
   }
 };
 </script>
-
-<template>
-  <span class="base-slider">
-    <span v-if="props.label" class="base-slider__header">
-      <label :for="inputId" class="base-slider__label">{{ props.label }}</label>
-      <span class="base-slider__meta">
-        <span v-if="props.readout !== undefined" class="base-slider__value u-tabular">{{ props.readout }}</span>
-        <base-button
-          v-if="props.resetValue !== undefined"
-          variant="ghost"
-          size="xs"
-          :aria-label="`重置${props.label}`"
-          :disabled="props.disabled || model === props.resetValue"
-          @click="handleReset"
-        >
-          重置
-        </base-button>
-      </span>
-    </span>
-
-    <input
-      :id="inputId"
-      class="base-slider__input"
-      :style="{ '--slider-progress': progress }"
-      type="range"
-      :min="props.min"
-      :max="props.max"
-      :step="props.step"
-      :value="model"
-      :aria-label="props.ariaLabel ?? props.label"
-      :aria-valuetext="props.readout"
-      :disabled="props.disabled || props.max <= props.min"
-      @input="handleInput"
-    />
-  </span>
-</template>
 
 <style lang="scss" src="./index.scss" scoped></style>

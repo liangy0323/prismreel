@@ -1,21 +1,17 @@
 /// <reference types="@rsbuild/core/types" />
 
-import type { IpcBridge } from '@prismreel/shared';
+/**
+ * 渲染端本地开发与发行打包的构建模式。
+ */
+type RendererEnvMode = 'development' | 'production';
 
-declare global {
+interface Window {
   /**
-   * 渲染端本地开发与发行打包的构建模式。
+   * Electron Preload 通过 contextBridge 注入的跨进程桥接对象
+   *
+   * 通过浏览器访问 Rsbuild 开发页面时为 undefined，调用方须做可选判断。
    */
-  type RendererEnvMode = 'development' | 'production';
-
-  interface Window {
-    /**
-     * Electron Preload 通过 contextBridge 注入的跨进程桥接对象
-     *
-     * 通过浏览器访问 Rsbuild 开发页面时为 undefined，调用方须做可选判断。
-     */
-    electronAPI?: IpcBridge;
-  }
+  electronAPI?: import('@prismreel/shared').IpcBridge;
 }
 
 /**
@@ -28,4 +24,12 @@ declare module '*.vue' {
 
   const component: DefineComponent<object, object, unknown>;
   export default component;
+}
+
+/**
+ * Rsbuild 以文本形式导入极光着色器源码。
+ */
+declare module '*.glsl' {
+  const source: string;
+  export default source;
 }

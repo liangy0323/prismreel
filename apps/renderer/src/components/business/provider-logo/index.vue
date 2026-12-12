@@ -1,33 +1,3 @@
-<script setup lang="ts">
-import type { ModelProviderId } from '@prismreel/shared';
-
-interface Props {
-  /**
-   * 模型提供商标识；已知主流厂商渲染官方矢量 Logo，自定义或未知厂商回退至通用芯片图标
-   */
-  provider?: ModelProviderId | string | null;
-
-  /**
-   * 图标宽高（px）
-   */
-  size?: number;
-}
-
-const props = withDefaults(defineProps<Props>(), {
-  provider: null,
-  size: 16,
-});
-
-const uid = useId();
-const geminiGrad0 = `provider-gemini-g0-${uid}`;
-const geminiGrad1 = `provider-gemini-g1-${uid}`;
-const geminiGrad2 = `provider-gemini-g2-${uid}`;
-const minimaxGrad = `provider-minimax-g-${uid}`;
-const glmGrad = `provider-glm-g-${uid}`;
-
-const sizePx = computed(() => `${props.size}px`);
-</script>
-
 <template>
   <span class="provider-logo" :style="{ width: sizePx, height: sizePx }" aria-hidden="true">
     <!-- DeepSeek 官方蓝鲸 -->
@@ -196,6 +166,36 @@ const sizePx = computed(() => `${props.size}px`);
     <base-icon v-else icon="Cpu" :size="props.size" class="provider-logo__fallback" />
   </span>
 </template>
+
+<script setup lang="ts">
+import type { ModelProviderId } from '@prismreel/shared';
+
+interface Props {
+  /**
+   * 模型提供商标识；已知主流厂商渲染官方矢量 Logo，自定义或未知厂商回退至通用芯片图标
+   */
+  provider?: ModelProviderId | string | null;
+
+  /**
+   * 图标宽高（px）
+   */
+  size?: number;
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  provider: null,
+  size: 16,
+});
+
+const uid = useId();
+const geminiGrad0 = `provider-gemini-g0-${uid}`;
+const geminiGrad1 = `provider-gemini-g1-${uid}`;
+const geminiGrad2 = `provider-gemini-g2-${uid}`;
+const minimaxGrad = `provider-minimax-g-${uid}`;
+const glmGrad = `provider-glm-g-${uid}`;
+
+const sizePx = computed(() => `${props.size}px`);
+</script>
 
 <style lang="scss" scoped>
 .provider-logo {

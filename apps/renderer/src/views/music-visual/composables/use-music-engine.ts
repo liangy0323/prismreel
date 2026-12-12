@@ -1,4 +1,4 @@
-import { createSceneImages, type ResolveImage } from '../domain/scene-images';
+import { createSceneImages } from '../domain/scene-images';
 import { AUDIO_FX_PRESETS } from '../data/preview';
 import type { Ref } from 'vue';
 
@@ -6,17 +6,20 @@ import type { MusicVisualScene, StageCompositionMetrics } from '@prismreel/share
 
 import { MusicVisualEngine } from '@/engine/music-visual-engine';
 import { createStoryboardEvaluator } from '@/engine/storyboard/storyboard-engine';
+
+import { toIpcPayload } from '@/utils';
+
+import { toVisualScene } from '../domain/scene-reducer';
 import type {
   EngineAudioFrame,
   ForegroundOverlayContext,
   MusicLyricLine,
   MusicStageParams,
+  ResolveImage,
   ShaderCompileResult,
   ShaderTransitionSpec,
+  MusicEngineController,
 } from '@/types';
-import { toIpcPayload } from '@/utils';
-
-import { toVisualScene } from '../domain/scene-reducer';
 
 const silence = new Array<number>(32).fill(0);
 const silentFrame: EngineAudioFrame = {
@@ -42,7 +45,7 @@ export const useMusicEngine = (options: {
   lyrics: Readonly<Ref<MusicLyricLine[]>>;
   time: () => number;
   audio: (seconds: number) => EngineAudioFrame | null;
-}) => {
+}): MusicEngineController => {
   let engine: MusicVisualEngine | undefined;
   let shaderProbe: MusicVisualEngine | undefined;
   let probes = 0;

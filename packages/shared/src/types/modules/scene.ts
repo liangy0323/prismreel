@@ -166,12 +166,49 @@ export interface Custom3DEnvironment {
   /**
    * 线性雾颜色及可视距离区间。
    */
-  fog?: { color: string; near: number; far: number } | { color: string; density: number };
+  fog?:
+    | {
+        /**
+         * 线性雾的混合颜色
+         */
+        color: string;
+        /**
+         * 开始出现雾效的距离
+         */
+        near: number;
+        /**
+         * 完全被雾色覆盖的距离
+         */
+        far: number;
+      }
+    | {
+        /**
+         * 指数雾的混合颜色
+         */
+        color: string;
+        /**
+         * 指数雾的衰减密度
+         */
+        density: number;
+      };
 
   /**
    * 半球光的天空色、地面色及强度。
    */
-  hemisphere?: { skyColor: string; groundColor: string; intensity: number };
+  hemisphere?: {
+    /**
+     * 来自上半球的光色
+     */
+    skyColor: string;
+    /**
+     * 来自下半球的反射光色
+     */
+    groundColor: string;
+    /**
+     * 半球光强度
+     */
+    intensity: number;
+  };
 }
 
 /**
@@ -421,32 +458,110 @@ export interface Custom3DMotion {
   /**
    * 沿单轴做确定性周期摆动。
    */
-  bob?: { axis: 'x' | 'y' | 'z'; amp: number; freq: number; phase?: number };
+  bob?: {
+    /**
+     * 往复运动使用的坐标轴
+     */
+    axis: 'x' | 'y' | 'z';
+    /**
+     * 偏离基准位置的幅度
+     */
+    amp: number;
+    /**
+     * 控制往复周期的频率
+     */
+    freq: number;
+    /**
+     * 往复运动初相位
+     */
+    phase?: number;
+  };
 
   /**
    * 绕节点基准位置的水平环绕。
    */
-  orbit?: { radius: number; speed: number; phase?: number };
+  orbit?: {
+    /**
+     * 环绕路径的半径
+     */
+    radius: number;
+    /**
+     * 环绕角速度
+     */
+    speed: number;
+    /**
+     * 环绕起始相位
+     */
+    phase?: number;
+  };
 
   /**
    * 按指定频段缩放各轴或全轴。
    */
-  audioScale?: { axis: 'all' | 'x' | 'y' | 'z'; source: Custom3DAudioSignal; amount: number };
+  audioScale?: {
+    /**
+     * 指定单轴或全轴缩放
+     */
+    axis: 'all' | 'x' | 'y' | 'z';
+    /**
+     * 驱动缩放的音频信号
+     */
+    source: Custom3DAudioSignal;
+    /**
+     * 音频引起的缩放幅度
+     */
+    amount: number;
+  };
 
   /**
    * 按指定频段或声像旋转。
    */
-  audioRotate?: { axis: 'x' | 'y' | 'z'; source: Custom3DAudioSignal; amount: number };
+  audioRotate?: {
+    /**
+     * 音频驱动的旋转轴
+     */
+    axis: 'x' | 'y' | 'z';
+    /**
+     * 驱动旋转的音频信号
+     */
+    source: Custom3DAudioSignal;
+    /**
+     * 音频引起的转角幅度
+     */
+    amount: number;
+  };
 
   /**
    * 按指定频段或声像平移。
    */
-  audioOffset?: { axis: 'x' | 'y' | 'z'; source: Custom3DAudioSignal; amount: number };
+  audioOffset?: {
+    /**
+     * 音频驱动的位移轴
+     */
+    axis: 'x' | 'y' | 'z';
+    /**
+     * 驱动位移的音频信号
+     */
+    source: Custom3DAudioSignal;
+    /**
+     * 音频引起的位移幅度
+     */
+    amount: number;
+  };
 
   /**
    * 按频段提高自发光强度。
    */
-  audioEmissive?: { source: Custom3DAudioSignal; amount: number };
+  audioEmissive?: {
+    /**
+     * 驱动材质自发光的音频信号
+     */
+    source: Custom3DAudioSignal;
+    /**
+     * 自发光随音频变化的幅度
+     */
+    amount: number;
+  };
 }
 
 /**
@@ -547,4 +662,55 @@ export interface Custom3DSceneValidation {
    * 包含字段路径的非法参数或截断原因。
    */
   diagnostics: string[];
+}
+
+/**
+ * 在指定字段路径校验场景数据，失败时记录诊断并返回空值。
+ */
+export type SceneFieldValidator<T> = (raw: unknown, path: string) => T | undefined;
+
+/**
+ * 自定义三维场景的逐字段校验器
+ */
+export interface SceneValidator {
+  /**
+   * 按校验顺序记录的错误
+   */
+  diagnostics: string[];
+  /**
+   * 记录问题所在路径与原因
+   */
+  report: (path: string, reason: string) => undefined;
+  /**
+   * 按区间和整数约束校验数值
+   */
+  number: (min: number, max: number, integer?: boolean) => SceneFieldValidator<number>;
+  /**
+   * 校验字符串是否在允许列表内
+   */
+  choice: <T extends string>(values: readonly T[]) => SceneFieldValidator<T>;
+  /**
+   * 校验布尔值
+   */
+  boolean: SceneFieldValidator<boolean>;
+  /**
+   * 校验颜色格式
+   */
+  color: SceneFieldValidator<string>;
+  /**
+   * 校验向量维度及各分量的取值范围
+   */
+  vector: (count: number, min: number, max: number) => SceneFieldValidator<number[]>;
+  /**
+   * 按字段定义校验对象
+   */
+  object: <T>(raw: unknown, path: string, fields: Record<string, SceneFieldValidator<unknown>>) => T | undefined;
+  /**
+   * 限制数组长度并逐项校验
+   */
+  array: <T>(limit: number, validate: SceneFieldValidator<T>) => SceneFieldValidator<T[]>;
+  /**
+   * 校验场景坐标
+   */
+  position: SceneFieldValidator<number[]>;
 }

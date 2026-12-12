@@ -6,7 +6,7 @@ import { MUSIC_VISUAL_FLAGSHIPS } from '@prismreel/shared';
 import * as THREE from 'three';
 
 import { hexToRgb01 } from '../webgl/color';
-import type { FlagshipSceneId, FlagshipRenderer, EnginePalette, RenderAudioFrame, FlagshipRenderParams } from './types';
+
 import {
   createBrushedAluminumMaps,
   createCounterweightDialTexture,
@@ -16,6 +16,14 @@ import {
   createVinylLabelTexture,
   createWalnutWoodMaps,
 } from './vinyl-textures';
+import type {
+  DustSeed,
+  EnginePalette,
+  FlagshipRenderParams,
+  FlagshipRenderer,
+  FlagshipSceneId,
+  RenderAudioFrame,
+} from '@/types';
 
 /**
  * 顶部暖聚光灯体积光束着色器（菲涅尔边缘柔化 + 纵向指数衰减，营造暗房空气感）
@@ -47,16 +55,6 @@ void main() {
   float alpha = edge * topSoft * bottomFade * uOpacity;
   gl_FragColor = vec4(uColor, alpha);
 }`;
-
-interface DustSeed {
-  baseX: number;
-  baseY: number;
-  baseZ: number;
-  speedY: number;
-  driftPhase: number;
-  driftAmp: number;
-  radius: number;
-}
 
 const DUST_COUNT = 48;
 const PLATTER_X = -0.56;
@@ -128,7 +126,7 @@ const buildStudioEnvironment = (renderer: THREE.WebGLRenderer): THREE.WebGLRende
   const horizonRing = new THREE.Mesh(
     new THREE.CylinderGeometry(9.5, 9.5, 3.6, 48, 1, true),
     new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0xb4b9c0).multiplyScalar(0.68),
+      color: new THREE.Color(0xb4b9c0).multiplyScalar(0.42),
       side: THREE.BackSide,
     })
   );
@@ -136,14 +134,14 @@ const buildStudioEnvironment = (renderer: THREE.WebGLRenderer): THREE.WebGLRende
   envScene.add(horizonRing);
 
   // 1. 顶置主暖光柔光箱（克制亮度，呈现丝绒般温润黑胶光蝶而非刺眼银白条）
-  addLightPanel(8.4, 5.2, 0xffe6c8, 2.75, [0.1, 7.2, -0.5], [0, 0.8, 0]);
+  addLightPanel(6.4, 2.2, 0xffe6c8, 1.7, [0.1, 7.2, -0.5], [0, 0.8, 0]);
   // 2. 前方宽幅低眩光柔光布（温和托出拉丝铝转盘弧面过渡）
-  addLightPanel(13.0, 3.0, 0xedeae4, 1.95, [-1.2, 2.8, 6.4], [0, 0.85, 0]);
+  addLightPanel(10.0, 1.4, 0xffe3c4, 1.85, [-1.2, 2.8, 6.4], [0, 0.85, 0]);
   // 3. 左侧柔和银灰轮廓布
-  addLightPanel(5.6, 4.8, 0xcad4de, 2.0, [-7.2, 2.2, 2.8], [-0.4, 0.9, 0.2]);
+  addLightPanel(4.4, 2.5, 0xcad4de, 1.3, [-7.2, 2.2, 2.8], [-0.4, 0.9, 0.2]);
   // 4. 右前及右后双中性暖光补光板（清晰勾勒唱臂、镂空唱头壳与刻度配重块）
-  addLightPanel(5.4, 4.0, 0xe8d5be, 2.4, [6.2, 3.2, 2.0], [1.2, 1.1, 0.2]);
-  addLightPanel(4.2, 3.0, 0xdfc4a6, 2.1, [6.6, 3.6, -2.8], [1.4, 1.2, -0.4]);
+  addLightPanel(4.8, 2.0, 0xe8d5be, 2.1, [6.2, 3.2, 2.0], [1.2, 1.1, 0.2]);
+  addLightPanel(3.8, 1.6, 0xdfc4a6, 2.4, [6.6, 3.6, -2.8], [1.4, 1.2, -0.4]);
   // 5. 柔和暗房底光
   addLightPanel(12, 12, 0x45403b, 0.72, [0, -4.2, 0], [0, 0, 0]);
 
@@ -258,7 +256,7 @@ export class VinylTurntableSceneRenderer implements FlagshipRenderer {
   private initScene(renderer: THREE.WebGLRenderer): void {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.22;
+    renderer.toneMappingExposure = 0.95;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
 
@@ -310,7 +308,7 @@ export class VinylTurntableSceneRenderer implements FlagshipRenderer {
     const wallMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
         map: wallTex,
-        color: new THREE.Color(0x7a7165),
+        color: new THREE.Color(0x524439),
         roughness: 0.92,
         metalness: 0.02,
       })
@@ -353,12 +351,12 @@ export class VinylTurntableSceneRenderer implements FlagshipRenderer {
         map: walnut.map,
         roughnessMap: walnut.roughnessMap,
         bumpMap: walnut.bumpMap,
-        bumpScale: 0.01,
-        color: new THREE.Color(0xcbc2b8),
-        roughness: 0.56,
+        bumpScale: 0.002,
+        color: new THREE.Color(0xb58b63),
+        roughness: 0.74,
         metalness: 0.02,
-        clearcoat: 0.16,
-        clearcoatRoughness: 0.44,
+        clearcoat: 0.1,
+        clearcoatRoughness: 0.56,
         envMapIntensity: 0.85,
       })
     );
@@ -529,6 +527,20 @@ export class VinylTurntableSceneRenderer implements FlagshipRenderer {
     );
     this.rotatingPlatterGroup.add(chamferMesh);
 
+    // 两道车削槽共用剖面，外沿留出一圈窄铜线。
+    const trim = new THREE.Mesh(
+      this.trackGeometry(new THREE.CylinderGeometry(1.662, 1.662, 0.012, 160, 1, true)),
+      copperWireMat
+    );
+    trim.position.y = 0.14;
+    this.rotatingPlatterGroup.add(trim);
+    const groove = this.trackGeometry(new THREE.CylinderGeometry(1.662, 1.662, 0.006, 160, 1, true));
+    for (const y of [0.05, 0.067]) {
+      const band = new THREE.Mesh(groove, matteDarkMat);
+      band.position.y = y;
+      this.rotatingPlatterGroup.add(band);
+    }
+
     // 黑色防滑避震橡胶垫
     const matMesh = new THREE.Mesh(
       this.trackGeometry(new THREE.CylinderGeometry(1.565, 1.565, 0.024, 96)),
@@ -573,11 +585,11 @@ export class VinylTurntableSceneRenderer implements FlagshipRenderer {
         bumpScale: 0.0068,
         metalness: 0.1,
         roughness: 0.56,
-        anisotropy: 0.82,
+        anisotropy: 0.74,
         anisotropyMap: vinylMaps.anisotropyMap,
-        clearcoat: 0.46,
-        clearcoatRoughness: 0.24,
-        envMapIntensity: 0.88,
+        clearcoat: 0.23,
+        clearcoatRoughness: 0.2,
+        envMapIntensity: 0.44,
       })
     );
     const vinylTop = new THREE.Mesh(this.trackGeometry(new THREE.CircleGeometry(1.535, 128)), vinylTopMat);
@@ -594,8 +606,8 @@ export class VinylTurntableSceneRenderer implements FlagshipRenderer {
     this.labelMaterial = this.trackMaterial(
       new THREE.MeshStandardMaterial({
         map: defaultLabelTex,
-        roughness: 0.58,
-        metalness: 0.18,
+        roughness: 0.82,
+        metalness: 0.02,
         bumpMap: vinylMaps.bumpMap,
         bumpScale: 0.001,
         envMapIntensity: 0.95,
@@ -1032,6 +1044,21 @@ export class VinylTurntableSceneRenderer implements FlagshipRenderer {
     rtPaddle.castShadow = true;
     rightToggleGroup.add(rtPaddle);
 
+    // 表盘刻线和指针共用一组实例，避免每道刻度都单独提交。
+    const dialMarks = new THREE.InstancedMesh(this.trackGeometry(new THREE.BoxGeometry()), copperWireMat, 26);
+    const mark = new THREE.Object3D();
+    for (let i = 0; i < dialMarks.count; i++) {
+      const isNeedle = i === 25;
+      const angle = isNeedle ? 0.78 : (i - 12) * 0.18;
+      const radius = isNeedle ? 0.104 : 0.294;
+      mark.position.set(radius * Math.sin(angle), isNeedle ? 0.197 : 0.003, -radius * Math.cos(angle));
+      mark.rotation.y = -angle;
+      mark.scale.set(isNeedle ? 0.014 : 0.008, 0.004, isNeedle ? 0.09 : i % 4 === 0 ? 0.066 : 0.032);
+      mark.updateMatrix();
+      dialMarks.setMatrixAt(i, mark.matrix);
+    }
+    rightToggleGroup.add(dialMarks);
+
     // 4.3 后左 45 转适配器圆饼（丰富左后景构图细节）
     const adapterGroup = new THREE.Group();
     adapterGroup.position.set(-2.06, DECK_TOP_Y, -1.58);
@@ -1053,19 +1080,20 @@ export class VinylTurntableSceneRenderer implements FlagshipRenderer {
 
   private buildLightingAndAtmosphere(): void {
     // 1. 柔和暗房棚拍环境底光（确保暗灰金属云台、唱头壳与胡桃木纹理都层次通透）
-    const hemi = new THREE.HemisphereLight(0xffebd4, 0x2a221c, 0.52);
+    const hemi = new THREE.HemisphereLight(0xffebd4, 0x2a221c, 0.4);
     this.scene.add(hemi);
 
     // 2. 核心顶置暖钨丝聚光灯（实时软阴影 + 在黑胶表面洒出封面同款暖金光瀑）
     const spot = new THREE.SpotLight(0xffdca8, 78, 22, Math.PI * 0.34, 0.72, 1.45);
-    spot.position.set(0.15, 5.4, -0.45);
+    spot.position.set(-2.4, 5.4, -1.45);
     spot.target.position.set(-0.1, 0.9, 0.15);
     spot.castShadow = true;
     spot.shadow.mapSize.set(2048, 2048);
     spot.shadow.camera.near = 1.5;
     spot.shadow.camera.far = 13;
     spot.shadow.bias = -0.0004;
-    spot.shadow.normalBias = 0.018;
+    spot.shadow.normalBias = 0.012;
+    spot.shadow.radius = 3;
     this.scene.add(spot);
     this.scene.add(spot.target);
     this.keySpotLight = spot;
@@ -1198,22 +1226,22 @@ export class VinylTurntableSceneRenderer implements FlagshipRenderer {
 
     if (this.keySpotLight) {
       this.keySpotLight.color.setRGB(keyR, keyG, keyB);
-      this.keySpotLight.intensity = 68 + (audio.bass * 12 + audio.beat * 9) * scaledIntensity;
+      this.keySpotLight.intensity = 28 + (audio.bass * 5 + audio.beat * 3) * scaledIntensity;
     }
     if (this.wallSpotLight) {
       this.wallSpotLight.color.setRGB(keyR, keyG, keyB);
-      this.wallSpotLight.intensity = 42 + (audio.bass * 10 + audio.mid * 6) * scaledIntensity;
+      this.wallSpotLight.intensity = 15 + (audio.bass * 2 + audio.mid * 1.5) * scaledIntensity;
     }
     if (this.warmBounceLight) {
       this.warmBounceLight.color.setRGB(0.68 * 1.0 + 0.32 * ar, 0.68 * 0.88 + 0.32 * ag, 0.68 * 0.74 + 0.32 * ab);
-      this.warmBounceLight.intensity = 7.4 + (audio.mid * 1.8 + audio.beat * 1.4) * scaledIntensity;
+      this.warmBounceLight.intensity = 4.1 + (audio.mid * 0.7 + audio.beat * 0.5) * scaledIntensity;
     }
     if (this.rimLight) {
-      this.rimLight.intensity = 1.15 + audio.high * 0.25 * scaledIntensity;
+      this.rimLight.intensity = 0.74 + audio.high * 0.15 * scaledIntensity;
     }
     if (this.coneMaterial?.uniforms.uColor && this.coneMaterial.uniforms.uOpacity) {
       (this.coneMaterial.uniforms.uColor.value as THREE.Color).setRGB(keyR, keyG, keyB);
-      this.coneMaterial.uniforms.uOpacity.value = 0.11 + (audio.bass * 0.036 + audio.beat * 0.024) * scaledIntensity;
+      this.coneMaterial.uniforms.uOpacity.value = 0.068 + (audio.bass * 0.02 + audio.beat * 0.012) * scaledIntensity;
     }
 
     // 4. 更新 48 颗逆光微尘确定性缓慢漂浮轨迹
@@ -1249,8 +1277,8 @@ export class VinylTurntableSceneRenderer implements FlagshipRenderer {
     const breathY = Math.cos(timeSec * 0.26) * 0.038 * (0.4 + punch);
 
     this.camera.aspect = safeAspect;
-    this.camera.position.set((-0.15 + orbitX) * distScale, (2.88 + breathY) * distScale, 5.16 * distScale);
-    this.camera.lookAt(0.06, 0.94, 0.06);
+    this.camera.position.set((-0.15 + orbitX) * distScale, (3.38 + breathY) * distScale, 5.35 * distScale);
+    this.camera.lookAt(0.1, 0.9, 0.1);
     this.camera.updateProjectionMatrix();
   }
 
@@ -1271,7 +1299,7 @@ export class VinylTurntableSceneRenderer implements FlagshipRenderer {
     }
 
     configureFlagshipColorOutput(renderer);
-    renderer.toneMappingExposure = 1.22 * Math.pow(2, state.exposure * 0.025);
+    renderer.toneMappingExposure = 0.95 * Math.pow(2, state.exposure * 0.025);
     this.updateDeterministicMotion(timeSec, audio, state, targetW / targetH);
 
     renderer.setRenderTarget(null);
@@ -1323,6 +1351,7 @@ export class VinylTurntableSceneRenderer implements FlagshipRenderer {
     this.disposableMaterials.length = 0;
 
     this.scene.traverse((object) => {
+      if (object instanceof THREE.InstancedMesh) object.dispose();
       if (object instanceof THREE.Light && 'shadow' in object) {
         const light = object as THREE.DirectionalLight | THREE.SpotLight | THREE.PointLight;
         light.shadow.dispose();
@@ -1334,7 +1363,9 @@ export class VinylTurntableSceneRenderer implements FlagshipRenderer {
   }
 }
 
-/** 场景专属的电影后期采样曲线，由统一宿主执行一次。 */
+/**
+ * 场景专属的电影后期采样曲线，由统一宿主执行一次。
+ */
 const POST_FRAGMENT_SHADER = `${POST_FX_HEADER}
 vec3 extractHighlight(vec3 col) {
   float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));

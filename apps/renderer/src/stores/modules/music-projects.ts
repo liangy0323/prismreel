@@ -7,11 +7,11 @@ import type {
   MusicProjectSummary,
   MusicTemplateSummary,
 } from '@prismreel/shared';
-import type { WorkspaceSession, MusicSessionDraft } from '@/layouts/types';
-import type { MusicStageParams } from '@/types';
+
 import { getElectronApi, toIpcPayload } from '@/utils';
-import { toast } from '@/composables/use-toast';
+import { toast } from '@/composables';
 import { createDefaultStageParams } from '@/data/music-inspirations';
+import type { MusicSessionDraft, MusicStageParams, WorkspaceSession } from '@/types';
 
 const bridge = () => getElectronApi()?.musicVisual;
 const sessionFrom = (record: MusicProjectSummary): WorkspaceSession => ({
@@ -21,7 +21,9 @@ const sessionFrom = (record: MusicProjectSummary): WorkspaceSession => ({
   durationLabel: '',
 });
 
-/** 仅保存受控图片的描述和标识。 */
+/**
+ * 仅保存受控图片的描述和标识。
+ */
 export const persistentStage = (stage: MusicStageParams): MusicStageParams =>
   toIpcPayload({
     ...stage,

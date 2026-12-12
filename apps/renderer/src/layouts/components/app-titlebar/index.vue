@@ -1,50 +1,3 @@
-<script setup lang="ts">
-import { ArrowLeft, Copy, Minus, Pin, PinOff, Square, X } from '@lucide/vue';
-import type { WindowState } from '@prismreel/shared';
-import { toast } from '@/composables/use-toast';
-import { getElectronApi } from '@/utils';
-
-const props = defineProps<{ contextLabel: string; contextMeta?: string; showBackAction?: boolean }>();
-const emits = defineEmits<{ back: [] }>();
-const windowApi = getElectronApi()?.window;
-const isAlwaysOnTop = ref(false);
-const isWindowMaximized = ref(false);
-let unsubscribe: (() => void) | undefined;
-let revision = 0;
-let disposed = false;
-
-const applyState = (state: WindowState): void => {
-  isAlwaysOnTop.value = state.isAlwaysOnTop;
-  isWindowMaximized.value = state.isMaximized;
-};
-
-onMounted(() => {
-  if (!windowApi) return;
-  unsubscribe = windowApi.onStateChanged((state) => {
-    revision += 1;
-    applyState(state);
-  });
-  void windowApi
-    .getState()
-    .then((state) => {
-      if (!disposed && revision === 0) applyState(state);
-    })
-    .catch(() => {});
-});
-onBeforeUnmount(() => {
-  disposed = true;
-  unsubscribe?.();
-});
-
-const runWindowAction = (
-  event: MouseEvent,
-  operation: 'toggleAlwaysOnTop' | 'minimize' | 'maximize' | 'close'
-): void => {
-  if (event.currentTarget instanceof HTMLElement) event.currentTarget.blur();
-  void windowApi?.[operation]().catch(() => toast.warning('窗口操作未能完成。'));
-};
-</script>
-
 <template>
   <header class="app-titlebar">
     <div class="app-titlebar__left">
@@ -125,5 +78,75 @@ const runWindowAction = (
     </div>
   </header>
 </template>
+
+<script setup lang="ts">
+import { ArrowLeft, Copy, Minus, Pin, PinOff, Square, X } from '@lucide/vue';
+import type { WindowState } from '@prismreel/shared';
+import { toast } from '@/composables';
+import { getElectronApi } from '@/utils';
+
+interface Props {
+  /**
+   * 当前页面或工程名称
+   */
+  contextLabel: string;
+  /**
+   * 标题旁的工坊或画幅说明
+   */
+  contextMeta?: string;
+  /**
+   * 是否提供返回创作大厅的按钮
+   */
+  showBackAction?: boolean;
+}
+
+const props = defineProps<Props>();
+
+interface Emits {
+  /**
+   * 返回上一层页面
+   */
+  back: [];
+}
+
+const emits = defineEmits<Emits>();
+const windowApi = getElectronApi()?.window;
+const isAlwaysOnTop = ref(false);
+const isWindowMaximized = ref(false);
+let unsubscribe: (() => void) | undefined;
+let revision = 0;
+let disposed = false;
+
+const applyState = (state: WindowState): void => {
+  isAlwaysOnTop.value = state.isAlwaysOnTop;
+  isWindowMaximized.value = state.isMaximized;
+};
+
+onMounted(() => {
+  if (!windowApi) return;
+  unsubscribe = windowApi.onStateChanged((state) => {
+    revision += 1;
+    applyState(state);
+  });
+  void windowApi
+    .getState()
+    .then((state) => {
+      if (!disposed && revision === 0) applyState(state);
+    })
+    .catch(() => {});
+});
+onBeforeUnmount(() => {
+  disposed = true;
+  unsubscribe?.();
+});
+
+const runWindowAction = (
+  event: MouseEvent,
+  operation: 'toggleAlwaysOnTop' | 'minimize' | 'maximize' | 'close'
+): void => {
+  if (event.currentTarget instanceof HTMLElement) event.currentTarget.blur();
+  void windowApi?.[operation]().catch(() => toast.warning('窗口操作未能完成。'));
+};
+</script>
 
 <style lang="scss" src="./index.scss" scoped></style>

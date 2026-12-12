@@ -32,7 +32,6 @@ import type {
   UpdateVerifyLocalFileResult,
 } from '@prismreel/shared';
 
-import type { ReadyLocalPackageRecord, UpdateFetchResponse, UpdateManagerDeps } from '../types/modules/update';
 import {
   applyMirrorPrefix,
   buildAssetDownloadUrl,
@@ -46,6 +45,7 @@ import {
   selectAssetForFlavor,
 } from './update-manifest';
 import { compareSemVer, isNewerSemVer, parseSemVer } from './update-semver';
+import type { ReadyLocalPackageRecord, UpdateFetchResponse, UpdateManagerDeps, UpdateManager } from '@/types';
 
 const TMP_DIR_NAME = '.tmp';
 const STALE_PART_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -245,7 +245,7 @@ export const sanitizeUpdatePreferences = (raw: unknown): UpdatePreferences => {
  *
  * 负责版本检查、并发去重、断点续传下载、SHA-256 完整性核验、本地离线包验证、活跃导出拦截及缓存回收。
  */
-export const createUpdateManager = (deps: UpdateManagerDeps) => {
+export const createUpdateManager = (deps: UpdateManagerDeps): UpdateManager => {
   const now = deps.now ?? (() => Date.now());
   const allowDevLocalhost = deps.installFlavor === 'dev' && Boolean(deps.devManifestOverrideUrl?.trim());
 

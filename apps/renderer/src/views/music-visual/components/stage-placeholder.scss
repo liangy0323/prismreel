@@ -1,0 +1,83 @@
+.stage-placeholder {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 44%, rgb(57 151 154 / 12%), transparent 59%);
+  color: var(--stage-placeholder-text);
+  text-align: center;
+
+  &__art {
+    flex: none;
+    width: min(126cqw, 116cqh, 600px);
+    max-width: none;
+    height: auto;
+  }
+
+  &__prism {
+    animation: stage-float 3.6s ease-in-out infinite;
+  }
+
+  &__caption {
+    max-width: 88%;
+    font-size: 13px;
+    line-height: 1.5;
+    font-weight: 500;
+    text-wrap: balance;
+  }
+
+  &__loading {
+    width: min(116px, 50cqw);
+    height: 2px;
+    flex: none;
+    border-radius: var(--radius-pill);
+    overflow: hidden;
+    background: rgb(255 255 255 / 12%);
+
+    &::after {
+      content: '';
+      display: block;
+      width: 55%;
+      height: 100%;
+      background: var(--stage-placeholder-wave);
+      animation: stage-sweep 1.1s ease-in-out infinite alternate;
+    }
+  }
+
+  &__choose {
+    padding: 6px 14px;
+    border-radius: var(--radius-sm);
+    background: rgb(255 255 255 / 9%);
+    border: 1px solid rgb(255 255 255 / 15%);
+    font-size: 12px;
+
+    &:hover,
+    &:focus-visible {
+      background: rgb(255 255 255 / 18%);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &__prism,
+    &__loading::after {
+      animation: none;
+    }
+  }
+}
+
+@keyframes stage-float {
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes stage-sweep {
+  to {
+    transform: translateX(82%);
+  }
+}

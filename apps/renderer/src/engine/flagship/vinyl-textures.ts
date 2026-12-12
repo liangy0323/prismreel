@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 import { hexToRgb01 } from '../webgl/color';
-import type { EnginePalette } from './types';
+import type { EnginePalette, PbrTextureBundle, VinylGrooveTextureSet } from '@/types';
 
 /**
  * 确定性 2D 整数哈希（用于木纹毛孔、微尘与墙面质感，严禁使用 Math.random）
@@ -55,12 +55,6 @@ const createCanvas = (width: number, height: number): { canvas: HTMLCanvasElemen
   return { canvas, ctx };
 };
 
-export interface WalnutTextureSet {
-  map: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-}
-
 /**
  * 确定性 2D 整数哈希（支持周期性平铺，彻底消除实木拼接缝）
  */
@@ -107,7 +101,7 @@ const fbmPeriodic = (u: number, v: number, basePx: number, basePy: number): numb
 /**
  * 生成北美黑胡桃木实木机身 PBR 贴图组（周期无缝平铺 + 温润栗棕金琥珀天然心材色阶）
  */
-export const createWalnutWoodMaps = (): WalnutTextureSet => {
+export const createWalnutWoodMaps = (): PbrTextureBundle => {
   const size = 512;
   const albedo = createCanvas(size, size);
   const rough = createCanvas(size, size);
@@ -186,13 +180,6 @@ export const createWalnutWoodMaps = (): WalnutTextureSet => {
   return { map, roughnessMap, bumpMap };
 };
 
-export interface VinylGrooveTextureSet {
-  map: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-  anisotropyMap: THREE.CanvasTexture;
-}
-
 /**
  * 生成 180g 黑胶唱片同心微沟槽 PBR 贴图组（含精确径向切线 anisotropyMap，呈现真实黑胶“光蝶”折光）
  */
@@ -222,7 +209,8 @@ export const createVinylGrooveMaps = (): VinylGrooveTextureSet => {
       // 环形切线方向（用于 Three.js MeshPhysicalMaterial.anisotropyMap，沿沟槽切向拉丝反光）
       const invR = r > 1e-4 ? 1 / r : 0;
       const tx = -dy * invR;
-      const ty = dx * invR;
+      // 纹理上传时纵轴翻转，方向向量也要转回唱片的局部坐标。
+      const ty = -dx * invR;
       const isGrooveArea = r > 0.35 && r < 0.975;
       const isRunOut = r > 0.35 && r < 0.435;
 
@@ -356,6 +344,24 @@ export const createVinylLabelTexture = (palette: EnginePalette): THREE.CanvasTex
   ctx.arc(half, half, half * 0.34, 0, Math.PI * 2);
   ctx.stroke();
 
+  // 局部烫金随唱片转动，纯色中心保留主轴投影。
+  ctx.save();
+  ctx.translate(half, half);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = `rgb(${hiR}, ${hiG}, ${hiB})`;
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 36px Georgia, serif';
+  ctx.fillText('PRISM', 0, -125);
+  ctx.font = '16px Georgia, serif';
+  ctx.fillText('S T E R E O', 0, 130);
+  ctx.fillText('SIDE A', -148, 6);
+  ctx.fillText('33 ⅓', 148, 6);
+  for (let i = 0; i < 96; i++) {
+    ctx.rotate(Math.PI / 48);
+    ctx.fillRect(-1, 225, 2, i % 8 === 0 ? 14 : 6);
+  }
+  ctx.restore();
+
   // 中心微暗主轴孔阴影环
   const holeGrad = ctx.createRadialGradient(half, half, 4, half, half, 24);
   holeGrad.addColorStop(0, 'rgba(0, 0, 0, 0.78)');
@@ -371,16 +377,10 @@ export const createVinylLabelTexture = (palette: EnginePalette): THREE.CanvasTex
   return tex;
 };
 
-export interface BrushedMetalTextureSet {
-  map: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-}
-
 /**
  * 生成 CNC 车削水平拉丝铝合金贴图（用于厚重转盘外缘与旋钮顶面）
  */
-export const createBrushedAluminumMaps = (): BrushedMetalTextureSet => {
+export const createBrushedAluminumMaps = (): PbrTextureBundle => {
   const size = 512;
   const albedo = createCanvas(size, size);
   const rough = createCanvas(size, size);

@@ -1,5 +1,5 @@
 import { getElectronApi } from '@/utils';
-import type { ComposerAttachment, ComposerAttachmentKind, UseComposerFilesOptions } from '@/types';
+import type { ComposerAttachment, ComposerAttachmentKind, UseComposerFilesOptions, ComposerFiles } from '@/types';
 
 /**
  * 根据 MIME 类型或文件名后缀推导附件语义分类
@@ -49,7 +49,7 @@ export const formatFileSize = (bytes: number): string => {
 /**
  * 管理通用创作输入框的拖拽交互、附件校验与增删队列
  */
-export const useComposerFiles = (options: UseComposerFilesOptions) => {
+export const useComposerFiles = (options: UseComposerFilesOptions): ComposerFiles => {
   const attachmentList = ref<ComposerAttachment[]>([]);
   const isDraggingOver = ref(false);
   const fileNotice = ref('');

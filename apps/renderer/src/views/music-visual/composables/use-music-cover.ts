@@ -1,9 +1,15 @@
 import type { Ref } from 'vue';
 import { DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS } from '@prismreel/shared';
 import type { MusicAssetAttribution, StageCompositionMetrics } from '@prismreel/shared';
-import { toast } from '@/composables/use-toast';
+import { toast } from '@/composables';
 import { computeSmartCoverPlacement, extractCoverPaletteFromImage } from '@/engine/cover/cover-composer';
-import type { MusicCoverAnchor, MusicCoverCandidate, MusicCoverStyle, MusicStageParams } from '@/types';
+import type {
+  MusicCoverAnchor,
+  MusicCoverCandidate,
+  MusicCoverStyle,
+  MusicStageParams,
+  MusicCoverController,
+} from '@/types';
 import { getElectronApi } from '@/utils';
 import { useMusicAssets } from './use-music-assets';
 import { toVisualScene } from '../domain/scene-reducer';
@@ -18,7 +24,7 @@ export const useMusicCover = (
   hasLyrics: () => boolean,
   sampleComposition: () => Promise<StageCompositionMetrics | null>,
   getDuration = () => 0
-) => {
+): MusicCoverController => {
   const isResolvingCover = ref(false);
   const coverStatusMessage = ref('');
   const coverCandidates = ref<MusicCoverCandidate[]>([]);

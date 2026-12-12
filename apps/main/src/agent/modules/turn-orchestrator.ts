@@ -1,26 +1,13 @@
 import { DIRECTOR_ACTIONS_FENCE } from '@prismreel/shared';
 import type {
-  AgentServerMessage,
   DirectorArtifactBlock,
   DirectorErrorCode,
-  DirectorProgressStage,
   StudioReflectRequest,
   StudioTaskRequest,
   StudioTaskResult,
   StudioTurnRequest,
   StudioTurnResult,
 } from '@prismreel/shared';
-
-import type {
-  AgentMessagePort,
-  AgentStudioContext,
-  LlmStreamOptions,
-  LlmStreamResult,
-  ResolvedModelCredentials,
-  StreamLlm,
-  StudioDirectorDefinition,
-  StudioTaskDefinition,
-} from '@/types';
 
 import { createDirectorFenceReader } from './director-fences';
 import { parseDirectorOutput } from './director-parser';
@@ -29,10 +16,20 @@ import { LlmStreamError, streamLlmCompletion } from './llm-stream';
 import { buildDirectorReflectMessages, buildDirectorTurnMessages } from './prompt-builder';
 import { studioRegistry, type StudioDirectorRegistry } from './studio-registry';
 import { isStudioRequest } from './studio-request';
-
-type StudioRequest = StudioTurnRequest | StudioReflectRequest | StudioTaskRequest;
-type Send = (message: AgentServerMessage) => void;
-type ReportStage = (stage: DirectorProgressStage, message: string) => void;
+import type {
+  AgentMessagePort,
+  AgentStudioContext,
+  LlmStreamOptions,
+  LlmStreamResult,
+  ReportDirectorStage,
+  ResolvedModelCredentials,
+  SendDirectorEvent,
+  StreamLlm,
+  StudioDirectorDefinition,
+  StudioRequest,
+  StudioTaskDefinition,
+  TurnOrchestrator,
+} from '@/types';
 
 const messages = {
   INVALID_REQUEST: '导演请求参数不合法，或已超出反思次数上限。',
@@ -71,14 +68,14 @@ export const createTurnOrchestrator = ({
   registry = studioRegistry,
   streamLlm = streamLlmCompletion,
   now = Date.now,
-}: { registry?: StudioDirectorRegistry; streamLlm?: StreamLlm; now?: () => number } = {}) => {
+}: { registry?: StudioDirectorRegistry; streamLlm?: StreamLlm; now?: () => number } = {}): TurnOrchestrator => {
   const runTurn = async (
     request: StudioTurnRequest | StudioReflectRequest,
     definition: StudioDirectorDefinition,
     credentials: ResolvedModelCredentials,
     signal: AbortSignal,
-    send: Send,
-    status: ReportStage,
+    send: SendDirectorEvent,
+    status: ReportDirectorStage,
     startedAt: number
   ): Promise<StudioTurnResult> => {
     const studio = { ...definition, ...definition.configureTurn?.(request.context ?? {}) };
@@ -158,7 +155,7 @@ export const createTurnOrchestrator = ({
     task: StudioTaskDefinition,
     credentials: ResolvedModelCredentials,
     signal: AbortSignal,
-    status: ReportStage,
+    status: ReportDirectorStage,
     startedAt: number
   ): Promise<StudioTaskResult> => {
     status('running-task', '正在执行工坊任务。');
@@ -208,7 +205,7 @@ export const createTurnOrchestrator = ({
     const controller = context.startRequest(requestId);
     const { signal } = controller;
     const isCurrent = () => context.isCurrentRequest(requestId, controller);
-    const send: Send = (message) => {
+    const send: SendDirectorEvent = (message) => {
       if (isCurrent() && !signal.aborted) port.postMessage(message);
     };
     try {
@@ -224,7 +221,7 @@ export const createTurnOrchestrator = ({
 
       const credentials = await waitForResult(signal, () => context.requestModelCredentials(request.modelId, signal));
       if (!credentials) throw new LlmStreamError(messages.NO_MODEL, 'NO_MODEL');
-      const status: ReportStage = (stage, message) =>
+      const status: ReportDirectorStage = (stage, message) =>
         send({
           type: 'status',
           requestId,

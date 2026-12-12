@@ -1,12 +1,13 @@
 import type { MusicVisualScene } from '@prismreel/shared';
-import type { ShaderTransitionSpec, ForegroundOverlayContext } from '@/types';
-export type ResolveImage = (id: string) => Promise<HTMLImageElement>;
-type Transition = ShaderTransitionSpec | null | undefined;
+import type { ForegroundOverlayContext, ResolveImage, Transition, SceneImages } from '@/types';
+
 const imageId = (scene?: MusicVisualScene) =>
   scene?.shaderId === 'image-backdrop' ? scene.backgroundImage?.assetId : '';
 
-/** 每个合成器仅持有转场两端的引用，位图解码、去重及释放交给工程资产仓库。 */
-export function createSceneImages(resolve: ResolveImage) {
+/**
+ * 每个合成器仅持有转场两端的引用，位图解码、去重及释放交给工程资产仓库。
+ */
+export const createSceneImages = (resolve: ResolveImage): SceneImages => {
   let current = '',
     previous = '';
   let target: HTMLImageElement | null = null,
@@ -32,4 +33,4 @@ export function createSceneImages(resolve: ResolveImage) {
     if (transition) transition.fromBackgroundImage = source;
   };
   return { prepare, matches, bind };
-}
+};

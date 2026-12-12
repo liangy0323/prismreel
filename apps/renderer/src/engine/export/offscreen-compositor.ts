@@ -63,7 +63,9 @@ export class OffscreenMusicCompositor {
     return !this.isDisposed && this.compositeCtx !== null && this.bgRenderer.isSupported && this.fgRenderer.isSupported;
   }
 
-  /** 按需载入舞台资源，保证第零帧使用指定场景。 */
+  /**
+   * 按需载入舞台资源，保证第零帧使用指定场景。
+   */
   public prepareScene(scene: MusicVisualScene, transition?: ShaderTransitionSpec | null): Promise<void> {
     return this.bgRenderer.prepareScene(scene, transition);
   }

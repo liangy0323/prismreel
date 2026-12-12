@@ -6,8 +6,9 @@ import { MUSIC_VISUAL_FLAGSHIPS } from '@prismreel/shared';
 import * as THREE from 'three';
 
 import { hexToRgb01 } from '../webgl/color';
-import type { FlagshipSceneId, FlagshipRenderer, RenderAudioFrame, FlagshipRenderParams } from './types';
+
 import { createGalleryFloorMaps, createOpticalStarburstTexture } from './prism-wave-textures';
+import type { FlagshipRenderParams, FlagshipRenderer, FlagshipSceneId, RenderAudioFrame, WaveRingSpec } from '@/types';
 
 /**
  * 光学晶体棱镜色散着色器（每个切割晶面按三通道 RGB 折射率差真实折射出内部虹彩火彩与高透菲涅尔光泽）
@@ -414,20 +415,6 @@ void main() {
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
-
-interface WaveRingSpec {
-  x: number;
-  baseRadius: number;
-  radialThickness: number;
-  axialThickness: number;
-  waveLobes: number;
-  waveAmp: number;
-  secondaryAmp: number;
-  phaseOffset: number;
-  geometry: THREE.BufferGeometry;
-  positions: Float32Array;
-  normals: Float32Array;
-}
 
 const RING_RADIAL_SEGMENTS = 128;
 const RING_PROFILE_SEGMENTS = 8;
@@ -1237,7 +1224,9 @@ export class PrismWaveSceneRenderer implements FlagshipRenderer {
   }
 }
 
-/** 场景专属的电影后期采样曲线，由统一宿主执行一次。 */
+/**
+ * 场景专属的电影后期采样曲线，由统一宿主执行一次。
+ */
 const POST_FRAGMENT_SHADER = `${POST_FX_HEADER}
 vec3 extractHighlight(vec3 col) {
   float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));

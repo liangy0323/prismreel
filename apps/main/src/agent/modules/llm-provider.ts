@@ -1,17 +1,14 @@
 import type { LlmFinishReason, LlmTokenUsage } from '@prismreel/shared';
 
-import type { LlmChatMessage, LlmStreamOptions, ResolvedModelCredentials } from '@/types';
-
 import { isPlainRecord } from './director-values';
-
-type WireProtocol = 'openai' | 'responses' | 'anthropic' | 'ollama';
-
-interface ModelRequest {
-  protocol: WireProtocol;
-  endpoint: URL;
-  headers: Record<string, string>;
-  body: Record<string, unknown>;
-}
+import type {
+  LlmChatMessage,
+  LlmStreamOptions,
+  ModelEvent,
+  ModelRequest,
+  ResolvedModelCredentials,
+  WireProtocol,
+} from '@/types';
 
 /**
  * 以模型配置选取请求格式。Ollama 根地址和 /api 路径使用原生协议，v1 端点使用兼容协议。
@@ -95,15 +92,6 @@ export const buildLlmRequest = (
   }
   return { protocol, endpoint, headers, body };
 };
-
-interface ModelEvent {
-  text?: string;
-  reasoning?: string;
-  usage?: LlmTokenUsage;
-  finishReason?: LlmFinishReason;
-  terminal?: boolean;
-  errorStatus?: number;
-}
 
 const record = (value: unknown): Record<string, unknown> => (isPlainRecord(value) ? value : {});
 const string = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);

@@ -11,6 +11,7 @@ import type {
 } from '@prismreel/shared';
 
 import { getElectronApi } from '@/utils';
+import type { AgentStreamEvent } from '@/types';
 
 let connecting: Promise<MessagePort> | undefined;
 
@@ -57,8 +58,6 @@ const connect = (): Promise<MessagePort> => {
   });
   return promise;
 };
-
-export type AgentStreamEvent = Extract<AgentServerMessage, { type: 'status' | 'reasoning-delta' | 'text-delta' }>;
 
 /**
  * 按请求编号转交流事件，并在取消、断开、完成或超时时统一释放监听。

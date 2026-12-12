@@ -15,7 +15,7 @@ const safeLink = (value: string): boolean => {
 /**
  * 创建受控 Markdown 解析实例，禁用原始 HTML 与外链图片直插。
  */
-export const createDirectorMarkdown = () => {
+export const createDirectorMarkdown = (): InstanceType<typeof MarkdownIt> => {
   const md = new MarkdownIt({ html: false, breaks: true, linkify: true, typographer: true, langPrefix: 'language-' });
   const escape = md.utils.escapeHtml;
   md.validateLink = safeLink;

@@ -60,6 +60,9 @@ export interface ForegroundOverlayContext {
    * 可选副标题声场标识文案（如 `8D 环绕声场` / `Slowed + Reverb` / `Live 场馆声场`，空串不显示）
    */
   audioFxLabel?: string;
+  /**
+   * 当前实际播放速率
+   */
   effectiveRate?: number;
 
   /**

@@ -22,9 +22,9 @@ import type {
   MusicStoryboardSection,
   MusicVisualIntent,
 } from '@prismreel/shared';
-import type { DirectorActionTraceRow, MusicStageParams, ShaderCompileResult } from '@/types';
 
 import { reduceStage, selectMusicShader } from './scene-reducer';
+import type { DirectorActionTraceRow, MusicStageParams, Reader, StageCompile } from '@/types';
 
 const labels: Record<string, string> = {
   set_shader: '选择舞台',
@@ -42,8 +42,11 @@ const labels: Record<string, string> = {
   set_cover_overlay: '调整封面',
   set_storyboard: '编排情绪分镜',
 };
-export const actionLabel = (name: string) => (Object.hasOwn(labels, name) ? labels[name]! : '检查导演指令');
-type Reader = ((value: unknown) => boolean) & { hint?: string };
+/**
+ * 将导演工具名映射为进度文案，未知指令使用通用提示。
+ */
+export const actionLabel = (name: string): string => (Object.hasOwn(labels, name) ? labels[name]! : '检查导演指令');
+
 const number = (min: number, max: number): Reader =>
   Object.assign((v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max, {
     hint: min + ' 至 ' + max,
@@ -236,12 +239,6 @@ const pureAction = (state: MusicStageParams, { tool, args }: DirectorToolCall): 
       return error('未注册的舞台工具。');
   }
 };
-
-export interface StageCompile {
-  imageAsset?: (id: string) => Promise<NonNullable<MusicStageParams['backgroundImage']>>;
-  shader: (source: string) => ShaderCompileResult;
-  scene: (state: MusicStageParams) => Promise<ShaderCompileResult>;
-}
 
 /**
  * 应用已验证的工具。失败项只产出可读诊断，草稿由整轮编排器统一决定是否提交。

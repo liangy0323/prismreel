@@ -7,3 +7,4 @@ export * from './modules/music-project';
 export * from './modules/export';
 export * from './modules/store';
 export * from './modules/update';
+export * from './modules/music-assets';

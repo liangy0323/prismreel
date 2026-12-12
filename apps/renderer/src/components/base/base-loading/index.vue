@@ -1,3 +1,24 @@
+<template>
+  <span class="base-loading" :style="loadingStyle" role="status" aria-label="加载中">
+    <svg class="base-loading__svg" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <linearGradient :id="gradientId" x1="0%" y1="100%" x2="100%" y2="100%">
+          <stop stop-color="currentColor" stop-opacity="0" offset="0%" />
+          <stop stop-color="currentColor" stop-opacity="0.45" offset="42%" />
+          <stop stop-color="currentColor" offset="100%" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M34 18C34 9.163 26.837 2 18 2 11.66 2 6.181 5.688 3.591 11.035"
+        :stroke="gradientStroke"
+        stroke-width="3.6"
+        stroke-linecap="round"
+        fill="none"
+      />
+    </svg>
+  </span>
+</template>
+
 <script setup lang="ts">
 interface Props {
   /**
@@ -24,27 +45,6 @@ const loadingStyle = computed(() => ({
   color: props.color,
 }));
 </script>
-
-<template>
-  <span class="base-loading" :style="loadingStyle" role="status" aria-label="加载中">
-    <svg class="base-loading__svg" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <defs>
-        <linearGradient :id="gradientId" x1="0%" y1="100%" x2="100%" y2="100%">
-          <stop stop-color="currentColor" stop-opacity="0" offset="0%" />
-          <stop stop-color="currentColor" stop-opacity="0.45" offset="42%" />
-          <stop stop-color="currentColor" offset="100%" />
-        </linearGradient>
-      </defs>
-      <path
-        d="M34 18C34 9.163 26.837 2 18 2 11.66 2 6.181 5.688 3.591 11.035"
-        :stroke="gradientStroke"
-        stroke-width="3.6"
-        stroke-linecap="round"
-        fill="none"
-      />
-    </svg>
-  </span>
-</template>
 
 <style lang="scss" scoped>
 .base-loading {

@@ -1,90 +1,3 @@
-<script setup lang="ts">
-import type { UpdateStatus } from '@prismreel/shared';
-import prismreelLogo from '@/assets/images/prismreel.svg';
-import { useUpdateStore } from '@/stores';
-const store = useUpdateStore();
-const {
-  runtimeInfo,
-  snapshot,
-  lastInstallResult,
-  preferences,
-  cacheBytes,
-  isBusy,
-  isDesktop,
-  isSavingPreferences,
-  isVerifyingLocal,
-  actionError,
-  actionNotice,
-} = storeToRefs(store);
-const { clearCache, savePreferences, verifyLocalFile } = store;
-const mirrorDraft = ref(preferences.value.mirrorBaseUrl ?? '');
-const expectedSha256Draft = ref('');
-watch(
-  () => preferences.value.mirrorBaseUrl,
-  (next) => {
-    mirrorDraft.value = next ?? '';
-  }
-);
-const updateStatus = computed(() => snapshot.value?.status ?? 'idle');
-const release = computed(() => snapshot.value?.release);
-const progress = computed(() => snapshot.value?.progress);
-const downloadPercent = computed(() => progress.value?.percent ?? 0);
-const formatMb = (bytes: number): string => (bytes / 1024 ** 2).toFixed(1) + ' MB';
-const captions: Record<UpdateStatus, string> = {
-  idle: '尚未检查更新',
-  checking: '正在检查新版本',
-  'up-to-date': '当前已是最新版本',
-  available: '有新版本',
-  downloading: '下载中',
-  verifying: '校验中',
-  ready: 'SHA-256 已验证',
-  installing: '安装中',
-  error: '更新失败',
-};
-const statusBadge = computed(() => captions[updateStatus.value]);
-const statusHeadline = computed(() =>
-  !isDesktop.value
-    ? '在桌面端管理应用更新'
-    : updateStatus.value === 'available' && release.value
-      ? '发现新版本 v' + release.value.version
-      : statusBadge.value
-);
-const installFlavor = computed(
-  () =>
-    ({
-      'win-nsis': 'Windows 安装版',
-      'win-portable': 'Windows 免安装版',
-      'mac-arm64': 'macOS Apple Silicon',
-      'mac-x64': 'macOS Intel',
-      linux: 'Linux',
-      dev: '开发模式',
-    })[snapshot.value?.installFlavor ?? 'dev']
-);
-const autoCheck = computed({
-  get: () => preferences.value.autoCheck,
-  set: (value: boolean) => {
-    void store.savePreferences({ autoCheck: value });
-  },
-});
-const includePrerelease = computed({
-  get: () => preferences.value.includePrerelease,
-  set: (value: boolean) => {
-    void store.savePreferences({ includePrerelease: value });
-  },
-});
-const copyHint = async () => {
-  try {
-    if (lastInstallResult.value?.copyCommand) {
-      await navigator.clipboard.writeText(lastInstallResult.value.copyCommand);
-      copyLabel.value = '已复制';
-    }
-  } catch {
-    copyLabel.value = '请手动复制';
-  }
-};
-const copyLabel = ref('复制命令');
-</script>
-
 <template>
   <section class="about-panel" aria-labelledby="settings-about-title">
     <header class="about-panel__header">
@@ -150,7 +63,7 @@ const copyLabel = ref('复制命令');
         <p v-if="lastInstallResult?.postInstallHint">{{ lastInstallResult.postInstallHint }}</p>
         <div v-if="lastInstallResult?.copyCommand">
           <code>{{ lastInstallResult.copyCommand }}</code
-          ><base-button size="xs" variant="ghost" @click="copyHint">{{ copyLabel }}</base-button>
+          ><base-button size="xs" variant="ghost" @click="handleCopyHint">{{ copyLabel }}</base-button>
         </div>
         <div
           v-if="release && (updateStatus === 'available' || updateStatus === 'downloading')"
@@ -320,7 +233,12 @@ const copyLabel = ref('复制命令');
           <span class="about-panel__row-label">本地更新缓存</span>
           <span class="about-panel__row-desc u-tabular">当前占用 {{ formatMb(cacheBytes) }}</span>
         </div>
-        <base-button variant="ghost" size="sm" :disabled="!isDesktop || isBusy || cacheBytes === 0" @click="clearCache">
+        <base-button
+          variant="ghost"
+          size="sm"
+          :disabled="!isDesktop || isBusy || cacheBytes === 0"
+          @click="handleClearCache"
+        >
           <base-icon icon="Trash2" :size="13" aria-hidden="true" />
           <span>清理缓存</span>
         </base-button>
@@ -336,5 +254,92 @@ const copyLabel = ref('复制命令');
     </p>
   </section>
 </template>
+
+<script setup lang="ts">
+import type { UpdateStatus } from '@prismreel/shared';
+import prismreelLogo from '@/assets/images/prismreel.svg';
+import { useUpdateStore } from '@/stores';
+const store = useUpdateStore();
+const {
+  runtimeInfo,
+  snapshot,
+  lastInstallResult,
+  preferences,
+  cacheBytes,
+  isBusy,
+  isDesktop,
+  isSavingPreferences,
+  isVerifyingLocal,
+  actionError,
+  actionNotice,
+} = storeToRefs(store);
+const { clearCache: handleClearCache, savePreferences, verifyLocalFile } = store;
+const mirrorDraft = ref(preferences.value.mirrorBaseUrl ?? '');
+const expectedSha256Draft = ref('');
+watch(
+  () => preferences.value.mirrorBaseUrl,
+  (next) => {
+    mirrorDraft.value = next ?? '';
+  }
+);
+const updateStatus = computed(() => snapshot.value?.status ?? 'idle');
+const release = computed(() => snapshot.value?.release);
+const progress = computed(() => snapshot.value?.progress);
+const downloadPercent = computed(() => progress.value?.percent ?? 0);
+const formatMb = (bytes: number): string => (bytes / 1024 ** 2).toFixed(1) + ' MB';
+const captions: Record<UpdateStatus, string> = {
+  idle: '尚未检查更新',
+  checking: '正在检查新版本',
+  'up-to-date': '当前已是最新版本',
+  available: '有新版本',
+  downloading: '下载中',
+  verifying: '校验中',
+  ready: 'SHA-256 已验证',
+  installing: '安装中',
+  error: '更新失败',
+};
+const statusBadge = computed(() => captions[updateStatus.value]);
+const statusHeadline = computed(() =>
+  !isDesktop.value
+    ? '在桌面端管理应用更新'
+    : updateStatus.value === 'available' && release.value
+      ? '发现新版本 v' + release.value.version
+      : statusBadge.value
+);
+const installFlavor = computed(
+  () =>
+    ({
+      'win-nsis': 'Windows 安装版',
+      'win-portable': 'Windows 免安装版',
+      'mac-arm64': 'macOS Apple Silicon',
+      'mac-x64': 'macOS Intel',
+      linux: 'Linux',
+      dev: '开发模式',
+    })[snapshot.value?.installFlavor ?? 'dev']
+);
+const autoCheck = computed({
+  get: () => preferences.value.autoCheck,
+  set: (value: boolean) => {
+    void store.savePreferences({ autoCheck: value });
+  },
+});
+const includePrerelease = computed({
+  get: () => preferences.value.includePrerelease,
+  set: (value: boolean) => {
+    void store.savePreferences({ includePrerelease: value });
+  },
+});
+const handleCopyHint = async () => {
+  try {
+    if (lastInstallResult.value?.copyCommand) {
+      await navigator.clipboard.writeText(lastInstallResult.value.copyCommand);
+      copyLabel.value = '已复制';
+    }
+  } catch {
+    copyLabel.value = '请手动复制';
+  }
+};
+const copyLabel = ref('复制命令');
+</script>
 
 <style lang="scss" src="./about-panel.scss" scoped></style>

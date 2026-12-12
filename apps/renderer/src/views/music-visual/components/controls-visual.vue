@@ -1,135 +1,10 @@
-<script setup lang="ts">
-import { MUSIC_VISUAL_FLAGSHIPS, MUSIC_VISUAL_FLAGSHIP_SHADER_IDS } from '@prismreel/shared';
-import type { MusicVisualShaderId } from '@prismreel/shared';
-import { selectMusicShader } from '../domain/scene-reducer';
-import type {
-  MusicPostFxConfig,
-  MusicPostFxPreset,
-  MusicScenePalette,
-  MusicStageParams,
-  MusicStoryboardSection,
-  MusicTransitionStyle,
-} from '@/types';
-
-import { POST_FX_PRESETS, formatTimecode } from '../data/preview';
-
-interface Props {
-  /**
-   * 当前舞台参数快照
-   */
-  params: MusicStageParams;
-
-  /**
-   * 整曲情绪分镜是否开启
-   */
-  storyboardEnabled: boolean;
-
-  /**
-   * 整曲分镜段落列表
-   */
-  storyboardSections: readonly MusicStoryboardSection[];
-
-  /**
-   * 当前命中分镜段落 ID
-   */
-  activeSectionId: string | null;
-}
-
-interface Emits {
-  'update:params': [next: MusicStageParams];
-  'select-post-fx-preset': [preset: MusicPostFxPreset];
-  'update-post-fx': [patch: Partial<MusicPostFxConfig>];
-  'toggle-storyboard': [enabled: boolean];
-  'seek-section': [section: MusicStoryboardSection];
-  'cycle-transition': [sectionId: string];
-  'reset-palette': [];
-  'reset-all': [];
-  'upload-background': [file: File];
-}
-
-const props = defineProps<Props>();
-const emit = defineEmits<Emits>();
-const backgroundInput = useTemplateRef<HTMLInputElement>('backgroundInput');
-const shaderOptions = [
-  { value: 'neon-stage', label: '霓虹舞台' },
-  { value: 'velvet-bokeh', label: '天鹅绒散景' },
-  { value: 'molten-obsidian', label: '熔融黑曜石' },
-  { value: 'golden-dusk', label: '金色暮光' },
-  { value: 'cosmic-nebula', label: '深空星云' },
-  { value: 'ink-landscape', label: '水墨山水' },
-  { value: 'neon-rain-street', label: '霓虹雨街' },
-] satisfies { value: MusicVisualShaderId; label: string }[];
-
-const flagshipOptions = MUSIC_VISUAL_FLAGSHIP_SHADER_IDS.map((value) => ({
-  value,
-  label: MUSIC_VISUAL_FLAGSHIPS[value].label,
-}));
-
-const chooseShader = (value: unknown): void => {
-  const shader = availableShaders.value.find((option) => option.value === value);
-  if (shader) emit('update:params', { ...props.params, ...selectMusicShader(props.params, shader.value) });
-};
-
-const availableShaders = computed(() => [
-  ...flagshipOptions,
-  ...shaderOptions,
-  ...(props.params.backgroundImage ? [{ value: 'image-backdrop' as const, label: '本地背景图片' }] : []),
-  ...(props.params.custom3dScene ? [{ value: 'custom-3d' as const, label: 'AI 原创三维场景' }] : []),
-  ...(props.params.customFragmentShader ? [{ value: 'custom' as const, label: 'AI 原创着色器' }] : []),
-]);
-
-const chooseBackgroundImage = (event: Event): void => {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  if (file) emit('upload-background', file);
-  input.value = '';
-};
-
-const paletteSlots: readonly { key: keyof MusicScenePalette; label: string }[] = [
-  { key: 'bg', label: '深底色' },
-  { key: 'c1', label: '中调色' },
-  { key: 'c2', label: '辉光色' },
-  { key: 'accent', label: '强调色' },
-];
-
-const TRANSITION_LABELS: Record<MusicTransitionStyle, string> = {
-  crossfade: '溶解',
-  'beat-flash': '闪切',
-  'zoom-cut': '推拉',
-};
-
-const patchParams = <K extends keyof MusicStageParams>(key: K, value: MusicStageParams[K]): void => {
-  emit('update:params', {
-    ...props.params,
-    [key]: value,
-  });
-};
-
-const handleColorInput = (key: keyof MusicScenePalette, event: Event): void => {
-  const value = (event.target as HTMLInputElement | null)?.value;
-  if (!value) return;
-  emit('update:params', {
-    ...props.params,
-    palette: {
-      ...props.params.palette,
-      [key]: value,
-    },
-  });
-};
-
-const exposureReadout = computed(() => {
-  const val = props.params.exposure;
-  return val > 0 ? `+${val}` : `${val}`;
-});
-</script>
-
 <template>
   <div class="controls-visual">
     <!-- 1. 光影与律动 -->
     <section class="controls-visual__section" aria-label="光影与律动">
       <div class="controls-visual__head">
         <span class="controls-visual__title">光影与律动</span>
-        <base-button variant="ghost" size="xs" @click="emit('reset-all')">恢复默认</base-button>
+        <base-button variant="ghost" size="xs" @click="emits('reset-all')">恢复默认</base-button>
       </div>
 
       <div class="controls-visual__field">
@@ -138,7 +13,7 @@ const exposureReadout = computed(() => {
           :model-value="props.params.shaderId ?? undefined"
           :options="availableShaders"
           placeholder="选择视觉流派"
-          @update:model-value="chooseShader"
+          @update:model-value="handleChooseShader"
         />
         <base-button variant="ghost" size="xs" @click="backgroundInput?.click()">导入背景图片</base-button>
         <input
@@ -146,7 +21,7 @@ const exposureReadout = computed(() => {
           type="file"
           accept="image/png,image/jpeg,image/webp"
           hidden
-          @change="chooseBackgroundImage"
+          @change="handleChooseBackgroundImage"
         />
       </div>
 
@@ -187,7 +62,7 @@ const exposureReadout = computed(() => {
       <div class="controls-visual__field">
         <div class="controls-visual__head">
           <span class="controls-visual__label">氛围色板</span>
-          <base-button variant="ghost" size="xs" @click="emit('reset-palette')">还原默认色</base-button>
+          <base-button variant="ghost" size="xs" @click="emits('reset-palette')">还原默认色</base-button>
         </div>
 
         <div class="controls-visual__palette-grid">
@@ -224,8 +99,8 @@ const exposureReadout = computed(() => {
           class="controls-visual__preset-card"
           :class="{ 'controls-visual__preset-card--active': props.params.postFx.preset === item.id }"
           :aria-checked="props.params.postFx.preset === item.id"
-          @click="emit('select-post-fx-preset', item.id)"
-          @keydown.enter.prevent="emit('select-post-fx-preset', item.id)"
+          @click="emits('select-post-fx-preset', item.id)"
+          @keydown.enter.prevent="emits('select-post-fx-preset', item.id)"
         >
           <span class="controls-visual__preset-name">{{ item.label }}</span>
           <span class="controls-visual__preset-desc">{{ item.subtitle }}</span>
@@ -263,7 +138,7 @@ const exposureReadout = computed(() => {
           :step="0.02"
           :readout="`${Math.round(props.params.postFx.grain * 100)}%`"
           :reset-value="0.28"
-          @update:model-value="emit('update-post-fx', { grain: $event })"
+          @update:model-value="emits('update-post-fx', { grain: $event })"
         />
 
         <base-slider
@@ -274,7 +149,7 @@ const exposureReadout = computed(() => {
           :step="0.02"
           :readout="`${Math.round(props.params.postFx.bloom * 100)}%`"
           :reset-value="0.44"
-          @update:model-value="emit('update-post-fx', { bloom: $event })"
+          @update:model-value="emits('update-post-fx', { bloom: $event })"
         />
 
         <base-slider
@@ -285,7 +160,7 @@ const exposureReadout = computed(() => {
           :step="0.02"
           :readout="`${Math.round(props.params.postFx.chromaticOnBeat * 100)}%`"
           :reset-value="0.24"
-          @update:model-value="emit('update-post-fx', { chromaticOnBeat: $event })"
+          @update:model-value="emits('update-post-fx', { chromaticOnBeat: $event })"
         />
 
         <base-slider
@@ -296,7 +171,7 @@ const exposureReadout = computed(() => {
           :step="0.02"
           :readout="`${Math.round(props.params.postFx.cameraPunch * 100)}%`"
           :reset-value="0.4"
-          @update:model-value="emit('update-post-fx', { cameraPunch: $event })"
+          @update:model-value="emits('update-post-fx', { cameraPunch: $event })"
         />
       </template>
     </section>
@@ -308,7 +183,7 @@ const exposureReadout = computed(() => {
         <base-switch
           :model-value="props.storyboardEnabled"
           aria-label="开启整曲情绪分镜"
-          @update:model-value="emit('toggle-storyboard', $event)"
+          @update:model-value="emits('toggle-storyboard', $event)"
         />
       </div>
 
@@ -327,8 +202,8 @@ const exposureReadout = computed(() => {
             role="button"
             tabindex="0"
             class="controls-visual__sb-jump"
-            @click="emit('seek-section', sec)"
-            @keydown.enter.prevent="emit('seek-section', sec)"
+            @click="emits('seek-section', sec)"
+            @keydown.enter.prevent="emits('seek-section', sec)"
           >
             <span class="controls-visual__sb-dot" :style="{ backgroundColor: sec.color }" aria-hidden="true" />
             <div class="controls-visual__sb-info">
@@ -349,7 +224,7 @@ const exposureReadout = computed(() => {
             variant="secondary"
             size="xs"
             title="切换入段转场（溶解 / 闪切 / 推拉）"
-            @click="emit('cycle-transition', sec.id)"
+            @click="emits('cycle-transition', sec.id)"
           >
             {{ TRANSITION_LABELS[sec.transition] }}
           </base-button>
@@ -359,5 +234,160 @@ const exposureReadout = computed(() => {
     </section>
   </div>
 </template>
+
+<script setup lang="ts">
+import { MUSIC_VISUAL_FLAGSHIPS, MUSIC_VISUAL_FLAGSHIP_SHADER_IDS } from '@prismreel/shared';
+import type { MusicVisualShaderId } from '@prismreel/shared';
+import { selectMusicShader } from '../domain/scene-reducer';
+import type {
+  MusicPostFxConfig,
+  MusicPostFxPreset,
+  MusicScenePalette,
+  MusicStageParams,
+  MusicStoryboardSection,
+  MusicTransitionStyle,
+} from '@/types';
+
+import { POST_FX_PRESETS, formatTimecode } from '../data/preview';
+
+interface Props {
+  /**
+   * 当前舞台参数快照
+   */
+  params: MusicStageParams;
+
+  /**
+   * 整曲情绪分镜是否开启
+   */
+  storyboardEnabled: boolean;
+
+  /**
+   * 整曲分镜段落列表
+   */
+  storyboardSections: readonly MusicStoryboardSection[];
+
+  /**
+   * 当前命中分镜段落 ID
+   */
+  activeSectionId: string | null;
+}
+
+interface Emits {
+  /**
+   * 提交舞台参数变更
+   */
+  'update:params': [next: MusicStageParams];
+  /**
+   * 选择画面后期预设
+   */
+  'select-post-fx-preset': [preset: MusicPostFxPreset];
+  /**
+   * 更新画面后期参数
+   */
+  'update-post-fx': [patch: Partial<MusicPostFxConfig>];
+  /**
+   * 切换分镜模式
+   */
+  'toggle-storyboard': [enabled: boolean];
+  /**
+   * 跳转到指定分镜
+   */
+  'seek-section': [section: MusicStoryboardSection];
+  /**
+   * 切换分镜转场
+   */
+  'cycle-transition': [sectionId: string];
+  /**
+   * 还原舞台配色
+   */
+  'reset-palette': [];
+  /**
+   * 还原全部精调参数
+   */
+  'reset-all': [];
+  /**
+   * 选择背景素材
+   */
+  'upload-background': [file: File];
+}
+
+const props = defineProps<Props>();
+const emits = defineEmits<Emits>();
+const backgroundInput = useTemplateRef<HTMLInputElement>('backgroundInput');
+const shaderOptions = [
+  { value: 'neon-stage', label: '霓虹舞台' },
+  { value: 'velvet-bokeh', label: '天鹅绒散景' },
+  { value: 'molten-obsidian', label: '熔融黑曜石' },
+  { value: 'golden-dusk', label: '金色暮光' },
+  { value: 'cosmic-nebula', label: '深空星云' },
+  { value: 'ink-landscape', label: '水墨山水' },
+  { value: 'neon-rain-street', label: '霓虹雨街' },
+] satisfies { value: MusicVisualShaderId; label: string }[];
+
+const flagshipOptions = MUSIC_VISUAL_FLAGSHIP_SHADER_IDS.map((value) => ({
+  value,
+  label: MUSIC_VISUAL_FLAGSHIPS[value].label,
+}));
+
+const handleChooseShader = (value: unknown): void => {
+  const shader = availableShaders.value.find((option) => option.value === value);
+  if (shader) emits('update:params', { ...props.params, ...selectMusicShader(props.params, shader.value) });
+};
+
+const availableShaders = computed(() => [
+  ...flagshipOptions,
+  ...(props.params.shaderId === 'cassette-deck-3d'
+    ? [{ value: 'cassette-deck-3d' as const, label: MUSIC_VISUAL_FLAGSHIPS['cassette-deck-3d'].label }]
+    : []),
+  ...shaderOptions,
+  ...(props.params.backgroundImage ? [{ value: 'image-backdrop' as const, label: '本地背景图片' }] : []),
+  ...(props.params.custom3dScene ? [{ value: 'custom-3d' as const, label: 'AI 原创三维场景' }] : []),
+  ...(props.params.customFragmentShader ? [{ value: 'custom' as const, label: 'AI 原创着色器' }] : []),
+]);
+
+const handleChooseBackgroundImage = (event: Event): void => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (file) emits('upload-background', file);
+  input.value = '';
+};
+
+const paletteSlots: readonly { key: keyof MusicScenePalette; label: string }[] = [
+  { key: 'bg', label: '深底色' },
+  { key: 'c1', label: '中调色' },
+  { key: 'c2', label: '辉光色' },
+  { key: 'accent', label: '强调色' },
+];
+
+const TRANSITION_LABELS: Record<MusicTransitionStyle, string> = {
+  crossfade: '溶解',
+  'beat-flash': '闪切',
+  'zoom-cut': '推拉',
+};
+
+const patchParams = <K extends keyof MusicStageParams>(key: K, value: MusicStageParams[K]): void => {
+  emits('update:params', {
+    ...props.params,
+    [key]: value,
+  });
+};
+
+const handleColorInput = (key: keyof MusicScenePalette, event: Event): void => {
+  const value = (event.target as HTMLInputElement | null)?.value;
+  if (!value) return;
+  emits('update:params', {
+    ...props.params,
+    palette: {
+      ...props.params.palette,
+      [key]: value,
+    },
+  });
+};
+
+const exposureReadout = computed(() => {
+  const val = props.params.exposure;
+  return val > 0 ? `+${val}` : `${val}`;
+});
+</script>
 
 <style lang="scss" src="./controls-visual.scss" scoped></style>

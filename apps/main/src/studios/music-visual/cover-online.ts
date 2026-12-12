@@ -7,8 +7,9 @@ import {
   stripHtmlMetadata,
   downloadVerifiedImageAsDataUrl,
 } from './cover-request';
-import type { HttpFetcher } from './cover-request';
+
 import type { MusicCoverCandidate } from '@prismreel/shared';
+import type { HttpFetcher, OpenverseSearchResult, WikimediaCommonsSearchResult } from '@/types';
 
 /**
  * 第 3 级：查询免 Key 开源 CC 协议图库 Openverse 获取 4~6 张高契合意境候选图（天然适配 Demo 小样与原创曲）
@@ -257,42 +258,3 @@ export const queryFreeCcMoodCovers = async (
   }
   return combined;
 };
-
-export interface OpenverseSearchResult {
-  results?: {
-    id?: string;
-    title?: string;
-    url?: string;
-    thumbnail?: string;
-    foreign_landing_url?: string;
-    creator?: string;
-    license?: string;
-    license_version?: string;
-    width?: number;
-    height?: number;
-  }[];
-}
-
-export interface WikimediaCommonsSearchResult {
-  query?: {
-    pages?: Record<
-      string,
-      {
-        pageid?: number;
-        title?: string;
-        imageinfo?: {
-          url?: string;
-          thumburl?: string;
-          descriptionurl?: string;
-          mime?: string;
-          width?: number;
-          height?: number;
-          extmetadata?: {
-            Artist?: { value?: string };
-            LicenseShortName?: { value?: string };
-          };
-        }[];
-      }
-    >;
-  };
-}

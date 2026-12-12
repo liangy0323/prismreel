@@ -55,17 +55,18 @@ The release includes FFmpeg build details, license notices and source locations.
 
 ## Music Visual Studio
 
-To make your first video, open an inspiration card in the creation hub (创作), add a track and open Fine Tune (精调). For a text-directed stage, configure a model under Settings → Models & Keys (设置 → 模型与密钥) and send a prompt. The desktop interface is currently in Simplified Chinese.
+Click a card in the creation hub (创作) for a live preview. Choose an aspect ratio and select 去创作 to save a project. Then add a track and open Fine Tune (精调). For a text-directed stage, configure a model under Settings → Models & Keys (设置 → 模型与密钥) and send a prompt. The desktop interface is currently in Simplified Chinese.
 
-### 1. Five flagship stages and eight genre shaders
+### 1. Six flagship stages and eight genre shaders
 
-| In-engine still                                                                                                              | Stage                        | What moves with the music                                                                          |
-| ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------- |
-| <img alt="Vintage 3D Turntable" width="142" src="./apps/renderer/src/assets/images/showcase/demo-vinyl-3d.jpg" />            | Vintage 3D Turntable         | A record spins on a walnut plinth. Bass animates the tonearm and warm spotlight.                   |
-| <img alt="Silk Aurora" width="142" src="./apps/renderer/src/assets/images/showcase/demo-silk-aurora.jpg" />                  | Silk Aurora                  | Translucent ribbons undulate with the voice and beat, refracting teal light over deep blue.        |
-| <img alt="3D Prism Wave Sculpture" width="142" src="./apps/renderer/src/assets/images/showcase/demo-prism-wave.jpg" />       | 3D Prism Wave Sculpture      | Spectrum-driven glass rings cast patterns of light that pulse with the kick.                       |
-| <img alt="Jiangnan Rain" width="142" src="./apps/renderer/src/assets/images/showcase/demo-ink-mountain.jpg" />               | Jiangnan Rain                | An arched stone bridge and warm lamps reflect in a rain-streaked canal. Ripples follow the melody. |
-| <img alt="Transparent 3D Cassette Deck" width="142" src="./apps/renderer/src/assets/images/showcase/demo-cassette-3d.jpg" /> | Transparent 3D Cassette Deck | A clear shell reveals twin reels and gears. Level meters respond to the stereo signal.             |
+| In-engine still                                                                                                        | Stage                   | What moves with the music                                                                          |
+| ---------------------------------------------------------------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------- |
+| <img alt="Vintage 3D Turntable" width="142" src="./apps/renderer/src/assets/images/showcase/demo-vinyl-3d.jpg" />      | Vintage 3D Turntable    | A record spins on a walnut plinth. Bass animates the tonearm and warm spotlight.                   |
+| <img alt="Silk Aurora" width="142" src="./apps/renderer/src/assets/images/showcase/demo-silk-aurora.jpg" />            | Silk Aurora             | Translucent ribbons undulate with the voice and beat, refracting teal light over deep blue.        |
+| <img alt="3D Prism Wave Sculpture" width="142" src="./apps/renderer/src/assets/images/showcase/demo-prism-wave.jpg" /> | 3D Prism Wave Sculpture | Spectrum-driven glass rings cast patterns of light that pulse with the kick.                       |
+| <img alt="Jiangnan Rain" width="142" src="./apps/renderer/src/assets/images/showcase/demo-ink-mountain.jpg" />         | Jiangnan Rain           | An arched stone bridge and warm lamps reflect in a rain-streaked canal. Ripples follow the melody. |
+| <img alt="3D DJ Stage" width="142" src="./apps/renderer/src/assets/images/showcase/demo-dj-stage.jpg" />               | 3D DJ Stage             | A circular LED display pulses with the bass as spotlights sweep across the DJ booth and crowd.     |
+| <img alt="Moonlit Tide" width="142" src="./apps/renderer/src/assets/images/showcase/demo-moon-tide.jpg" />             | Moonlit Tide            | A warm moon lights a violet seascape. Golden reflections ripple with the beat.                     |
 
 Fine Tune also offers eight genre-oriented WebGL2 shaders. Silk Aurora appears in both collections.
 
@@ -194,7 +195,7 @@ Run the final two commands after packaging. Set `PRISMREEL_SMOKE_FORCE_CPU=1` fo
 
 ## Roadmap
 
-- [x] Music Visual Studio with five flagships, eight genre shaders, seven audio effects, synced lyrics, restorable director versions and local HD MP4 export.
+- [x] Music Visual Studio with six flagships, eight genre shaders, seven audio effects, synced lyrics, restorable director versions and local HD MP4 export.
 - [x] Release workflow for Windows x64, macOS arm64 and macOS x64, including SHA-256 checksums.
 - [ ] Beat-synced promo, data motion and screen-recording studios. The creation hub lists these as planned.
 

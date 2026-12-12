@@ -4,7 +4,6 @@ import studioDataImg from '@/assets/images/showcase/studio-data.jpg';
 import studioKineticImg from '@/assets/images/showcase/studio-kinetic.jpg';
 import studioMusicImg from '@/assets/images/showcase/studio-music.jpg';
 import studioScreenImg from '@/assets/images/showcase/studio-screen.jpg';
-import type { StudioCardItem, StudioNavItem } from '@/layouts/types';
 
 /**
  * 侧边栏场景工坊入口列表（与创作大厅四席工坊严格一一对应）
@@ -90,12 +89,17 @@ export const MUSIC_STUDIO_QUICK_PROMPTS = [
   '用烟雨江南青石拱桥配暖灯细雨，运河倒影泛起涟漪并保护底部歌词',
 ] as const;
 
-import demoCassetteImg from '@/assets/images/showcase/demo-cassette-3d.jpg';
+import demoDjImg from '@/assets/images/showcase/demo-dj-stage.jpg';
+import demoMoonImg from '@/assets/images/showcase/demo-moon-tide.jpg';
 import demoInkImg from '@/assets/images/showcase/demo-ink-mountain.jpg';
 import demoPrismImg from '@/assets/images/showcase/demo-prism-wave.jpg';
 import demoAuroraImg from '@/assets/images/showcase/demo-silk-aurora.jpg';
 import demoVinylImg from '@/assets/images/showcase/demo-vinyl-3d.jpg';
-import type { InspirationDemoItem } from '@/layouts/types';
+import type { InspirationDemoItem, StudioCardItem, StudioNavItem } from '@/types';
+
+/**
+ * 创作大厅展示的内置灵感，封面和初始参数按场景标识关联。
+ */
 export const INSPIRATION_DEMO_LIST: readonly InspirationDemoItem[] = [
   {
     id: 'demo-vinyl-3d',
@@ -105,7 +109,6 @@ export const INSPIRATION_DEMO_LIST: readonly InspirationDemoItem[] = [
     description: '胡桃木转盘与金属唱臂随鼓点轻震，暗房聚光灯下细微尘埃漂浮',
     mediumTag: '3D 舞台',
     aspectRatio: '16:9',
-    durationLabel: '03:42',
     cover: demoVinylImg,
     directorNote:
       '胡桃木复古黑胶舞台已载入，默认开启暖金聚光灯与低频唱臂共振；你可以直接更换专辑封面、微调转速或开启电影胶片颗粒。',
@@ -118,7 +121,6 @@ export const INSPIRATION_DEMO_LIST: readonly InspirationDemoItem[] = [
     description: '翡翠青与香槟金半透明流绸随人声包络呼吸起伏，纯净深空光影',
     mediumTag: '2D 光影',
     aspectRatio: '16:9',
-    durationLabel: '03:18',
     cover: demoAuroraImg,
     directorNote:
       'WebGL2 多层丝绸极光着色彩带已绑定音频主频；告诉导演你偏好的冷暖色调或节奏张力，可实时重绘光影与居中歌词。',
@@ -131,7 +133,6 @@ export const INSPIRATION_DEMO_LIST: readonly InspirationDemoItem[] = [
     description: '光学棱镜折射清澈光谱与焦散倒影，声波同心环随节拍层层扩散',
     mediumTag: '3D 光学',
     aspectRatio: '16:9',
-    durationLabel: '02:56',
     cover: demoPrismImg,
     directorNote:
       '中心切割光学棱镜与 8 层声浪同心环已接入实时 FFT 频谱，地面折射焦散随低鼓脉动；支持调整色散强度与环绕运镜。',
@@ -144,22 +145,30 @@ export const INSPIRATION_DEMO_LIST: readonly InspirationDemoItem[] = [
     description: '青石半月拱桥映出桥洞满月，细雨涟漪、飞檐暖灯与摇曳垂柳共绘国风画卷',
     mediumTag: '2D 国风',
     aspectRatio: '16:9',
-    durationLabel: '04:05',
     cover: demoInkImg,
     directorNote:
       '烟雨江南实时水镜与三层斜雨渲染已就位，河面透视涟漪与暖灯倒影随旋律呼吸；可继续微调雨夜青黛色板、光晕氛围或切换古风字幕。',
   },
   {
-    id: 'demo-cassette-3d',
+    id: 'demo-dj-stage',
     studioId: 'music-visual',
     studioLabel: '音乐视效',
-    title: '3D 透明复古磁带机',
-    description: '烟熏亚克力外壳透视双铝卷盘与黄铜齿轮，电平灯随节拍同步跳动',
-    mediumTag: '3D 机械',
+    title: '3D DJ 舞台',
+    description: '环形 LED 屏随低音起伏，蓝紫与玫红光束交错扫过 DJ 台和人群',
+    mediumTag: '3D 现场',
     aspectRatio: '16:9',
-    durationLabel: '03:30',
-    cover: demoCassetteImg,
-    directorNote:
-      '透明亚克力磁带机双铝卷盘匀速旋转，右侧双排电平条实时响应左右声道；可切换背光色温或指定特写推镜机位。',
+    cover: demoDjImg,
+    directorNote: 'DJ 舞台已载入。导入音乐后，鼓点会带动灯阵、调音台和观众剪影。你可以调整灯光配色或镜头运动速度。',
+  },
+  {
+    id: 'demo-moon-tide',
+    studioId: 'music-visual',
+    studioLabel: '音乐视效',
+    title: '月海潮汐',
+    description: '暖月悬在暮紫色的山海之间，薄云掠过月面，碎金波光随节奏起伏',
+    mediumTag: '2D 光影',
+    aspectRatio: '16:9',
+    cover: demoMoonImg,
+    directorNote: '月海潮汐已载入。海面反光会跟随鼓点闪动，可以调整暮色、月光色调和波浪速度。',
   },
 ];

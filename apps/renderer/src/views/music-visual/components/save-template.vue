@@ -1,38 +1,7 @@
-<script setup lang="ts">
-import { toast } from '@/composables/use-toast';
-import { useMusicProjects } from '@/stores/modules/music-projects';
-
-const props = defineProps<{ projectId: string; title: string; flushEdits: () => Promise<void> }>();
-const projects = useMusicProjects();
-const open = ref(false);
-const name = ref('');
-const pending = ref(false);
-
-const start = (): void => {
-  name.value = props.title;
-  open.value = true;
-};
-
-const submit = async (): Promise<void> => {
-  if (pending.value || !name.value.trim()) return;
-  pending.value = true;
-  try {
-    await props.flushEdits();
-    await projects.saveTemplate(props.projectId, name.value.trim());
-    open.value = false;
-    toast.success('已保存到个人模板');
-  } catch (error) {
-    projects.report(error);
-  } finally {
-    pending.value = false;
-  }
-};
-</script>
-
 <template>
-  <base-button variant="ghost" size="sm" aria-label="存为个人模板" @click="start">存为模板</base-button>
+  <base-button variant="ghost" size="sm" aria-label="存为个人模板" @click="handleStart">存为模板</base-button>
   <base-dialog v-model="open" title="存为个人模板" :width="420" align-center>
-    <form id="save-music-template" @submit.prevent="submit">
+    <form id="save-music-template" @submit.prevent="handleSubmit">
       <label for="music-template-title">模板名称</label>
       <base-input id="music-template-title" v-model="name" maxlength="512" placeholder="输入模板名称" />
     </form>
@@ -49,3 +18,49 @@ const submit = async (): Promise<void> => {
     </template>
   </base-dialog>
 </template>
+
+<script setup lang="ts">
+import { toast } from '@/composables';
+import { useMusicProjects } from '@/stores/modules/music-projects';
+
+interface Props {
+  /**
+   * 模板来源工程标识
+   */
+  projectId: string;
+  /**
+   * 模板默认名称
+   */
+  title: string;
+  /**
+   * 保存模板前提交当前编辑
+   */
+  flushEdits: () => Promise<void>;
+}
+
+const props = defineProps<Props>();
+const projects = useMusicProjects();
+const open = ref(false);
+const name = ref('');
+const pending = ref(false);
+
+const handleStart = (): void => {
+  name.value = props.title;
+  open.value = true;
+};
+
+const handleSubmit = async (): Promise<void> => {
+  if (pending.value || !name.value.trim()) return;
+  pending.value = true;
+  try {
+    await props.flushEdits();
+    await projects.saveTemplate(props.projectId, name.value.trim());
+    open.value = false;
+    toast.success('已保存到个人模板');
+  } catch (error) {
+    projects.report(error);
+  } finally {
+    pending.value = false;
+  }
+};
+</script>

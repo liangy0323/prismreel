@@ -230,8 +230,9 @@ export class WebGLShaderRenderer {
     );
   }
 
-  /** 为离屏编码准备当前场景依赖。 */
-  /** 清空舞台时释放场景实例，保留画布以便下次创作。 */
+  /**
+   * 清空舞台时释放场景实例，保留画布以便下次创作。
+   */
   public clearScene(): void {
     void this.flagshipMain.prepare();
     void this.flagshipFrom.prepare();
@@ -245,6 +246,9 @@ export class WebGLShaderRenderer {
     }
   }
 
+  /**
+   * 为离屏编码准备当前场景依赖。
+   */
   public async prepareScene(scene: MusicVisualScene, transition?: ShaderTransitionSpec | null): Promise<void> {
     if (!this.isSupported) throw new Error('WebGL2 舞台不可用。');
     if (!transition && this.fromBgImageTexture && this.gl) {
@@ -266,12 +270,16 @@ export class WebGLShaderRenderer {
     ]);
   }
 
-  /** 读取公共三角形与顶点着色器，供同上下文的 YUV 打包 Pass 使用。 */
+  /**
+   * 读取公共三角形与顶点着色器，供同上下文的 YUV 打包 Pass 使用。
+   */
   public getExportGeometry() {
     return { vao: this.vao, vertex: this.vertexShader };
   }
 
-  /** 将完整后期输出直接写入供编码器采样的 RGBA 纹理。 */
+  /**
+   * 将完整后期输出直接写入供编码器采样的 RGBA 纹理。
+   */
   public renderFrameToTexture(
     scene: MusicVisualScene,
     timeSec: number,

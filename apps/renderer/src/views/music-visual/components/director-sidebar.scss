@@ -23,6 +23,10 @@
     grid-template-columns: 1fr 1fr;
     flex: 1;
     min-width: 0;
+
+    html[data-theme='dark'] & {
+      --bg-active: color-mix(in srgb, var(--text-primary) 20%, var(--bg-surface));
+    }
   }
 
   &__actions {

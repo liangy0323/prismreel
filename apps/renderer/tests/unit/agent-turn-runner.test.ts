@@ -1,7 +1,7 @@
 import { expect, it } from '@rstest/core';
 import type { StudioTurnRequest, StudioTurnResult } from '@prismreel/shared';
 
-import { runAgentTurn } from '../../src/agent/agent-turn-runner';
+import { runAgentTurn } from '../../src/agent';
 
 const request: StudioTurnRequest = {
   type: 'studio-turn',

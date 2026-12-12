@@ -1,25 +1,22 @@
-import type { Ref } from 'vue';
 import { MUSIC_INSPIRATION_NOTE_ID, MUSIC_VISUAL_STUDIO_ID } from '@prismreel/shared';
 import type { AgentChatHistoryTurn, MusicVisualIntent } from '@prismreel/shared';
 
 import { runAgentTurn } from '@/agent';
 import { useModelStore } from '@/stores';
-import type { ComposerSubmitPayload, DirectorProgressRow, EditorDirectorMessage, MusicStageParams } from '@/types';
+
 import { toIpcPayload } from '@/utils';
 
 import { mergeDirectorDraft } from '../domain/draft-merge';
 import { useMusicProjects } from '@/stores/modules/music-projects';
-import { actionLabel, reviewStageActions, type StageCompile } from '../domain/action-executor';
-
-interface DirectorSetup {
-  projectId: string;
-  original?: boolean;
-  flushEdits: () => Promise<void>;
-  prepareContext?: (attachments: ComposerSubmitPayload['attachments']) => Promise<void>;
-  stage: Ref<MusicStageParams>;
-  compile: StageCompile;
-  context: () => Record<string, unknown>;
-}
+import { actionLabel, reviewStageActions } from '../domain/action-executor';
+import type {
+  ComposerSubmitPayload,
+  DirectorProgressRow,
+  DirectorSetup,
+  EditorDirectorMessage,
+  MusicStageParams,
+  MusicDirectorController,
+} from '@/types';
 
 /**
  * 流式对话与制作台快照。候选产物完成验证和试绘后才创建新版本。
@@ -32,7 +29,7 @@ export const useMusicDirector = ({
   flushEdits,
   prepareContext,
   original,
-}: DirectorSetup) => {
+}: DirectorSetup): MusicDirectorController => {
   const model = useModelStore();
   const projects = useMusicProjects();
   const messages = ref<EditorDirectorMessage[]>([]);

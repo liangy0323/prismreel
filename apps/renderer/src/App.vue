@@ -1,15 +1,60 @@
+<template>
+  <app-shell
+    :studio-list="STUDIO_NAV_LIST"
+    :recent-project-list="sessions"
+    :active-target="activeTarget"
+    :context-label="label"
+    :context-meta="meta"
+    :is-sidebar-collapsed="isSidebarCollapsed"
+    :has-unread-update="hasUnreadUpdate"
+    :is-settings-open="isSettingsOpen"
+    @select-create="handleEnterHub"
+    @select-studio="handleEnterStudio"
+    @select-project="(id) => openSession(id).catch(projects.report)"
+    @delete-project="handleRemoveProject"
+    @toggle-sidebar="handleToggleSidebar"
+    @open-settings="openSettings()"
+  >
+    <template v-if="route.name === 'music-studio'" #background>
+      <studio-aurora />
+    </template>
+    <router-view v-slot="{ Component, route: page }">
+      <component
+        v-if="page.name === 'create-hub'"
+        :is="Component"
+        :studio-card-list="STUDIO_CARD_LIST"
+        :inspiration-list="INSPIRATION_DEMO_LIST"
+        @enter-studio="handleEnterStudio"
+      />
+      <component v-else-if="page.name === 'music-studio'" :is="Component" @submit-prompt="handleCreateSession" />
+      <component
+        v-else-if="ready && activeSession"
+        :is="Component"
+        :key="activeSession.id"
+        :session="activeSession"
+        @save-draft="handleSaveSessionDraft"
+        @aspect-ratio-change="handleUpdateSessionAspectRatio"
+      />
+    </router-view>
+  </app-shell>
+
+  <settings-dialog />
+  <base-toast />
+  <base-confirm />
+</template>
+
 <script setup lang="ts">
 import { stripLocalPathsFromText } from '@prismreel/shared';
 import SettingsDialog from '@/components/business/settings-dialog/index.vue';
 import { INSPIRATION_DEMO_LIST, STUDIO_CARD_LIST, STUDIO_NAV_LIST } from '@/data/showcase';
-import { createInspirationStage } from '@/data/music-inspirations';
 import { useMusicProjects } from '@/stores/modules/music-projects';
-import { confirmDialog } from '@/composables/use-confirm';
+import { confirmDialog } from '@/composables';
 import AppShell from '@/layouts/index.vue';
-import type { ActiveViewTarget, AspectRatio, MusicSessionDraft } from '@/layouts/types';
-import { useLayoutStore, useModelStore, useSettingsStore, useThemeStore, useUpdateStore } from '@/stores';
-import type { ComposerSubmitPayload } from '@/types';
 
+import { useLayoutStore, useModelStore, useSettingsStore, useThemeStore, useUpdateStore } from '@/stores';
+import type { ActiveViewTarget, AspectRatio, ComposerSubmitPayload, MusicSessionDraft } from '@/types';
+
+const StudioAurora = defineAsyncComponent(() => import('@/views/music-studio/aurora/index.vue'));
 const route = useRoute();
 const router = useRouter();
 const layout = useLayoutStore();
@@ -18,7 +63,15 @@ const model = useModelStore();
 const theme = useThemeStore();
 const update = useUpdateStore();
 const projects = useMusicProjects();
-const sessions = computed(() => projects.sessions);
+const { sessions } = storeToRefs(projects);
+const { isSidebarCollapsed } = storeToRefs(layout);
+const { isOpen: isSettingsOpen } = storeToRefs(settings);
+const { hasUnreadUpdate } = storeToRefs(update);
+const { toggleSidebar: handleToggleSidebar } = layout;
+const { openSettings, loadExportDirectory } = settings;
+const { initUpdateBridge, disposeUpdateBridge } = update;
+const { initTheme } = theme;
+const { loadModels } = model;
 const ready = ref(false);
 const activeSession = computed(() => sessions.value.find((session) => session.id === route.params.sessionId));
 
@@ -28,18 +81,18 @@ const activeTarget = computed<ActiveViewTarget>(() => {
   if (route.name === 'music-studio') return { kind: 'studio', studioId: 'music-visual' };
   return { kind: 'create' };
 });
-const label = computed(() => activeSession.value?.title ?? (route.name === 'music-studio' ? '音乐视效' : '创作'));
+const label = computed(() => activeSession.value?.title ?? String(route.meta.title ?? '创作'));
 const meta = computed(() => {
   const session = activeSession.value;
   return session ? '音乐视效 · ' + session.aspectRatio : route.name === 'music-studio' ? '创作预览' : '本地优先';
 });
 
 let navigation = 0;
-const enterStudio = (): void => {
+const handleEnterStudio = (): void => {
   navigation++;
   void router.push({ name: 'music-studio' });
 };
-const enterHub = (): void => {
+const handleEnterHub = (): void => {
   navigation++;
   void router.push({ name: 'create-hub' });
 };
@@ -50,7 +103,7 @@ const openSession = async (id: string) => {
   if (request === navigation && sessions.value.some((item) => item.id === id))
     await router.push({ name: 'music-editor', params: { sessionId: id } });
 };
-const removeProject = async (id: string) => {
+const handleRemoveProject = async (id: string) => {
   if (
     !(await confirmDialog({
       title: '删除本地作品',
@@ -62,14 +115,14 @@ const removeProject = async (id: string) => {
     return;
   try {
     await projects.remove(id);
-    if (route.params.sessionId === id) enterHub();
+    if (route.params.sessionId === id) handleEnterHub();
   } catch (error) {
     projects.report(error);
   }
 };
-const updateSessionAspectRatio = (id: string, aspectRatio: AspectRatio) => projects.replace(id, { aspectRatio });
-const saveSessionDraft = (id: string, draft: MusicSessionDraft) => projects.replace(id, { draft });
-const createSession = async (payload: ComposerSubmitPayload & { aspectRatio: AspectRatio }) => {
+const handleUpdateSessionAspectRatio = (id: string, aspectRatio: AspectRatio) => projects.replace(id, { aspectRatio });
+const handleSaveSessionDraft = (id: string, draft: MusicSessionDraft) => projects.replace(id, { draft });
+const handleCreateSession = async (payload: ComposerSubmitPayload & { aspectRatio: AspectRatio }) => {
   const request = ++navigation;
   try {
     const clean = stripLocalPathsFromText(payload.prompt) || '音乐视效';
@@ -79,22 +132,6 @@ const createSession = async (payload: ComposerSubmitPayload & { aspectRatio: Asp
       payload.attachments
     );
     if (request === navigation) await router.push({ name: 'music-editor', params: { sessionId: id } });
-  } catch (error) {
-    projects.report(error);
-  }
-};
-const openDemo = async (id: string) => {
-  const demo = INSPIRATION_DEMO_LIST.find((item) => item.id === id);
-  if (!demo) return;
-  const request = ++navigation;
-  try {
-    const projectId = await projects.create({
-      title: demo.title,
-      aspectRatio: demo.aspectRatio,
-      stage: createInspirationStage(id, demo.title),
-      inspirationNote: demo.directorNote,
-    });
-    if (request === navigation) await router.push({ name: 'music-editor', params: { sessionId: projectId } });
   } catch (error) {
     projects.report(error);
   }
@@ -110,53 +147,10 @@ onMounted(async () => {
     projects.report(error);
   }
   ready.value = true;
-  void theme.initTheme();
-  void update.initUpdateBridge();
-  void model.loadModels().catch(() => {});
-  void settings.loadExportDirectory().catch(() => {});
+  void initTheme();
+  void initUpdateBridge();
+  void loadModels().catch(() => {});
+  void loadExportDirectory().catch(() => {});
 });
-onBeforeUnmount(update.disposeUpdateBridge);
+onBeforeUnmount(disposeUpdateBridge);
 </script>
-
-<template>
-  <app-shell
-    :studio-list="STUDIO_NAV_LIST"
-    :recent-project-list="sessions"
-    :active-target="activeTarget"
-    :context-label="label"
-    :context-meta="meta"
-    :is-sidebar-collapsed="layout.isSidebarCollapsed"
-    :has-unread-update="update.hasUnreadUpdate"
-    :is-settings-open="settings.isOpen"
-    @select-create="enterHub"
-    @select-studio="enterStudio"
-    @select-project="(id) => openSession(id).catch(projects.report)"
-    @delete-project="removeProject"
-    @toggle-sidebar="layout.toggleSidebar"
-    @open-settings="settings.openSettings()"
-  >
-    <router-view v-slot="{ Component, route: page }">
-      <component
-        v-if="page.name === 'create-hub'"
-        :is="Component"
-        :studio-card-list="STUDIO_CARD_LIST"
-        :inspiration-list="INSPIRATION_DEMO_LIST"
-        @open-demo="openDemo"
-        @enter-studio="enterStudio"
-      />
-      <component v-else-if="page.name === 'music-studio'" :is="Component" @submit-prompt="createSession" />
-      <component
-        v-else-if="ready && activeSession"
-        :is="Component"
-        :key="activeSession.id"
-        :session="activeSession"
-        @save-draft="saveSessionDraft"
-        @aspect-ratio-change="updateSessionAspectRatio"
-      />
-    </router-view>
-  </app-shell>
-
-  <settings-dialog />
-  <base-toast />
-  <base-confirm />
-</template>

@@ -83,14 +83,15 @@ export const DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS: Omit<
 };
 
 /**
- * 创作大厅和精调面板中的五席旗舰顺序与定稿参数。
+ * 创作大厅和精调面板共用的六个舞台，旧版磁带机仅保留工程读取和渲染能力。
  */
 export const MUSIC_VISUAL_FLAGSHIP_SHADER_IDS = [
   'vinyl-turntable-3d',
   'prism-aurora',
   'prism-wave-3d',
   'jiangnan-rain',
-  'cassette-deck-3d',
+  'dj-stage-3d',
+  'moon-tide',
 ] as const satisfies readonly MusicFlagshipShaderId[];
 
 /**
@@ -117,6 +118,16 @@ export const MUSIC_VISUAL_FLAGSHIPS = {
     label: '烟雨江南',
     palette: { bg: '#0c1c22', c1: '#2e5860', c2: '#f2a452', accent: '#7ec4be' },
   },
+  'dj-stage-3d': {
+    demoId: 'demo-dj-stage',
+    label: '3D DJ 舞台',
+    palette: { bg: '#080719', c1: '#367aff', c2: '#fc448e', accent: '#a787ff' },
+  },
+  'moon-tide': {
+    demoId: 'demo-moon-tide',
+    label: '月海潮汐',
+    palette: { bg: '#100f2a', c1: '#765594', c2: '#ffa877', accent: '#ffe5af' },
+  },
   'cassette-deck-3d': {
     demoId: 'demo-cassette-3d',
     label: '3D 透明复古磁带机',
@@ -132,6 +143,7 @@ export const MUSIC_VISUAL_FLAGSHIPS = {
  */
 export const MUSIC_VISUAL_SHADER_IDS: readonly MusicVisualShaderId[] = [
   ...MUSIC_VISUAL_FLAGSHIP_SHADER_IDS,
+  'cassette-deck-3d',
   'neon-stage',
   'velvet-bokeh',
   'molten-obsidian',
@@ -509,6 +521,15 @@ export const DEFAULT_MUSIC_VISUAL_SCENE: MusicVisualScene = {
   postFx: { ...DEFAULT_MUSIC_POST_FX },
 };
 
+/**
+ * 音乐视效工坊在工程归属与导演请求中共用的标识。
+ */
 export const MUSIC_VISUAL_STUDIO_ID = 'music-visual';
+/**
+ * 标识导演回复中包含自定义着色器源码的代码块。
+ */
 export const MUSIC_GLSL_FENCE = 'glsl';
+/**
+ * 标识导演回复中包含三维场景树的代码块。
+ */
 export const MUSIC_SCENE_3D_FENCE = 'scene-3d';

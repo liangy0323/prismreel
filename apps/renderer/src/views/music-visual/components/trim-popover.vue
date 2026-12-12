@@ -1,8 +1,72 @@
+<template>
+  <div class="trim-popover">
+    <div class="trim-popover__meta">
+      <div class="trim-popover__range u-tabular">
+        <span>{{ formatTimecode(effectiveStartSec) }}</span>
+        <span class="trim-popover__sep">—</span>
+        <span>{{ formatTimecode(effectiveEndSec) }}</span>
+        <span class="trim-popover__pill">{{ selectionSummaryLabel }}</span>
+      </div>
+    </div>
+
+    <div
+      ref="waveBoxRef"
+      class="trim-popover__wave-box"
+      role="group"
+      aria-label="音频波形裁剪选区"
+      @pointerdown="handlePointerDown"
+      @pointermove="handlePointerMove"
+      @pointerup="handlePointerUp"
+      @pointercancel="handlePointerUp"
+    >
+      <canvas ref="waveCanvasRef" class="trim-popover__canvas" />
+
+      <div class="trim-popover__mask trim-popover__mask--left" :style="{ width: `${startPct}%` }" />
+      <div class="trim-popover__mask trim-popover__mask--right" :style="{ width: `${Math.max(0, 100 - endPct)}%` }" />
+
+      <div
+        ref="windowRef"
+        class="trim-popover__window"
+        :style="{ left: `${startPct}%`, width: `${Math.max(1, endPct - startPct)}%` }"
+      >
+        <span ref="handleStartRef" class="trim-popover__handle trim-popover__handle--start" aria-label="裁剪起点手柄" />
+        <span ref="handleEndRef" class="trim-popover__handle trim-popover__handle--end" aria-label="裁剪终点手柄" />
+      </div>
+
+      <div class="trim-popover__playhead" :style="{ left: `${playheadPct}%` }" />
+    </div>
+
+    <div class="trim-popover__footer">
+      <div class="trim-popover__presets">
+        <base-button
+          v-for="preset in clipPresets"
+          :key="preset.id"
+          variant="secondary"
+          size="xs"
+          :disabled="preset.sec !== null && (safeDuration < preset.sec || !props.waveformPeaks.length)"
+          @click="handleApplyPreset(preset.sec)"
+        >
+          {{ preset.label }}
+        </base-button>
+      </div>
+
+      <label class="trim-popover__fade-toggle">
+        <base-switch
+          :model-value="isFadeEnabled"
+          aria-label="首尾 2 秒平滑淡入淡出"
+          @update:model-value="handleToggleFade"
+        />
+        <span>首尾 2s 淡入淡出</span>
+      </label>
+    </div>
+  </div>
+</template>
+
 <script setup lang="ts">
 import { useThemeStore } from '@/stores';
-import type { AudioTrimRange } from '@/types';
 
 import { findLoudestWindow, formatTimecode } from '../data/preview';
+import type { AudioTrimRange, DragMode } from '@/types';
 
 const MIN_CLIP_SEC = 5;
 
@@ -29,12 +93,18 @@ interface Props {
 }
 
 interface Emits {
+  /**
+   * 提交音轨裁剪区间
+   */
   'update:trim': [value: AudioTrimRange];
+  /**
+   * 移动播放头到指定时间
+   */
   seek: [timeSec: number];
 }
 
 const props = defineProps<Props>();
-const emit = defineEmits<Emits>();
+const emits = defineEmits<Emits>();
 const themeStore = useThemeStore();
 const { mode, accent } = storeToRefs(themeStore);
 
@@ -50,8 +120,6 @@ const clipPresets: readonly { id: string; label: string; sec: number | null }[] 
   { id: '30s', label: '高潮 30s', sec: 30 },
   { id: '60s', label: '片段 60s', sec: 60 },
 ];
-
-type DragMode = 'start' | 'end' | 'move' | 'scrub' | null;
 
 let dragMode: DragMode = null;
 const dragTrim = shallowRef<AudioTrimRange | null>(null);
@@ -153,7 +221,7 @@ const handlePointerDown = (event: PointerEvent): void => {
     dragMode = 'move';
   } else {
     dragMode = 'scrub';
-    emit('seek', ratio * safeDuration.value);
+    emits('seek', ratio * safeDuration.value);
   }
 
   try {
@@ -194,7 +262,7 @@ const handlePointerMove = (event: PointerEvent): void => {
 
   if (dragMode === 'scrub') {
     const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / Math.max(1, rect.width)));
-    emit('seek', ratio * safeDuration.value);
+    emits('seek', ratio * safeDuration.value);
   }
 };
 
@@ -204,33 +272,33 @@ const handlePointerUp = (event: PointerEvent): void => {
   dragTrim.value = null;
   dragMode = null;
   if (range && event.type !== 'pointercancel') {
-    emit('update:trim', range);
-    void nextTick(() => emit('seek', end ? Math.max(range.startSec, range.endSec - 1.5) : range.startSec));
+    emits('update:trim', range);
+    void nextTick(() => emits('seek', end ? Math.max(range.startSec, range.endSec - 1.5) : range.startSec));
   }
 };
 
 const handleApplyPreset = (windowSec: number | null): void => {
   if (windowSec === null) {
-    emit('update:trim', {
+    emits('update:trim', {
       ...props.trim,
       startSec: 0,
       endSec: safeDuration.value,
     });
-    emit('seek', 0);
+    emits('seek', 0);
     return;
   }
 
   const best = findLoudestWindow(props.waveformPeaks, safeDuration.value, windowSec);
-  emit('update:trim', {
+  emits('update:trim', {
     ...props.trim,
     startSec: best.startSec,
     endSec: best.endSec,
   });
-  emit('seek', best.startSec);
+  emits('seek', best.startSec);
 };
 
 const handleToggleFade = (checked: boolean): void => {
-  emit('update:trim', {
+  emits('update:trim', {
     ...props.trim,
     fadeInSec: checked ? 2 : 0,
     fadeOutSec: checked ? 2 : 0,
@@ -248,69 +316,5 @@ onMounted(() => {
   void nextTick(drawWaveform);
 });
 </script>
-
-<template>
-  <div class="trim-popover">
-    <div class="trim-popover__meta">
-      <div class="trim-popover__range u-tabular">
-        <span>{{ formatTimecode(effectiveStartSec) }}</span>
-        <span class="trim-popover__sep">—</span>
-        <span>{{ formatTimecode(effectiveEndSec) }}</span>
-        <span class="trim-popover__pill">{{ selectionSummaryLabel }}</span>
-      </div>
-    </div>
-
-    <div
-      ref="waveBoxRef"
-      class="trim-popover__wave-box"
-      role="group"
-      aria-label="音频波形裁剪选区"
-      @pointerdown="handlePointerDown"
-      @pointermove="handlePointerMove"
-      @pointerup="handlePointerUp"
-      @pointercancel="handlePointerUp"
-    >
-      <canvas ref="waveCanvasRef" class="trim-popover__canvas" />
-
-      <div class="trim-popover__mask trim-popover__mask--left" :style="{ width: `${startPct}%` }" />
-      <div class="trim-popover__mask trim-popover__mask--right" :style="{ width: `${Math.max(0, 100 - endPct)}%` }" />
-
-      <div
-        ref="windowRef"
-        class="trim-popover__window"
-        :style="{ left: `${startPct}%`, width: `${Math.max(1, endPct - startPct)}%` }"
-      >
-        <span ref="handleStartRef" class="trim-popover__handle trim-popover__handle--start" aria-label="裁剪起点手柄" />
-        <span ref="handleEndRef" class="trim-popover__handle trim-popover__handle--end" aria-label="裁剪终点手柄" />
-      </div>
-
-      <div class="trim-popover__playhead" :style="{ left: `${playheadPct}%` }" />
-    </div>
-
-    <div class="trim-popover__footer">
-      <div class="trim-popover__presets">
-        <base-button
-          v-for="preset in clipPresets"
-          :key="preset.id"
-          variant="secondary"
-          size="xs"
-          :disabled="preset.sec !== null && (safeDuration < preset.sec || !props.waveformPeaks.length)"
-          @click="handleApplyPreset(preset.sec)"
-        >
-          {{ preset.label }}
-        </base-button>
-      </div>
-
-      <label class="trim-popover__fade-toggle">
-        <base-switch
-          :model-value="isFadeEnabled"
-          aria-label="首尾 2 秒平滑淡入淡出"
-          @update:model-value="handleToggleFade"
-        />
-        <span>首尾 2s 淡入淡出</span>
-      </label>
-    </div>
-  </div>
-</template>
 
 <style lang="scss" src="./trim-popover.scss" scoped></style>

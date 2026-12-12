@@ -1,3 +1,4 @@
+import type { SameTargetHandlers } from '@/types';
 /**
  * 遮罩同目标点击判定
  *
@@ -6,7 +7,7 @@
  *
  * @param handleClick 满足同目标条件时执行的点击回调
  */
-export const useSameTarget = (handleClick?: (event: MouseEvent) => void) => {
+export const useSameTarget = (handleClick?: (event: MouseEvent) => void): SameTargetHandlers => {
   if (!handleClick) {
     return {
       onClick: (): void => undefined,

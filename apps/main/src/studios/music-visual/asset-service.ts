@@ -11,7 +11,7 @@ import {
   MAX_NORMALIZED_IMAGE_EDGE,
   normalizedDimensions,
 } from './asset-manifest';
-import type { NormalizedImageOutput } from './asset-manifest';
+import type { NormalizedImageOutput } from '@/types';
 
 /**
  * 未超分辨上限时可直接无损原样保留的最大原始字节数（8 MiB）
@@ -149,5 +149,8 @@ const copyDirectory = async (fromOwnerId: string, toOwnerId: string): Promise<vo
   }
 };
 
+/**
+ * 在来源工程的素材操作队列中复制资产，避免与写入和清理并发。
+ */
 export const copyProjectAssets = (from: string, to: string): Promise<void> =>
   withOwnerAssets(from, () => copyDirectory(from, to));

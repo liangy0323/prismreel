@@ -1,13 +1,13 @@
 import type { Ref } from 'vue';
 import type { MusicAssetAttribution, MusicProjectImageAssetSummary } from '@prismreel/shared';
-import type { MusicStageParams } from '@/types';
+import type { MusicStageParams, MusicAssetsController } from '@/types';
 import { getElectronApi } from '@/utils';
-import { toast } from '@/composables/use-toast';
+import { toast } from '@/composables';
 
 /**
  * 缓存工程范围内的已解码位图。只保留最近使用的 12 项，移除时释放 Blob URL。
  */
-export const useMusicAssets = (projectId: string, stage: Ref<MusicStageParams>) => {
+export const useMusicAssets = (projectId: string, stage: Ref<MusicStageParams>): MusicAssetsController => {
   const cache = new Map<string, HTMLImageElement>();
   const pending = new Map<string, Promise<HTMLImageElement>>();
   let disposed = false;

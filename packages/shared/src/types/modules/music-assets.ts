@@ -143,6 +143,9 @@ export interface SearchMusicCoverInput {
    * 可选歌名与歌手，供中文空词兜底
    */
   trackTitle?: string;
+  /**
+   * 辅助缩小搜索范围的表演者名称
+   */
   artist?: string;
 
   /**
@@ -185,20 +188,61 @@ export interface ResolvedMusicCoverResult {
  * 在工程归属目录中标识一项已选择的本机音频或附属文件。
  */
 export interface MusicLyricQuery extends MusicAudioAssetRef {
+  /**
+   * 匹配歌词使用的曲名
+   */
   trackTitle?: string;
+  /**
+   * 检索同名歌曲时用于区分版本的艺人名
+   */
   artist?: string;
+  /**
+   * 用于比对歌词时间轴的音频时长，单位秒
+   */
   durationSec?: number;
+  /**
+   * 用户是否允许在本地未命中时联网匹配歌词
+   */
   allowOnline?: boolean;
 }
+
+/**
+ * 本地或在线歌词匹配的结果，未命中时保留原因供制作台展示。
+ */
 export interface MusicLyricResult {
+  /**
+   * 歌词匹配使用或识别出的曲名
+   */
   trackTitle: string;
+  /**
+   * 歌词匹配使用或识别出的艺人名
+   */
   artist: string;
+  /**
+   * 标识音轨内嵌、同目录文件、在线匹配或未命中
+   */
   source: 'embedded' | 'sibling' | 'lrclib' | 'none';
+  /**
+   * 交给歌词时间轴解析器的原始文本
+   */
   text: string;
+  /**
+   * 可以向用户展示的匹配说明或未命中原因
+   */
   message: string;
 }
+
+/**
+ * 通过工程与音轨的组合标识访问本地音频，避免跨进程传递可自由读取的路径。
+ */
 export interface MusicAudioAssetRef {
+  /**
+   * 音频所属的工程标识
+   */
   projectId: string;
+  /**
+   * 工程内的音轨标识，不接受任意文件路径
+   */
   audioId: string;
 }
 
@@ -206,9 +250,21 @@ export interface MusicAudioAssetRef {
  * 选择音频时优先从本机文件复制，同时获取同目录歌词与封面。
  */
 export interface ImportMusicAudioInput {
+  /**
+   * 接收该音轨的工程标识
+   */
   projectId: string;
+  /**
+   * 源文件名称，用于识别音频格式并展示
+   */
   fileName: string;
+  /**
+   * 桌面端选定的源文件位置，导入时由主进程校验
+   */
   sourcePath?: string;
+  /**
+   * 无法提供源路径时传递的音频二进制数据
+   */
   bytes?: Uint8Array;
 }
 
@@ -216,14 +272,65 @@ export interface ImportMusicAudioInput {
  * 工坊受控媒体桥接，仅返回展示用文件名和项目范围内的资源编号。
  */
 export interface MusicAssetsAPI {
-  importAudioAsset(input: ImportMusicAudioInput): Promise<{ audioId: string; fileName: string }>;
-  readAudioFile(input: MusicAudioAssetRef): Promise<{ fileName: string; data: Uint8Array }>;
+  /**
+   * 导入音频并返回工程内可持久化的音轨标识
+   */
+  importAudioAsset(input: ImportMusicAudioInput): Promise<{
+    /**
+     * 新导入音轨的受控标识
+     */
+    audioId: string;
+    /**
+     * 导入后供界面展示的音频名称
+     */
+    fileName: string;
+  }>;
+  /**
+   * 校验工程归属后读取音频内容，供解码与波形分析
+   */
+  readAudioFile(input: MusicAudioAssetRef): Promise<{
+    /**
+     * 当前读取的音频文件名
+     */
+    fileName: string;
+    /**
+     * 可供音频解码的原始字节
+     */
+    data: Uint8Array;
+  }>;
+  /**
+   * 按本地优先策略解析歌词，联网受用户选项控制
+   */
   resolveLyrics(input: MusicLyricQuery): Promise<MusicLyricResult>;
+  /**
+   * 校验并规范化图片，返回受控资产摘要
+   */
   importImageAsset(input: ImportMusicImageAssetInput): Promise<MusicProjectImageAssetSummary>;
+  /**
+   * 按归属和标识读取图片供舞台解码
+   */
   readImageAsset(input: ReadMusicImageAssetInput): Promise<LocalImageBinaryPayload>;
+  /**
+   * 列出指定工程中已导入的图片元数据
+   */
   listImageAssets(projectId: string): Promise<MusicProjectImageAssetSummary[]>;
+  /**
+   * 根据工程音轨或曲目信息查找可用封面
+   */
   resolveCover(
-    input: Omit<ResolveMusicCoverInput, 'localPath'> & { projectId: string; audioId?: string }
+    input: Omit<ResolveMusicCoverInput, 'localPath'> & {
+      /**
+       * 发起封面查询的工程标识
+       */
+      projectId: string;
+      /**
+       * 提取内嵌封面的音轨标识
+       */
+      audioId?: string;
+    }
   ): Promise<ResolvedMusicCoverResult>;
+  /**
+   * 按用户输入的关键词查询可用封面候选
+   */
   searchCover(input: SearchMusicCoverInput): Promise<ResolvedMusicCoverResult>;
 }

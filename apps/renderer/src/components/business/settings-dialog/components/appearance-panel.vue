@@ -1,31 +1,3 @@
-<script setup lang="ts">
-import { THEME_ACCENT_PRESETS } from '@prismreel/shared';
-import type { ThemeMode, ThemeAccent } from '@prismreel/shared';
-import { useThemeStore } from '@/stores';
-import type { SegmentedOption } from '@/types';
-
-const themeStore = useThemeStore();
-const { mode, accent } = storeToRefs(themeStore);
-const { setMode, setAccent } = themeStore;
-
-const themeOptions: readonly SegmentedOption<ThemeMode>[] = [
-  { value: 'light', label: '浅色美术纸' },
-  { value: 'dark', label: '深色暗房' },
-];
-
-const activeAccentPreset = computed(() => {
-  return THEME_ACCENT_PRESETS.find((item) => item.id === accent.value) ?? THEME_ACCENT_PRESETS[0]!;
-});
-
-const handleSelectMode = (targetMode: ThemeMode, event: MouseEvent | KeyboardEvent): void => {
-  setMode(targetMode, event);
-};
-
-const handleSelectAccent = (targetAccent: ThemeAccent): void => {
-  setAccent(targetAccent);
-};
-</script>
-
 <template>
   <section class="appearance-panel" aria-labelledby="settings-appearance-title">
     <header class="appearance-panel__header">
@@ -130,5 +102,33 @@ const handleSelectAccent = (targetAccent: ThemeAccent): void => {
     </div>
   </section>
 </template>
+
+<script setup lang="ts">
+import { THEME_ACCENT_PRESETS } from '@prismreel/shared';
+import type { ThemeMode, ThemeAccent } from '@prismreel/shared';
+import { useThemeStore } from '@/stores';
+import type { SegmentedOption } from '@/types';
+
+const themeStore = useThemeStore();
+const { mode, accent } = storeToRefs(themeStore);
+const { setMode, setAccent } = themeStore;
+
+const themeOptions: readonly SegmentedOption<ThemeMode>[] = [
+  { value: 'light', label: '浅色美术纸' },
+  { value: 'dark', label: '深色暗房' },
+];
+
+const activeAccentPreset = computed(() => {
+  return THEME_ACCENT_PRESETS.find((item) => item.id === accent.value) ?? THEME_ACCENT_PRESETS[0]!;
+});
+
+const handleSelectMode = (targetMode: ThemeMode, event: MouseEvent | KeyboardEvent): void => {
+  setMode(targetMode, event);
+};
+
+const handleSelectAccent = (targetAccent: ThemeAccent): void => {
+  setAccent(targetAccent);
+};
+</script>
 
 <style lang="scss" src="./appearance-panel.scss" scoped></style>

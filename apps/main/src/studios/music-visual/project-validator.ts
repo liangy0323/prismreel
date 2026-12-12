@@ -40,6 +40,9 @@ export const checkText = (value: string, max: number, empty = false): string => 
   return value;
 };
 
+/**
+ * 校验工程画幅是否为支持的横屏、竖屏或方形比例。
+ */
 export const checkAspect = (value: AspectRatio): AspectRatio => {
   if (!['16:9', '9:16', '1:1'].includes(value)) invalid('画幅');
   return value;

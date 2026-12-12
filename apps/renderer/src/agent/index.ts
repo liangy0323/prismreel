@@ -1,3 +1,2 @@
-export { requestTurn } from './agent-client';
-export type { AgentStreamEvent } from './agent-client';
-export { runAgentTurn } from './agent-turn-runner';
+export * from './modules/agent-client';
+export * from './modules/agent-turn-runner';

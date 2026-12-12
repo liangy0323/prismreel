@@ -1,20 +1,16 @@
 import { MAIN_DEFAULT_HEIGHT, MAIN_DEFAULT_WIDTH, MAIN_MIN_HEIGHT, MAIN_MIN_WIDTH } from '@/constants';
+import type { WindowArea, WindowPlacement } from '@/types';
 
-interface Area {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-const validArea = (value: unknown): value is Area & { maximized?: boolean } => {
+const validArea = (value: unknown): value is WindowArea & { maximized?: boolean } => {
   if (!value || typeof value !== 'object') return false;
-  const area = value as Area;
+  const area = value as WindowArea;
   return [area.x, area.y, area.width, area.height].every(Number.isSafeInteger) && area.width > 0 && area.height > 0;
 };
 
-/** 将保存的窗口放回与它重叠最多的屏幕，缺失的副屏回退到主屏。坐标均为 DIP。 */
-export const restoreWindowPlacement = (value: unknown, primary: Area, areas: Area[]) => {
+/**
+ * 将保存的窗口放回与它重叠最多的屏幕，缺失的副屏回退到主屏。坐标均为 DIP。
+ */
+export const restoreWindowPlacement = (value: unknown, primary: WindowArea, areas: WindowArea[]): WindowPlacement => {
   const saved = validArea(value) ? value : undefined;
   let display = primary;
   let overlap = 0;

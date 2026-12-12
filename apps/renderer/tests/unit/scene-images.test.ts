@@ -1,7 +1,9 @@
 import { expect, it } from '@rstest/core';
 import { DEFAULT_MUSIC_VISUAL_SCENE, DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS } from '@prismreel/shared';
-import type { ForegroundOverlayContext, ShaderTransitionSpec } from '../../src/types';
+
 import { createSceneImages } from '../../src/views/music-visual/domain/scene-images';
+import type { ForegroundOverlayContext, ShaderTransitionSpec } from '../../src/types';
+
 it('双图转场分别绑定前后素材，旧解码结果不会覆盖后一次切换', async () => {
   const scene = (assetId: string) => ({
     ...DEFAULT_MUSIC_VISUAL_SCENE,

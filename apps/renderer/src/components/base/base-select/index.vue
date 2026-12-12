@@ -1,10 +1,134 @@
+<template>
+  <div
+    ref="triggerWrapRef"
+    class="base-select"
+    :class="[
+      `base-select--${props.size}`,
+      `base-select--${props.variant}`,
+      {
+        'base-select--open': isOpen,
+        'base-select--disabled': props.disabled,
+      },
+    ]"
+  >
+    <div
+      ref="triggerRef"
+      class="base-select__trigger"
+      role="combobox"
+      :tabindex="props.disabled ? -1 : 0"
+      :aria-expanded="isOpen"
+      :aria-controls="listboxId"
+      :aria-disabled="props.disabled"
+      @click="handleToggle"
+      @keydown="handleTriggerKeydown"
+    >
+      <span class="base-select__value" :class="{ 'base-select__value--placeholder': !selectedOption }">
+        <slot v-if="selectedOption" name="selected" :option="selectedOption">
+          {{ selectedOption.label }}
+        </slot>
+        <template v-else>{{ props.placeholder }}</template>
+      </span>
+
+      <span class="base-select__suffix">
+        <span
+          v-if="showClearButton"
+          class="base-select__clear"
+          role="button"
+          tabindex="-1"
+          aria-label="清空已选项"
+          @click.stop="handleClear"
+        >
+          <base-icon icon="X" :size="13" aria-hidden="true" />
+        </span>
+        <base-icon
+          v-else
+          icon="ChevronDown"
+          :size="14"
+          class="base-select__arrow"
+          :class="{ 'base-select__arrow--open': isOpen }"
+          aria-hidden="true"
+        />
+      </span>
+    </div>
+
+    <teleport to="body">
+      <transition name="base-select-fade">
+        <div
+          v-if="isOpen"
+          :id="listboxId"
+          ref="dropdownRef"
+          class="base-select-dropdown"
+          :class="{ 'base-select-dropdown--upward': isOpenUpward }"
+          role="listbox"
+          :style="dropdownStyle"
+        >
+          <div v-if="props.filterable" class="base-select-dropdown__search">
+            <base-icon icon="Search" :size="13" class="base-select-dropdown__search-icon" aria-hidden="true" />
+            <input
+              ref="searchInputRef"
+              v-model="keyword"
+              type="text"
+              class="base-select-dropdown__search-input"
+              :placeholder="props.filterPlaceholder"
+              @keydown="handleTriggerKeydown"
+            />
+          </div>
+
+          <base-scrollbar ref="scrollbarRef" :max-height="props.maxHeight">
+            <div class="base-select-dropdown__list">
+              <template v-if="filteredOptions.length > 0">
+                <div
+                  v-for="(option, index) in filteredOptions"
+                  :key="String(option.value)"
+                  role="option"
+                  class="base-select-dropdown__option"
+                  :aria-selected="isSelected(option)"
+                  :aria-disabled="option.disabled || undefined"
+                  :class="{
+                    'base-select-dropdown__option--selected': isSelected(option),
+                    'base-select-dropdown__option--hovered': index === activeIndex,
+                    'base-select-dropdown__option--disabled': option.disabled,
+                  }"
+                  @mouseenter="activeIndex = index"
+                  @click="handleSelect(option)"
+                >
+                  <span class="base-select-dropdown__option-main">
+                    <slot name="option" :option="option" :selected="isSelected(option)">
+                      <span class="base-select-dropdown__option-label">{{ option.label }}</span>
+                      <span v-if="option.description" class="base-select-dropdown__option-desc">
+                        {{ option.description }}
+                      </span>
+                    </slot>
+                  </span>
+                  <base-icon
+                    v-if="isSelected(option)"
+                    icon="Check"
+                    :size="14"
+                    class="base-select-dropdown__check"
+                    aria-hidden="true"
+                  />
+                </div>
+              </template>
+              <div v-else class="base-select-dropdown__empty">
+                <slot name="empty" :close="closeDropdown">{{ props.emptyText }}</slot>
+              </div>
+            </div>
+          </base-scrollbar>
+
+          <div v-if="$slots.footer" class="base-select-dropdown__footer">
+            <slot name="footer" :close="closeDropdown" />
+          </div>
+        </div>
+      </transition>
+    </teleport>
+  </div>
+</template>
+
 <script setup lang="ts">
 import type { CSSProperties } from 'vue';
 
 import type BaseScrollbar from '@/components/base/base-scrollbar/index.vue';
-import { useClickOutside } from '@/composables/use-click-outside';
-import { useEscapeStack } from '@/composables/use-escape-stack';
-import { useZIndex } from '@/composables/use-z-index';
+import { useClickOutside, useEscapeStack, useZIndex } from '@/composables';
 import type { SelectOption, SelectValue } from '@/types';
 
 const modelValue = defineModel<SelectValue>({ default: null });
@@ -86,8 +210,17 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 interface Emits {
+  /**
+   * 选中值发生变化
+   */
   change: [value: SelectValue, option: SelectOption | null];
+  /**
+   * 清空当前选择
+   */
   clear: [];
+  /**
+   * 下拉层可见状态变化
+   */
   visibleChange: [visible: boolean];
 }
 
@@ -322,131 +455,5 @@ defineExpose({
   focus,
 });
 </script>
-
-<template>
-  <div
-    ref="triggerWrapRef"
-    class="base-select"
-    :class="[
-      `base-select--${props.size}`,
-      `base-select--${props.variant}`,
-      {
-        'base-select--open': isOpen,
-        'base-select--disabled': props.disabled,
-      },
-    ]"
-  >
-    <div
-      ref="triggerRef"
-      class="base-select__trigger"
-      role="combobox"
-      :tabindex="props.disabled ? -1 : 0"
-      :aria-expanded="isOpen"
-      :aria-controls="listboxId"
-      :aria-disabled="props.disabled"
-      @click="handleToggle"
-      @keydown="handleTriggerKeydown"
-    >
-      <span class="base-select__value" :class="{ 'base-select__value--placeholder': !selectedOption }">
-        <slot v-if="selectedOption" name="selected" :option="selectedOption">
-          {{ selectedOption.label }}
-        </slot>
-        <template v-else>{{ props.placeholder }}</template>
-      </span>
-
-      <span class="base-select__suffix">
-        <span
-          v-if="showClearButton"
-          class="base-select__clear"
-          role="button"
-          tabindex="-1"
-          aria-label="清空已选项"
-          @click.stop="handleClear"
-        >
-          <base-icon icon="X" :size="13" aria-hidden="true" />
-        </span>
-        <base-icon
-          v-else
-          icon="ChevronDown"
-          :size="14"
-          class="base-select__arrow"
-          :class="{ 'base-select__arrow--open': isOpen }"
-          aria-hidden="true"
-        />
-      </span>
-    </div>
-
-    <teleport to="body">
-      <transition name="base-select-fade">
-        <div
-          v-if="isOpen"
-          :id="listboxId"
-          ref="dropdownRef"
-          class="base-select-dropdown"
-          :class="{ 'base-select-dropdown--upward': isOpenUpward }"
-          role="listbox"
-          :style="dropdownStyle"
-        >
-          <div v-if="props.filterable" class="base-select-dropdown__search">
-            <base-icon icon="Search" :size="13" class="base-select-dropdown__search-icon" aria-hidden="true" />
-            <input
-              ref="searchInputRef"
-              v-model="keyword"
-              type="text"
-              class="base-select-dropdown__search-input"
-              :placeholder="props.filterPlaceholder"
-              @keydown="handleTriggerKeydown"
-            />
-          </div>
-
-          <base-scrollbar ref="scrollbarRef" :max-height="props.maxHeight">
-            <div class="base-select-dropdown__list">
-              <template v-if="filteredOptions.length > 0">
-                <div
-                  v-for="(option, index) in filteredOptions"
-                  :key="String(option.value)"
-                  role="option"
-                  class="base-select-dropdown__option"
-                  :aria-selected="isSelected(option)"
-                  :aria-disabled="option.disabled || undefined"
-                  :class="{
-                    'base-select-dropdown__option--selected': isSelected(option),
-                    'base-select-dropdown__option--hovered': index === activeIndex,
-                    'base-select-dropdown__option--disabled': option.disabled,
-                  }"
-                  @mouseenter="activeIndex = index"
-                  @click="handleSelect(option)"
-                >
-                  <span class="base-select-dropdown__option-main">
-                    <slot name="option" :option="option" :selected="isSelected(option)">
-                      <span class="base-select-dropdown__option-label">{{ option.label }}</span>
-                      <span v-if="option.description" class="base-select-dropdown__option-desc">
-                        {{ option.description }}
-                      </span>
-                    </slot>
-                  </span>
-                  <base-icon
-                    v-if="isSelected(option)"
-                    icon="Check"
-                    :size="14"
-                    class="base-select-dropdown__check"
-                    aria-hidden="true"
-                  />
-                </div>
-              </template>
-              <div v-else class="base-select-dropdown__empty">
-                <slot name="empty" :close="closeDropdown">{{ props.emptyText }}</slot>
-              </div>
-            </div>
-          </base-scrollbar>
-
-          <div v-if="$slots.footer" class="base-select-dropdown__footer">
-            <slot name="footer" :close="closeDropdown" />
-          </div>
-        </div>
-      </transition>
-    </teleport>
-  </div>
-</template>
 
 <style lang="scss" src="./index.scss" scoped></style>

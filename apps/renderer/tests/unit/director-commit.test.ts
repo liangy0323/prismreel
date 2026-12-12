@@ -3,11 +3,11 @@ import { createSSRApp, ref } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { createPinia } from 'pinia';
 import type { CommitMusicDirectorTurnInput, StudioTurnResult } from '@prismreel/shared';
-import { requestTurn } from '../../src/agent/agent-client';
+import { requestTurn } from '../../src/agent';
 import { createDefaultStageParams } from '../../src/data/music-inspirations';
 import { useMusicDirector } from '../../src/views/music-visual/composables/use-music-director';
 
-rs.mock('../../src/agent/agent-client', () => ({ requestTurn: rs.fn() }));
+rs.mock('../../src/agent/modules/agent-client', () => ({ requestTurn: rs.fn() }));
 
 const deferred = <T>() => {
   let resolve!: (value: T) => void;

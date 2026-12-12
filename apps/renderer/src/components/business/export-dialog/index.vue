@@ -1,255 +1,3 @@
-<script setup lang="ts">
-import type { AspectRatio } from '@/layouts/types';
-import { toast } from '@/composables/use-toast';
-import { getElectronApi } from '@/utils';
-import { useSettingsStore } from '@/stores';
-import type { ExportCapabilities, ExportQualityPreset, ExportResolutionPreset } from '@prismreel/shared';
-import type {
-  ExportDialogAudioSummary,
-  ExportDialogStartPayload,
-  ExportDialogStatus,
-  ExportProgressSnapshot,
-  ExportRunResult,
-  SegmentedOption,
-} from '@/types';
-
-interface Props {
-  /**
-   * 当前工程画面比例
-   */
-  aspectRatio: AspectRatio;
-
-  /**
-   * 当前绑定音轨的裁剪与混流摘要，未导音频时为空
-   */
-  audio?: ExportDialogAudioSummary;
-
-  /**
-   * 默认建议导出文件名
-   */
-  suggestedFileName: string;
-
-  /**
-   * 导出弹窗状态机
-   */
-  status: ExportDialogStatus;
-
-  /**
-   * 导出中进度快照
-   */
-  progress: ExportProgressSnapshot | null;
-
-  /**
-   * 导出完成后的成片结果
-   */
-  result: ExportRunResult | null;
-
-  /**
-   * 导出异常提示文案
-   */
-  errorMessage?: string;
-}
-
-interface Emits {
-  start: [payload: ExportDialogStartPayload];
-  cancel: [];
-  reset: [];
-}
-
-const visible = defineModel<boolean>({ default: false });
-const props = withDefaults(defineProps<Props>(), {
-  audio: undefined,
-  errorMessage: '',
-});
-const emits = defineEmits<Emits>();
-
-const settingsStore = useSettingsStore();
-const { exportDirectory } = storeToRefs(settingsStore);
-
-const selectedResolution = ref<ExportResolutionPreset>('1080p');
-const selectedFps = ref<30 | 60>(30);
-const selectedQuality = ref<ExportQualityPreset>('high');
-const preferHardwareEncoder = ref(true);
-const noAudioDurationSec = ref(15);
-const customOutputPath = ref('');
-watch([visible, () => props.suggestedFileName, () => props.aspectRatio], () => {
-  customOutputPath.value = '';
-});
-const exportApi = getElectronApi()?.export;
-const capabilities = shallowRef<ExportCapabilities>();
-const isProbing = ref(false);
-const hasHardware = computed(() => Boolean(capabilities.value?.preferredEncoder.isHardware));
-let probeRevision = 0;
-watch(visible, async (open) => {
-  const revision = ++probeRevision;
-  if (!open || !exportApi) {
-    isProbing.value = false;
-    return;
-  }
-  isProbing.value = true;
-  try {
-    const [result] = await Promise.all([exportApi.getCapabilities(), settingsStore.loadExportDirectory()]);
-    if (revision !== probeRevision) return;
-    capabilities.value = result;
-    preferHardwareEncoder.value = result.preferredEncoder.isHardware;
-  } catch {
-    if (revision !== probeRevision) return;
-    capabilities.value = undefined;
-    preferHardwareEncoder.value = false;
-    toast.warning('无法探测本机编码器。');
-  } finally {
-    if (revision === probeRevision) isProbing.value = false;
-  }
-});
-onBeforeUnmount(() => {
-  probeRevision += 1;
-});
-
-const resolutionOptions: readonly SegmentedOption<ExportResolutionPreset>[] = [
-  { value: '1080p', label: '1080p 高清', description: '推荐发布画质' },
-  { value: '720p', label: '720p 极速', description: '预览与轻量出片' },
-];
-
-const fpsOptions: readonly SegmentedOption<30 | 60>[] = [
-  { value: 30, label: '30 fps', description: '推荐 · 2× 编码' },
-  { value: 60, label: '60 fps', description: '丝滑高刷' },
-];
-
-const qualityOptions: readonly SegmentedOption<ExportQualityPreset>[] = [
-  { value: 'standard', label: '标准' },
-  { value: 'high', label: '高画质' },
-  { value: 'master', label: '母带级' },
-];
-
-const noAudioDurationOptions: readonly SegmentedOption<number>[] = [
-  { value: 5, label: '5 秒' },
-  { value: 15, label: '15 秒' },
-  { value: 30, label: '30 秒' },
-];
-
-const isExporting = computed(() => props.status === 'exporting');
-
-const dialogTitle = computed(() => {
-  if (props.status === 'exporting') return '正在导出高清 MP4';
-  if (props.status === 'done') return '高清 MP4 导出完成';
-  return '导出无水印 MP4';
-});
-
-const resolvedDims = computed(() => {
-  const shortEdge = selectedResolution.value === '1080p' ? 1080 : 720;
-  const longEdge = selectedResolution.value === '1080p' ? 1920 : 1280;
-  if (props.aspectRatio === '9:16') {
-    return { width: shortEdge, height: longEdge };
-  }
-  if (props.aspectRatio === '1:1') {
-    return { width: shortEdge, height: shortEdge };
-  }
-  return { width: longEdge, height: shortEdge };
-});
-
-const effectiveDurationSec = computed(() => props.audio?.durationSec ?? noAudioDurationSec.value);
-
-const estimatedTotalFrames = computed(() => Math.max(1, Math.round(effectiveDurationSec.value * selectedFps.value)));
-
-const estimatedSizeLabel = computed(() => {
-  const is60 = selectedFps.value === 60;
-  const videoKbps =
-    selectedQuality.value === 'master'
-      ? is60
-        ? 18_000
-        : 14_000
-      : selectedQuality.value === 'standard'
-        ? is60
-          ? 6_000
-          : 4_500
-        : is60
-          ? 11_000
-          : 8_000;
-  const totalKbps = videoKbps + (props.audio ? 192 : 0);
-  const estMb = Math.max(1, (totalKbps * effectiveDurationSec.value) / 8 / 1024);
-  return `预计约 ${estMb >= 10 ? Math.round(estMb) : estMb.toFixed(1)} MB`;
-});
-
-const clipRangeLabel = computed(() => {
-  if (props.audio) return props.audio.rangeLabel;
-  const secs = String(noAudioDurationSec.value).padStart(2, '0');
-  return `00:00 — 00:${secs}（共 ${noAudioDurationSec.value}s）`;
-});
-
-const audioSummaryLabel = computed(() => props.audio?.summaryLabel ?? '无音频（纯动态画面）');
-
-const defaultPathPlaceholder = computed(() => {
-  const dir = exportDirectory.value;
-  const separator = dir.includes('\\') ? '\\' : '/';
-  return dir ? dir.replace(/[\\/]+$/, '') + separator + props.suggestedFileName : props.suggestedFileName;
-});
-const accelStatusLabel = computed(() => {
-  if (isProbing.value) return '正在探测本机编码器…';
-  if (!exportApi) return '在桌面端查看本机编码能力';
-  if (!capabilities.value) return '编码能力暂不可用';
-  return hasHardware.value && preferHardwareEncoder.value
-    ? capabilities.value.preferredEncoder.label
-    : 'CPU 软件编码 · libx264';
-});
-
-const progressPercent = computed(() => props.progress?.percent ?? 0);
-const formattedPercent = computed(() => `${progressPercent.value.toFixed(1)}%`);
-
-const phaseStatusText = computed(() => {
-  const phase = props.progress?.phase;
-  if (phase === 'preparing-audio') return '正在离线混流音频并应用首尾淡入淡出…';
-  if (phase === 'finalizing') return '正在封装 MP4 与写入 faststart 快启索引…';
-  return '正在逐帧写入本地 FFmpeg 编码管道…';
-});
-
-const etaLabel = computed(() => {
-  const eta = props.progress?.etaSec;
-  if (eta === null || eta === undefined || !Number.isFinite(eta)) return '测算中…';
-  if (eta < 1) return '即将完成';
-  if (eta < 60) return `约 ${Math.ceil(eta)} 秒`;
-  const mins = Math.floor(eta / 60);
-  const secs = Math.ceil(eta % 60);
-  return `约 ${mins} 分 ${secs} 秒`;
-});
-
-const formatBytes = (bytes: number): string => {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-};
-
-const handlePickPath = async (): Promise<void> => {
-  if (!exportApi) {
-    toast.info('请在桌面端选择保存路径。');
-    return;
-  }
-  try {
-    const result = await exportApi.pickSavePath({ suggestedFileName: props.suggestedFileName });
-    if (!result.canceled && result.filePath) customOutputPath.value = result.filePath;
-  } catch {
-    toast.error('无法选择保存路径。');
-  }
-};
-const handleReveal = async (outputPath: string): Promise<void> => {
-  if (!(await exportApi?.revealFile(outputPath).catch(() => false))) toast.warning('无法定位导出文件。');
-};
-
-const handleOpenExportSettings = (): void => {
-  settingsStore.openSettings('export');
-};
-
-const handleConfirmStart = (): void => {
-  emits('start', {
-    resolution: selectedResolution.value,
-    fps: selectedFps.value,
-    quality: selectedQuality.value,
-    preferHardwareEncoder: hasHardware.value && preferHardwareEncoder.value,
-    outputPath: customOutputPath.value.trim() || undefined,
-    noAudioDurationSec: noAudioDurationSec.value,
-  });
-};
-</script>
-
 <template>
   <base-dialog
     v-model="visible"
@@ -478,5 +226,266 @@ const handleConfirmStart = (): void => {
     </template>
   </base-dialog>
 </template>
+
+<script setup lang="ts">
+import { toast } from '@/composables';
+import { getElectronApi } from '@/utils';
+import { useSettingsStore } from '@/stores';
+import type { ExportCapabilities, ExportQualityPreset, ExportResolutionPreset } from '@prismreel/shared';
+import type {
+  AspectRatio,
+  ExportDialogAudioSummary,
+  ExportDialogStartPayload,
+  ExportDialogStatus,
+  ExportProgressSnapshot,
+  ExportRunResult,
+  SegmentedOption,
+} from '@/types';
+
+interface Props {
+  /**
+   * 当前工程画面比例
+   */
+  aspectRatio: AspectRatio;
+
+  /**
+   * 当前绑定音轨的裁剪与混流摘要，未导音频时为空
+   */
+  audio?: ExportDialogAudioSummary;
+
+  /**
+   * 默认建议导出文件名
+   */
+  suggestedFileName: string;
+
+  /**
+   * 导出弹窗状态机
+   */
+  status: ExportDialogStatus;
+
+  /**
+   * 导出中进度快照
+   */
+  progress: ExportProgressSnapshot | null;
+
+  /**
+   * 导出完成后的成片结果
+   */
+  result: ExportRunResult | null;
+
+  /**
+   * 导出异常提示文案
+   */
+  errorMessage?: string;
+}
+
+interface Emits {
+  /**
+   * 按选定参数启动导出
+   */
+  start: [payload: ExportDialogStartPayload];
+  /**
+   * 中止本次导出
+   */
+  cancel: [];
+  /**
+   * 返回导出设置
+   */
+  reset: [];
+}
+
+const visible = defineModel<boolean>({ default: false });
+const props = withDefaults(defineProps<Props>(), {
+  audio: undefined,
+  errorMessage: '',
+});
+const emits = defineEmits<Emits>();
+
+const settingsStore = useSettingsStore();
+const { exportDirectory } = storeToRefs(settingsStore);
+
+const selectedResolution = ref<ExportResolutionPreset>('1080p');
+const selectedFps = ref<30 | 60>(30);
+const selectedQuality = ref<ExportQualityPreset>('high');
+const preferHardwareEncoder = ref(true);
+const noAudioDurationSec = ref(15);
+const customOutputPath = ref('');
+watch([visible, () => props.suggestedFileName, () => props.aspectRatio], () => {
+  customOutputPath.value = '';
+});
+const exportApi = getElectronApi()?.export;
+const capabilities = shallowRef<ExportCapabilities>();
+const isProbing = ref(false);
+const hasHardware = computed(() => Boolean(capabilities.value?.preferredEncoder.isHardware));
+let probeRevision = 0;
+watch(visible, async (open) => {
+  const revision = ++probeRevision;
+  if (!open || !exportApi) {
+    isProbing.value = false;
+    return;
+  }
+  isProbing.value = true;
+  try {
+    const [result] = await Promise.all([exportApi.getCapabilities(), settingsStore.loadExportDirectory()]);
+    if (revision !== probeRevision) return;
+    capabilities.value = result;
+    preferHardwareEncoder.value = result.preferredEncoder.isHardware;
+  } catch {
+    if (revision !== probeRevision) return;
+    capabilities.value = undefined;
+    preferHardwareEncoder.value = false;
+    toast.warning('无法探测本机编码器。');
+  } finally {
+    if (revision === probeRevision) isProbing.value = false;
+  }
+});
+onBeforeUnmount(() => {
+  probeRevision += 1;
+});
+
+const resolutionOptions: readonly SegmentedOption<ExportResolutionPreset>[] = [
+  { value: '1080p', label: '1080p 高清', description: '推荐发布画质' },
+  { value: '720p', label: '720p 极速', description: '预览与轻量出片' },
+];
+
+const fpsOptions: readonly SegmentedOption<30 | 60>[] = [
+  { value: 30, label: '30 fps', description: '推荐 · 2× 编码' },
+  { value: 60, label: '60 fps', description: '丝滑高刷' },
+];
+
+const qualityOptions: readonly SegmentedOption<ExportQualityPreset>[] = [
+  { value: 'standard', label: '标准' },
+  { value: 'high', label: '高画质' },
+  { value: 'master', label: '母带级' },
+];
+
+const noAudioDurationOptions: readonly SegmentedOption<number>[] = [
+  { value: 5, label: '5 秒' },
+  { value: 15, label: '15 秒' },
+  { value: 30, label: '30 秒' },
+];
+
+const isExporting = computed(() => props.status === 'exporting');
+
+const dialogTitle = computed(() => {
+  if (props.status === 'exporting') return '正在导出高清 MP4';
+  if (props.status === 'done') return '高清 MP4 导出完成';
+  return '导出无水印 MP4';
+});
+
+const resolvedDims = computed(() => {
+  const shortEdge = selectedResolution.value === '1080p' ? 1080 : 720;
+  const longEdge = selectedResolution.value === '1080p' ? 1920 : 1280;
+  if (props.aspectRatio === '9:16') {
+    return { width: shortEdge, height: longEdge };
+  }
+  if (props.aspectRatio === '1:1') {
+    return { width: shortEdge, height: shortEdge };
+  }
+  return { width: longEdge, height: shortEdge };
+});
+
+const effectiveDurationSec = computed(() => props.audio?.durationSec ?? noAudioDurationSec.value);
+
+const estimatedTotalFrames = computed(() => Math.max(1, Math.round(effectiveDurationSec.value * selectedFps.value)));
+
+const estimatedSizeLabel = computed(() => {
+  const is60 = selectedFps.value === 60;
+  const videoKbps =
+    selectedQuality.value === 'master'
+      ? is60
+        ? 18_000
+        : 14_000
+      : selectedQuality.value === 'standard'
+        ? is60
+          ? 6_000
+          : 4_500
+        : is60
+          ? 11_000
+          : 8_000;
+  const totalKbps = videoKbps + (props.audio ? 192 : 0);
+  const estMb = Math.max(1, (totalKbps * effectiveDurationSec.value) / 8 / 1024);
+  return `预计约 ${estMb >= 10 ? Math.round(estMb) : estMb.toFixed(1)} MB`;
+});
+
+const clipRangeLabel = computed(() => {
+  if (props.audio) return props.audio.rangeLabel;
+  const secs = String(noAudioDurationSec.value).padStart(2, '0');
+  return `00:00 — 00:${secs}（共 ${noAudioDurationSec.value}s）`;
+});
+
+const audioSummaryLabel = computed(() => props.audio?.summaryLabel ?? '无音频（纯动态画面）');
+
+const defaultPathPlaceholder = computed(() => {
+  const dir = exportDirectory.value;
+  const separator = dir.includes('\\') ? '\\' : '/';
+  return dir ? dir.replace(/[\\/]+$/, '') + separator + props.suggestedFileName : props.suggestedFileName;
+});
+const accelStatusLabel = computed(() => {
+  if (isProbing.value) return '正在探测本机编码器…';
+  if (!exportApi) return '在桌面端查看本机编码能力';
+  if (!capabilities.value) return '编码能力暂不可用';
+  return hasHardware.value && preferHardwareEncoder.value
+    ? capabilities.value.preferredEncoder.label
+    : 'CPU 软件编码 · libx264';
+});
+
+const progressPercent = computed(() => props.progress?.percent ?? 0);
+const formattedPercent = computed(() => `${progressPercent.value.toFixed(1)}%`);
+
+const phaseStatusText = computed(() => {
+  const phase = props.progress?.phase;
+  if (phase === 'preparing-audio') return '正在离线混流音频并应用首尾淡入淡出…';
+  if (phase === 'finalizing') return '正在封装 MP4 与写入 faststart 快启索引…';
+  return '正在逐帧写入本地 FFmpeg 编码管道…';
+});
+
+const etaLabel = computed(() => {
+  const eta = props.progress?.etaSec;
+  if (eta === null || eta === undefined || !Number.isFinite(eta)) return '测算中…';
+  if (eta < 1) return '即将完成';
+  if (eta < 60) return `约 ${Math.ceil(eta)} 秒`;
+  const mins = Math.floor(eta / 60);
+  const secs = Math.ceil(eta % 60);
+  return `约 ${mins} 分 ${secs} 秒`;
+});
+
+const formatBytes = (bytes: number): string => {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+};
+
+const handlePickPath = async (): Promise<void> => {
+  if (!exportApi) {
+    toast.info('请在桌面端选择保存路径。');
+    return;
+  }
+  try {
+    const result = await exportApi.pickSavePath({ suggestedFileName: props.suggestedFileName });
+    if (!result.canceled && result.filePath) customOutputPath.value = result.filePath;
+  } catch {
+    toast.error('无法选择保存路径。');
+  }
+};
+const handleReveal = async (outputPath: string): Promise<void> => {
+  if (!(await exportApi?.revealFile(outputPath).catch(() => false))) toast.warning('无法定位导出文件。');
+};
+
+const handleOpenExportSettings = (): void => {
+  settingsStore.openSettings('export');
+};
+
+const handleConfirmStart = (): void => {
+  emits('start', {
+    resolution: selectedResolution.value,
+    fps: selectedFps.value,
+    quality: selectedQuality.value,
+    preferHardwareEncoder: hasHardware.value && preferHardwareEncoder.value,
+    outputPath: customOutputPath.value.trim() || undefined,
+    noAudioDurationSec: noAudioDurationSec.value,
+  });
+};
+</script>
 
 <style lang="scss" src="./index.scss" scoped></style>

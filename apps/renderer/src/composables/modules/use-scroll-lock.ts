@@ -1,3 +1,4 @@
+import type { ScrollLock } from '@/types';
 import type { MaybeRefOrGetter } from 'vue';
 
 const LOCK_CLASS_NAME = 'prism-scroll-locked';
@@ -50,7 +51,7 @@ const releaseLock = (): void => {
  *
  * @param locked 当前弹层是否请求锁定页面滚动
  */
-export const useScrollLock = (locked: MaybeRefOrGetter<boolean>) => {
+export const useScrollLock = (locked: MaybeRefOrGetter<boolean>): ScrollLock => {
   let isHoldingLock = false;
 
   const unlock = (): void => {

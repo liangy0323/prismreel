@@ -134,6 +134,8 @@ export class ForegroundCanvasRenderer {
       'prism-wave-3d',
       'jiangnan-rain',
       'cassette-deck-3d',
+      'dj-stage-3d',
+      'moon-tide',
       'prism-aurora',
     ].includes(scene.shaderId);
     if (overlay.trackTitle.trim())

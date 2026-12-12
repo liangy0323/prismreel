@@ -1,5 +1,5 @@
-import type { ExtractedEmbeddedCover } from './cover-format';
 import { detectImageMime } from './cover-format';
+import type { ExtractedEmbeddedCover } from '@/types';
 
 /**
  * 读取 ID3v2 synchsafe 28 位整数
@@ -50,6 +50,9 @@ const restoreId3Bytes = (source: Uint8Array) => {
   }
   return bytes.subarray(0, n);
 };
+/**
+ * 从 ID3v2 标签提取内嵌封面，未找到可用图片时返回空值。
+ */
 export const extractId3v2Cover = (input: Uint8Array): ExtractedEmbeddedCover | null => {
   let buf = input;
   if (buf.length < 10 || buf[0] !== 0x49 || buf[1] !== 0x44 || buf[2] !== 0x33) {

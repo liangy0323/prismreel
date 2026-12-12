@@ -1,18 +1,3 @@
-<script setup lang="ts">
-import type { LucideIconName } from '@/components/base/base-icon/icons';
-import { useToast } from '@/composables/use-toast';
-import type { ToastTone } from '@/types';
-
-const { items, dismissToast } = useToast();
-
-const icons: Record<ToastTone, LucideIconName> = {
-  success: 'Check',
-  info: 'Info',
-  warning: 'CircleAlert',
-  error: 'CircleAlert',
-};
-</script>
-
 <template>
   <teleport to="body">
     <transition-group tag="div" name="base-toast-motion" class="base-toast" aria-label="操作通知">
@@ -26,5 +11,19 @@ const icons: Record<ToastTone, LucideIconName> = {
     </transition-group>
   </teleport>
 </template>
+
+<script setup lang="ts">
+import { useToast } from '@/composables';
+import type { LucideIconName, ToastTone } from '@/types';
+
+const { items, dismissToast } = useToast();
+
+const icons: Record<ToastTone, LucideIconName> = {
+  success: 'Check',
+  info: 'Info',
+  warning: 'CircleAlert',
+  error: 'CircleAlert',
+};
+</script>
 
 <style lang="scss" src="./index.scss" scoped></style>

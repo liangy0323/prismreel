@@ -1,8 +1,7 @@
 import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, normalize } from 'node:path';
-
-import type { ResolvePlatformExportDirInput } from '../types/modules/export';
+import type { ResolvePlatformExportDirInput } from '@/types';
 
 export type { ResolvePlatformExportDirInput };
 

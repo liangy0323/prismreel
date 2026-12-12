@@ -9,9 +9,9 @@
 所有颜色、背景、边框、圆角、阴影等 Design Token 统一通过 CSS 变量维护，不在组件内硬编码散落色值：
 
 - 深浅色变量统一维护在 `apps/renderer/src/assets/styles/modules/theme.scss`，由根节点 `data-theme` 和 `color-scheme` 应用，组件复用同一套样式。
-- 组件使用 `--color-primary` 表示品牌图形与选中态。深色为 `#42b883`，浅色为 `#17843a`，键盘焦点通过 `--focus-ring-color` 引用该强调色。
+- 组件使用 `--color-primary` 表示品牌图形与选中态。默认棱镜青在深色下为 `#2dd4bf`，浅色下为 `#0d8a7e`，键盘焦点通过 `--focus-ring-color` 引用该强调色。
 - 语义变量沿用 `--body-bg-color`、`--page-bg-color`、`--header-bg-color`、`--text-color` 等约定。Electron 的窗口底色与 `--body-bg-color` 同步，由渲染端主题单测核对两处值。
-- 主进程保存桌面外观偏好，默认深色。创建窗口前应用偏好，切换时同步更新窗口和渲染端。主题变量供工作台使用，场景色板由渲染契约定义。
+- 主进程保存桌面外观偏好，默认浅色。创建窗口前应用偏好，切换时同步更新窗口和渲染端。主题变量供工作台使用，场景色板由渲染契约定义。
 
 ---
 

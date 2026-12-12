@@ -1,11 +1,10 @@
 import { MAX_COVER_BYTES, detectImageMime, encodeCoverBytesToDataUrl } from './cover-format';
+import type { HttpFetcher } from '@/types';
 
 /**
  * 免 Key 公开封面接口（iTunes / Openverse / Wikimedia Commons）单次网络请求超时时间（毫秒）
  */
 export const COVER_FETCH_TIMEOUT_MS = 9_000;
-
-export type HttpFetcher = (url: string, init: RequestInit) => Promise<Response>;
 
 /**
  * 优先使用 Electron 主进程 `net.fetch`（原生继承系统代理与系统证书），纯 Node 单测环境平滑回退 `globalThis.fetch`

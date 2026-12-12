@@ -55,17 +55,18 @@ FFmpeg 的版本、构建参数、许可证与源码入口随发行包提供。[
 
 ## 音乐视效工作台
 
-第一次使用可以直接在「创作」大厅打开一张灵感卡，添加音频，再进入「精调」。若要从文字生成舞台，在「设置 → 模型与密钥」中配置模型后发送创作指令。桌面界面目前使用简体中文。
+在「创作」大厅点击灵感卡即可实时预览，选好画幅后点「去创作」才会保存工程。进入制作台后可以添加音频并打开「精调」。若要从文字生成舞台，在「设置 → 模型与密钥」中配置模型后发送创作指令。桌面界面目前使用简体中文。
 
-### 1. 五席旗舰舞台与八套流派着色器
+### 1. 六席旗舰舞台与八套流派着色器
 
-| 实机封面                                                                                                          | 舞台              | 画面与声音                                           |
-| ----------------------------------------------------------------------------------------------------------------- | ----------------- | ---------------------------------------------------- |
-| <img alt="3D 复古黑胶唱片机" width="142" src="./apps/renderer/src/assets/images/showcase/demo-vinyl-3d.jpg" />    | 3D 复古黑胶唱片机 | 唱片在胡桃木底座上旋转，低频驱动唱臂与暖金聚光。     |
-| <img alt="流体丝绸极光" width="142" src="./apps/renderer/src/assets/images/showcase/demo-silk-aurora.jpg" />      | 流体丝绸极光      | 半透明绸带随人声和鼓点起伏，在深蓝背景上折射青色光。 |
-| <img alt="3D 棱镜声浪雕塑" width="142" src="./apps/renderer/src/assets/images/showcase/demo-prism-wave.jpg" />    | 3D 棱镜声浪雕塑   | 频谱驱动玻璃声浪同心环，低鼓在地面投下脉动的焦散光。 |
-| <img alt="烟雨江南" width="142" src="./apps/renderer/src/assets/images/showcase/demo-ink-mountain.jpg" />         | 烟雨江南          | 青石拱桥、雨丝与暖灯映入运河，水纹随旋律起伏。       |
-| <img alt="3D 透明复古磁带机" width="142" src="./apps/renderer/src/assets/images/showcase/demo-cassette-3d.jpg" /> | 3D 透明复古磁带机 | 透明机壳露出双卷盘与齿轮，电平灯响应左右声道。       |
+| 实机封面                                                                                                       | 舞台              | 画面与声音                                           |
+| -------------------------------------------------------------------------------------------------------------- | ----------------- | ---------------------------------------------------- |
+| <img alt="3D 复古黑胶唱片机" width="142" src="./apps/renderer/src/assets/images/showcase/demo-vinyl-3d.jpg" /> | 3D 复古黑胶唱片机 | 唱片在胡桃木底座上旋转，低频驱动唱臂与暖金聚光。     |
+| <img alt="流体丝绸极光" width="142" src="./apps/renderer/src/assets/images/showcase/demo-silk-aurora.jpg" />   | 流体丝绸极光      | 半透明绸带随人声和鼓点起伏，在深蓝背景上折射青色光。 |
+| <img alt="3D 棱镜声浪雕塑" width="142" src="./apps/renderer/src/assets/images/showcase/demo-prism-wave.jpg" /> | 3D 棱镜声浪雕塑   | 频谱驱动玻璃声浪同心环，低鼓在地面投下脉动的焦散光。 |
+| <img alt="烟雨江南" width="142" src="./apps/renderer/src/assets/images/showcase/demo-ink-mountain.jpg" />      | 烟雨江南          | 青石拱桥、雨丝与暖灯映入运河，水纹随旋律起伏。       |
+| <img alt="3D DJ 舞台" width="142" src="./apps/renderer/src/assets/images/showcase/demo-dj-stage.jpg" />        | 3D DJ 舞台        | 环形 LED 屏随低音起伏，交错光束扫过 DJ 台和人群。    |
+| <img alt="月海潮汐" width="142" src="./apps/renderer/src/assets/images/showcase/demo-moon-tide.jpg" />         | 月海潮汐          | 暮色山海映着暖月，水面金色波光随节拍起伏。           |
 
 精调面板的流派画廊含八套 WebGL2 着色器。「棱镜极光」与旗舰「流体丝绸极光」共用同一着色器。
 
@@ -194,7 +195,7 @@ pnpm dev
 
 ## 路线图
 
-- [x] 音乐视效工坊。五席旗舰、八套流派、七态声场、同步歌词、可回滚的导演版本与本地高清 MP4 导出。
+- [x] 音乐视效工坊。六席旗舰、八套流派、七态声场、同步歌词、可回滚的导演版本与本地高清 MP4 导出。
 - [x] 三平台发行工作流。构建 Windows x64、macOS arm64 和 macOS x64 产物，并生成 SHA-256 校验清单。
 - [ ] 卡点宣发、数据动态与录屏成片工坊。创作大厅目前标记为「规划中」。
 

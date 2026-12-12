@@ -1,34 +1,3 @@
-<script setup lang="ts">
-import type { DirectorActionTraceRow, LucideIconName } from '@/types';
-
-interface Props {
-  /**
-   * 与本条导演回复绑定的有序宿主动作执行轨迹
-   */
-  items: readonly DirectorActionTraceRow[];
-}
-
-const props = defineProps<Props>();
-const expanded = ref(false);
-
-const resolveItemIcon = (item: DirectorActionTraceRow): LucideIconName => {
-  if (item.icon) return item.icon;
-  if (item.status === 'failed' || item.status === 'rejected') return 'CircleAlert';
-  if (item.status === 'skipped') return 'Info';
-  if (item.tool.includes('image') || item.tool.includes('compress')) return 'Image';
-  if (item.tool.includes('search') || item.tool.includes('asset')) return 'Search';
-  if (item.tool.includes('storyboard')) return 'Clapperboard';
-  if (item.tool.includes('safe_area')) return 'Shield';
-  if (item.tool.includes('verify') || item.tool.includes('pipeline') || item.tool.includes('command')) {
-    return 'Terminal';
-  }
-  if (item.tool.includes('tune') || item.tool.includes('rhythm') || item.tool.includes('post_fx')) {
-    return 'SlidersHorizontal';
-  }
-  return 'Pencil';
-};
-</script>
-
 <template>
   <div v-if="props.items.length > 0" class="director-trace">
     <div
@@ -63,5 +32,36 @@ const resolveItemIcon = (item: DirectorActionTraceRow): LucideIconName => {
     </ul>
   </div>
 </template>
+
+<script setup lang="ts">
+import type { DirectorActionTraceRow, LucideIconName } from '@/types';
+
+interface Props {
+  /**
+   * 与本条导演回复绑定的有序宿主动作执行轨迹
+   */
+  items: readonly DirectorActionTraceRow[];
+}
+
+const props = defineProps<Props>();
+const expanded = ref(false);
+
+const resolveItemIcon = (item: DirectorActionTraceRow): LucideIconName => {
+  if (item.icon) return item.icon;
+  if (item.status === 'failed' || item.status === 'rejected') return 'CircleAlert';
+  if (item.status === 'skipped') return 'Info';
+  if (item.tool.includes('image') || item.tool.includes('compress')) return 'Image';
+  if (item.tool.includes('search') || item.tool.includes('asset')) return 'Search';
+  if (item.tool.includes('storyboard')) return 'Clapperboard';
+  if (item.tool.includes('safe_area')) return 'Shield';
+  if (item.tool.includes('verify') || item.tool.includes('pipeline') || item.tool.includes('command')) {
+    return 'Terminal';
+  }
+  if (item.tool.includes('tune') || item.tool.includes('rhythm') || item.tool.includes('post_fx')) {
+    return 'SlidersHorizontal';
+  }
+  return 'Pencil';
+};
+</script>
 
 <style lang="scss" src="./index.scss" scoped></style>

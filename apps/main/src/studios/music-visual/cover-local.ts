@@ -37,7 +37,9 @@ export const validateLocalAudioPath = (rawPath: unknown): string | null => {
   return normalized;
 };
 
-/** 沿 ISO BMFF 顶层盒长度寻址，仅从磁盘读取包含封面元数据的 moov，不载入 mdat 音轨。 */
+/**
+ * 沿 ISO BMFF 顶层盒长度寻址，仅从磁盘读取包含封面元数据的 moov，不载入 mdat 音轨。
+ */
 const locateMovieMetadata = async (
   handle: FileHandle,
   size: number

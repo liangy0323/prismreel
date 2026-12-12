@@ -6,7 +6,7 @@ import { MUSIC_VISUAL_FLAGSHIPS } from '@prismreel/shared';
 import * as THREE from 'three';
 
 import { hexToRgb01 } from '../webgl/color';
-import type { FlagshipSceneId, FlagshipRenderer, RenderAudioFrame, FlagshipRenderParams } from './types';
+
 import {
   createCassetteTableTexture,
   createCopperCoilMaps,
@@ -15,6 +15,7 @@ import {
   createSpunAluminumMaps,
   createWoundTapeMaps,
 } from './cassette-textures';
+import type { FlagshipRenderParams, FlagshipRenderer, FlagshipSceneId, RenderAudioFrame, RotatingPart } from '@/types';
 
 const VFD_SEGMENTS = 14;
 
@@ -297,13 +298,6 @@ const buildStudioSoftboxEnvMap = (renderer: THREE.WebGLRenderer): THREE.WebGLRen
 
   return envTarget;
 };
-
-interface RotatingPart {
-  object: THREE.Object3D;
-  axis: 'x' | 'z';
-  ratio: number;
-  phaseOffset: number;
-}
 
 /**
  * 3D 透明复古磁带机 — 纯 TS Three.js 工业级微距 PBR 实时舞台渲染器（零外部资产、严格确定性 renderAt(t)）
@@ -1662,7 +1656,9 @@ export class CassetteDeckSceneRenderer implements FlagshipRenderer {
   }
 }
 
-/** 场景专属的电影后期采样曲线，由统一宿主执行一次。 */
+/**
+ * 场景专属的电影后期采样曲线，由统一宿主执行一次。
+ */
 const POST_FRAGMENT_SHADER = `${POST_FX_HEADER}
 vec3 extractHighlight(vec3 col) {
   float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));

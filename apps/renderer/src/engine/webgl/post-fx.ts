@@ -177,6 +177,9 @@ vec3 sampleStage(vec2 p) {
 
 `;
 
+/**
+ * 在最终合成阶段统一应用辉光、色散和颗粒的片元着色器。
+ */
 export const POST_FX_FRAGMENT_SHADER = `${POST_FX_HEADER}
 vec3 extractHighlight(vec3 col) {
   float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));

@@ -4,7 +4,6 @@
   justify-content: space-between;
   height: var(--layout-titlebar-height);
   padding: 0 12px 0 24px;
-  background-color: var(--bg-canvas);
   flex-shrink: 0;
   -webkit-app-region: drag;
 
@@ -96,7 +95,7 @@
 
     &--close:hover {
       background-color: var(--status-danger-solid);
-      color: #ffffff;
+      color: var(--color-danger-contrast);
     }
   }
 }

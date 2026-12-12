@@ -1,10 +1,79 @@
+<template>
+  <teleport to="body">
+    <transition
+      name="base-dialog-fade"
+      @after-enter="handleAfterEnter"
+      @before-leave="handleBeforeLeave"
+      @after-leave="handleAfterLeave"
+    >
+      <div
+        v-if="visible"
+        class="base-dialog__overlay"
+        :class="{ 'base-dialog__overlay--center': props.alignCenter }"
+        :style="{ zIndex: `calc(var(--z-dialog) + ${overlayZIndex})` }"
+        @click="sameTargetEvents.onClick"
+        @mousedown="sameTargetEvents.onMousedown"
+        @mouseup="sameTargetEvents.onMouseup"
+      >
+        <div
+          v-bind="$attrs"
+          class="base-dialog"
+          role="dialog"
+          aria-modal="true"
+          :aria-labelledby="hasHeader ? titleId : undefined"
+          :aria-label="!hasHeader && props.title ? props.title : undefined"
+          :style="dialogStyle"
+          @click.stop
+        >
+          <header v-if="hasHeader" class="base-dialog__header">
+            <slot name="header" :title-id="titleId" :close="handleRequestClose">
+              <h3 :id="titleId" class="base-dialog__title">{{ props.title }}</h3>
+            </slot>
+            <base-button
+              v-if="props.showClose"
+              variant="icon"
+              size="sm"
+              class="base-dialog__close"
+              aria-label="关闭弹窗"
+              @click="handleRequestClose"
+            >
+              <base-icon icon="X" :size="15" aria-hidden="true" />
+            </base-button>
+          </header>
+
+          <base-button
+            v-else-if="props.showClose"
+            variant="icon"
+            size="sm"
+            class="base-dialog__close base-dialog__close--floating"
+            aria-label="关闭弹窗"
+            @click="handleRequestClose"
+          >
+            <base-icon icon="X" :size="15" aria-hidden="true" />
+          </base-button>
+
+          <div v-if="isRendered" class="base-dialog__body" :class="{ 'base-dialog__body--flush': !props.bodyPadding }">
+            <base-scrollbar v-if="props.bodyPadding">
+              <div class="base-dialog__content">
+                <slot :close="handleRequestClose" />
+              </div>
+            </base-scrollbar>
+            <slot v-else :close="handleRequestClose" />
+          </div>
+
+          <footer v-if="$slots.footer" class="base-dialog__footer">
+            <slot name="footer" :close="handleRequestClose" />
+          </footer>
+        </div>
+      </div>
+    </transition>
+  </teleport>
+</template>
+
 <script setup lang="ts">
 import type { CSSProperties } from 'vue';
 
-import { useEscapeStack } from '@/composables/use-escape-stack';
-import { useSameTarget } from '@/composables/use-same-target';
-import { useScrollLock } from '@/composables/use-scroll-lock';
-import { useZIndex } from '@/composables/use-z-index';
+import { useEscapeStack, useSameTarget, useScrollLock, useZIndex } from '@/composables';
 
 defineOptions({ inheritAttrs: false });
 
@@ -88,9 +157,21 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 interface Emits {
+  /**
+   * 开始打开面板
+   */
   open: [];
+  /**
+   * 面板入场动画结束
+   */
   opened: [];
+  /**
+   * 请求关闭面板
+   */
   close: [];
+  /**
+   * 关闭动画结束后通知外层释放内容
+   */
   closed: [];
 }
 
@@ -124,7 +205,7 @@ const doClose = (shouldCancel?: boolean): void => {
   visible.value = false;
 };
 
-const requestClose = (): void => {
+const handleRequestClose = (): void => {
   if (props.beforeClose) {
     props.beforeClose(doClose);
     return;
@@ -134,7 +215,7 @@ const requestClose = (): void => {
 
 const sameTargetEvents = useSameTarget(() => {
   if (props.closeOnClickModal) {
-    requestClose();
+    handleRequestClose();
   }
 });
 
@@ -166,83 +247,11 @@ watch(
 );
 
 useScrollLock(() => visible.value && props.lockScroll);
-useEscapeStack(() => visible.value && props.closeOnPressEscape, requestClose);
+useEscapeStack(() => visible.value && props.closeOnPressEscape, handleRequestClose);
 
 defineExpose({
-  close: requestClose,
+  close: handleRequestClose,
 });
 </script>
-
-<template>
-  <teleport to="body">
-    <transition
-      name="base-dialog-fade"
-      @after-enter="handleAfterEnter"
-      @before-leave="handleBeforeLeave"
-      @after-leave="handleAfterLeave"
-    >
-      <div
-        v-if="visible"
-        class="base-dialog__overlay"
-        :class="{ 'base-dialog__overlay--center': props.alignCenter }"
-        :style="{ zIndex: `calc(var(--z-dialog) + ${overlayZIndex})` }"
-        @click="sameTargetEvents.onClick"
-        @mousedown="sameTargetEvents.onMousedown"
-        @mouseup="sameTargetEvents.onMouseup"
-      >
-        <div
-          v-bind="$attrs"
-          class="base-dialog"
-          role="dialog"
-          aria-modal="true"
-          :aria-labelledby="hasHeader ? titleId : undefined"
-          :aria-label="!hasHeader && props.title ? props.title : undefined"
-          :style="dialogStyle"
-          @click.stop
-        >
-          <header v-if="hasHeader" class="base-dialog__header">
-            <slot name="header" :title-id="titleId" :close="requestClose">
-              <h3 :id="titleId" class="base-dialog__title">{{ props.title }}</h3>
-            </slot>
-            <base-button
-              v-if="props.showClose"
-              variant="icon"
-              size="sm"
-              class="base-dialog__close"
-              aria-label="关闭弹窗"
-              @click="requestClose"
-            >
-              <base-icon icon="X" :size="15" aria-hidden="true" />
-            </base-button>
-          </header>
-
-          <base-button
-            v-else-if="props.showClose"
-            variant="icon"
-            size="sm"
-            class="base-dialog__close base-dialog__close--floating"
-            aria-label="关闭弹窗"
-            @click="requestClose"
-          >
-            <base-icon icon="X" :size="15" aria-hidden="true" />
-          </base-button>
-
-          <div v-if="isRendered" class="base-dialog__body" :class="{ 'base-dialog__body--flush': !props.bodyPadding }">
-            <base-scrollbar v-if="props.bodyPadding">
-              <div class="base-dialog__content">
-                <slot :close="requestClose" />
-              </div>
-            </base-scrollbar>
-            <slot v-else :close="requestClose" />
-          </div>
-
-          <footer v-if="$slots.footer" class="base-dialog__footer">
-            <slot name="footer" :close="requestClose" />
-          </footer>
-        </div>
-      </div>
-    </transition>
-  </teleport>
-</template>
 
 <style lang="scss" src="./index.scss" scoped></style>

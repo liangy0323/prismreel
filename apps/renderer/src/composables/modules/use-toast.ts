@@ -1,4 +1,4 @@
-import type { ToastItem, ToastTone } from '@/types';
+import type { ToastItem, ToastTone, ToastHost } from '@/types';
 
 const items = shallowRef<ToastItem[]>([]);
 const timers = new Map<number, ReturnType<typeof setTimeout>>();
@@ -48,4 +48,4 @@ export const toast = {
 /**
  * 向应用根节点的提示宿主提供只读状态。
  */
-export const useToast = () => ({ items: readonly(items), dismissToast });
+export const useToast = (): ToastHost => ({ items: readonly(items), dismissToast });

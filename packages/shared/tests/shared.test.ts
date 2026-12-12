@@ -34,7 +34,7 @@ describe('@prismreel/shared barrel exports', () => {
   });
 
   it('exports default theme constants', () => {
-    expect(DEFAULT_THEME_MODE).toBe('dark');
+    expect(DEFAULT_THEME_MODE).toBe('light');
     expect(APP_DARK_BG).toBe('#161618');
     expect(THEME_BACKGROUND_COLORS).toEqual({ dark: APP_DARK_BG, light: '#ffffff' });
     expect(DEFAULT_THEME_ACCENT).toBe('cyan');

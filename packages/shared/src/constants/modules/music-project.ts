@@ -18,5 +18,7 @@ export const MUSIC_PROJECT_CHANNELS = {
   MUSIC_TEMPLATE_DELETE: 'music:template-delete',
 } as const;
 
-/** 内置灵感说明在工程内的固定消息 ID，独立于用户与模型的对话轮次。 */
+/**
+ * 内置灵感说明在工程内的固定消息 ID，独立于用户与模型的对话轮次。
+ */
 export const MUSIC_INSPIRATION_NOTE_ID = 'inspiration-note';

@@ -2,6 +2,9 @@ import { ipcRenderer } from 'electron';
 import { MUSIC_ASSET_CHANNELS } from '@prismreel/shared';
 import type { MusicAssetsAPI } from '@prismreel/shared';
 
+/**
+ * 通过固定 IPC 通道转发音频、图片、歌词和封面请求，由主进程校验素材访问权限。
+ */
 export const musicAssetsBridge: MusicAssetsAPI = {
   importAudioAsset: (input) => ipcRenderer.invoke(MUSIC_ASSET_CHANNELS.MUSIC_IMPORT_AUDIO_ASSET, input),
   readAudioFile: (input) => ipcRenderer.invoke(MUSIC_ASSET_CHANNELS.MUSIC_READ_AUDIO_FILE, input),

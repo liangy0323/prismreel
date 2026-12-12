@@ -1,39 +1,3 @@
-<script setup lang="ts">
-import { toast } from '@/composables/use-toast';
-import { useSettingsStore } from '@/stores';
-import { getElectronApi } from '@/utils';
-
-const store = useSettingsStore();
-const {
-  exportDirectory: directory,
-  isCustomExportDirectory: isCustom,
-  isPickingDirectory: isPicking,
-} = storeToRefs(store);
-const isDesktop = Boolean(getElectronApi());
-
-const handlePickDirectory = async (): Promise<void> => {
-  try {
-    if (await store.pickExportDirectory()) toast.success('已更新默认导出目录。');
-  } catch (error) {
-    toast.error(error instanceof Error ? error.message : '无法更改默认导出目录。');
-  }
-};
-const handleResetDirectory = async (): Promise<void> => {
-  try {
-    if (await store.resetExportDirectory()) toast.success('已恢复系统推荐目录。');
-  } catch (error) {
-    toast.error(error instanceof Error ? error.message : '无法恢复默认导出目录。');
-  }
-};
-const handleOpenDirectory = async (): Promise<void> => {
-  try {
-    if (!(await store.openExportDirectory())) toast.warning('无法打开导出目录。');
-  } catch {
-    toast.error('无法打开导出目录。');
-  }
-};
-</script>
-
 <template>
   <section class="export-panel" aria-labelledby="settings-export-title">
     <header class="export-panel__header">
@@ -108,5 +72,41 @@ const handleOpenDirectory = async (): Promise<void> => {
     </div>
   </section>
 </template>
+
+<script setup lang="ts">
+import { toast } from '@/composables';
+import { useSettingsStore } from '@/stores';
+import { getElectronApi } from '@/utils';
+
+const store = useSettingsStore();
+const {
+  exportDirectory: directory,
+  isCustomExportDirectory: isCustom,
+  isPickingDirectory: isPicking,
+} = storeToRefs(store);
+const isDesktop = Boolean(getElectronApi());
+
+const handlePickDirectory = async (): Promise<void> => {
+  try {
+    if (await store.pickExportDirectory()) toast.success('已更新默认导出目录。');
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '无法更改默认导出目录。');
+  }
+};
+const handleResetDirectory = async (): Promise<void> => {
+  try {
+    if (await store.resetExportDirectory()) toast.success('已恢复系统推荐目录。');
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '无法恢复默认导出目录。');
+  }
+};
+const handleOpenDirectory = async (): Promise<void> => {
+  try {
+    if (!(await store.openExportDirectory())) toast.warning('无法打开导出目录。');
+  } catch {
+    toast.error('无法打开导出目录。');
+  }
+};
+</script>
 
 <style lang="scss" src="./export-panel.scss" scoped></style>

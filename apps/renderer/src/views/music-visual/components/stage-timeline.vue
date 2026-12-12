@@ -1,3 +1,124 @@
+<template>
+  <div class="stage-timeline">
+    <!-- 可选整曲情绪分镜条 -->
+    <div v-if="props.showStoryboard" class="stage-timeline__ribbon" role="region" aria-label="整曲情绪分镜条">
+      <span class="stage-timeline__ribbon-tag">
+        <base-icon icon="Clapperboard" :size="12" aria-hidden="true" />
+        <span>情绪分镜</span>
+      </span>
+
+      <div class="stage-timeline__ribbon-track">
+        <div
+          v-for="section in props.storyboardSections"
+          :key="section.id"
+          role="button"
+          tabindex="0"
+          class="stage-timeline__ribbon-seg"
+          :class="{ 'stage-timeline__ribbon-seg--active': section.id === props.activeSectionId }"
+          :style="{ flexGrow: Math.max(1, section.endSec - section.startSec), '--seg-color': section.color }"
+          :title="`${section.label} (${formatTimecode(section.startSec)}–${formatTimecode(section.endSec)}) · ${section.visualStyle}`"
+          @click="emits('select-section', section)"
+          @keydown.enter.prevent="emits('select-section', section)"
+        >
+          <span class="stage-timeline__ribbon-dot" aria-hidden="true" />
+          <span class="stage-timeline__ribbon-label">{{ section.shortLabel }}</span>
+        </div>
+
+        <span class="stage-timeline__ribbon-cursor" :style="{ left: `${ribbonPct}%` }" aria-hidden="true" />
+      </div>
+
+      <span v-if="activeSectionSummary" class="stage-timeline__ribbon-summary">
+        {{ activeSectionSummary }}
+      </span>
+    </div>
+
+    <!-- 播放传输与曲目信息栏 -->
+    <div class="stage-timeline__head">
+      <div class="stage-timeline__transport">
+        <div
+          role="button"
+          tabindex="0"
+          class="stage-timeline__play-btn"
+          :class="{ 'stage-timeline__play-btn--playing': props.isPlaying }"
+          :title="props.isPlaying ? '暂停预览（Space）' : '播放预览（Space）'"
+          :aria-label="props.isPlaying ? '暂停预览' : '播放预览'"
+          :aria-pressed="props.isPlaying"
+          @click="emits('toggle-play')"
+          @keydown.enter.prevent="emits('toggle-play')"
+          @keydown.space.stop.prevent="emits('toggle-play')"
+        >
+          <base-icon
+            :icon="props.isPlaying ? 'Pause' : 'Play'"
+            :size="14"
+            :stroke-width="2.2"
+            class="stage-timeline__play-icon"
+            :class="{ 'stage-timeline__play-icon--nudge': !props.isPlaying }"
+            aria-hidden="true"
+          />
+        </div>
+
+        <base-button
+          variant="icon"
+          size="xs"
+          class="stage-timeline__mute-btn"
+          :title="props.isMuted ? '取消静音' : '静音'"
+          :aria-label="props.isMuted ? '取消静音' : '静音'"
+          @click="emits('toggle-mute')"
+        >
+          <base-icon :icon="props.isMuted ? 'VolumeX' : 'Volume2'" :size="15" />
+        </base-button>
+
+        <span class="stage-timeline__timecode u-tabular">
+          <strong class="stage-timeline__time-now">{{ formatPreciseTimecode(clipTime) }}</strong>
+          <span class="stage-timeline__time-sep">/</span>
+          <span>{{ formatPreciseTimecode(clipDuration) }}</span>
+        </span>
+      </div>
+
+      <div class="stage-timeline__meta">
+        <span class="stage-timeline__track-name" :title="props.audioName">
+          <base-icon icon="Music" :size="12" aria-hidden="true" />
+          <span>{{ props.audioName }}</span>
+        </span>
+        <span class="stage-timeline__meta-pill u-tabular" :class="{ 'stage-timeline__meta-pill--accent': isTrimmed }">
+          {{ trimBadgeLabel }}
+        </span>
+      </div>
+    </div>
+
+    <!-- 交互式 PCM 音频波形时间轴 -->
+    <div
+      ref="trackBoxRef"
+      class="stage-timeline__wave-track"
+      role="slider"
+      @keydown.space.stop.prevent="emits('toggle-play')"
+      tabindex="0"
+      aria-label="音频波形时间轴"
+      :aria-valuemin="0"
+      :aria-valuemax="Math.round(safeDuration)"
+      :aria-valuenow="Math.round(props.currentTimeSec)"
+      @pointerdown="handlePointerDown"
+      @pointermove="handlePointerMove"
+      @pointerup="handlePointerUp"
+      @pointercancel="handlePointerUp"
+    >
+      <canvas ref="waveCanvasRef" class="stage-timeline__canvas" />
+      <span v-if="props.waveformStatus" class="stage-timeline__wave-status" role="status">{{
+        props.waveformStatus
+      }}</span>
+
+      <div
+        v-if="isTrimmed"
+        class="stage-timeline__trim-bounds"
+        :style="{ left: `${trimStartPct}%`, width: `${Math.max(1, trimEndPct - trimStartPct)}%` }"
+        aria-hidden="true"
+      />
+
+      <div class="stage-timeline__playhead" :style="{ left: `${playheadPct}%` }" aria-hidden="true" />
+    </div>
+  </div>
+</template>
+
 <script setup lang="ts">
 import { useThemeStore } from '@/stores';
 import type { AudioTrimRange, MusicStoryboardSection } from '@/types';
@@ -24,6 +145,9 @@ interface Props {
    * 音频总时长（秒）
    */
   durationSec: number;
+  /**
+   * 计入音效后的实际播放速率
+   */
   effectiveRate: number;
 
   /**
@@ -40,6 +164,9 @@ interface Props {
    * 归一化 PCM 波形振幅数据
    */
   waveformPeaks: readonly number[];
+  /**
+   * 波形分析及显示状态
+   */
   waveformStatus: string;
 
   /**
@@ -59,14 +186,26 @@ interface Props {
 }
 
 interface Emits {
+  /**
+   * 切换播放与暂停
+   */
   'toggle-play': [];
+  /**
+   * 切换静音
+   */
   'toggle-mute': [];
+  /**
+   * 移动播放头到指定时间
+   */
   seek: [timeSec: number];
+  /**
+   * 切换时间轴分段
+   */
   'select-section': [section: MusicStoryboardSection];
 }
 
 const props = defineProps<Props>();
-const emit = defineEmits<Emits>();
+const emits = defineEmits<Emits>();
 const themeStore = useThemeStore();
 const { mode, accent } = storeToRefs(themeStore);
 
@@ -135,7 +274,7 @@ const drawWaveform = (): void => {
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, logicalW, logicalH);
-  if (peaks.length === 0) {
+  if (!peaks.length && props.waveformStatus) {
     ctx.restore();
     return;
   }
@@ -146,17 +285,18 @@ const drawWaveform = (): void => {
   const unplayedColor = isLight ? 'rgba(24, 24, 27, 0.42)' : 'rgba(255, 255, 255, 0.42)';
   const outsideColor = isLight ? 'rgba(24, 24, 27, 0.1)' : 'rgba(255, 255, 255, 0.09)';
 
-  const count = peaks.length;
+  // 空轨按可用宽度绘制等高短柱，真实波形仍逐个采样点绘制。
+  const count = peaks.length || Math.floor(logicalW / 5);
   const step = logicalW / count;
-  const barW = Math.max(1.8, Math.min(3.4, step - 1.6));
+  const barW = peaks.length ? Math.max(1.8, Math.min(3.4, step - 1.6)) : 2.5;
   const startRatio = props.trim.startSec / safeDuration.value;
   const endRatio = props.trim.endSec / safeDuration.value;
   const playRatio = props.currentTimeSec / safeDuration.value;
 
   for (let i = 0; i < count; i += 1) {
     const ratio = i / count;
-    const val = Math.min(1, Math.max(0.08, peaks[i] ?? 0.1));
-    const barH = Math.max(4, val * (logicalH - 14));
+    const val = Math.min(1, Math.max(0.08, peaks[i] ?? 0));
+    const barH = peaks.length ? Math.max(4, val * (logicalH - 14)) : 6;
     const x = i * step + (step - barW) * 0.5;
     const y = (logicalH - barH) * 0.5;
 
@@ -181,7 +321,7 @@ const seekFromPointer = (clientX: number): void => {
   if (!box) return;
   const rect = box.getBoundingClientRect();
   const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / Math.max(1, rect.width)));
-  emit('seek', Math.round(ratio * safeDuration.value * 100) / 100);
+  emits('seek', Math.round(ratio * safeDuration.value * 100) / 100);
 };
 
 const handlePointerDown = (event: PointerEvent): void => {
@@ -206,7 +346,15 @@ const handlePointerUp = (): void => {
 };
 
 watch(
-  () => [props.waveformPeaks, props.currentTimeSec, props.trim.startSec, props.trim.endSec, mode.value, accent.value],
+  () => [
+    props.waveformPeaks,
+    props.waveformStatus,
+    props.currentTimeSec,
+    props.trim.startSec,
+    props.trim.endSec,
+    mode.value,
+    accent.value,
+  ],
   () => {
     void nextTick(drawWaveform);
   }
@@ -224,126 +372,5 @@ onBeforeUnmount(() => {
   resizeObserver?.disconnect();
 });
 </script>
-
-<template>
-  <div class="stage-timeline">
-    <!-- 可选整曲情绪分镜条 -->
-    <div v-if="props.showStoryboard" class="stage-timeline__ribbon" role="region" aria-label="整曲情绪分镜条">
-      <span class="stage-timeline__ribbon-tag">
-        <base-icon icon="Clapperboard" :size="12" aria-hidden="true" />
-        <span>情绪分镜</span>
-      </span>
-
-      <div class="stage-timeline__ribbon-track">
-        <div
-          v-for="section in props.storyboardSections"
-          :key="section.id"
-          role="button"
-          tabindex="0"
-          class="stage-timeline__ribbon-seg"
-          :class="{ 'stage-timeline__ribbon-seg--active': section.id === props.activeSectionId }"
-          :style="{ flexGrow: Math.max(1, section.endSec - section.startSec), '--seg-color': section.color }"
-          :title="`${section.label} (${formatTimecode(section.startSec)}–${formatTimecode(section.endSec)}) · ${section.visualStyle}`"
-          @click="emit('select-section', section)"
-          @keydown.enter.prevent="emit('select-section', section)"
-        >
-          <span class="stage-timeline__ribbon-dot" aria-hidden="true" />
-          <span class="stage-timeline__ribbon-label">{{ section.shortLabel }}</span>
-        </div>
-
-        <span class="stage-timeline__ribbon-cursor" :style="{ left: `${ribbonPct}%` }" aria-hidden="true" />
-      </div>
-
-      <span v-if="activeSectionSummary" class="stage-timeline__ribbon-summary">
-        {{ activeSectionSummary }}
-      </span>
-    </div>
-
-    <!-- 播放传输与曲目信息栏 -->
-    <div class="stage-timeline__head">
-      <div class="stage-timeline__transport">
-        <div
-          role="button"
-          tabindex="0"
-          class="stage-timeline__play-btn"
-          :class="{ 'stage-timeline__play-btn--playing': props.isPlaying }"
-          :title="props.isPlaying ? '暂停预览（Space）' : '播放预览（Space）'"
-          :aria-label="props.isPlaying ? '暂停预览' : '播放预览'"
-          :aria-pressed="props.isPlaying"
-          @click="emit('toggle-play')"
-          @keydown.enter.prevent="emit('toggle-play')"
-          @keydown.space.stop.prevent="emit('toggle-play')"
-        >
-          <base-icon
-            :icon="props.isPlaying ? 'Pause' : 'Play'"
-            :size="14"
-            :stroke-width="2.2"
-            class="stage-timeline__play-icon"
-            :class="{ 'stage-timeline__play-icon--nudge': !props.isPlaying }"
-            aria-hidden="true"
-          />
-        </div>
-
-        <base-button
-          variant="icon"
-          size="xs"
-          class="stage-timeline__mute-btn"
-          :title="props.isMuted ? '取消静音' : '静音'"
-          :aria-label="props.isMuted ? '取消静音' : '静音'"
-          @click="emit('toggle-mute')"
-        >
-          <base-icon :icon="props.isMuted ? 'VolumeX' : 'Volume2'" :size="15" />
-        </base-button>
-
-        <span class="stage-timeline__timecode u-tabular">
-          <strong class="stage-timeline__time-now">{{ formatPreciseTimecode(clipTime) }}</strong>
-          <span class="stage-timeline__time-sep">/</span>
-          <span>{{ formatPreciseTimecode(clipDuration) }}</span>
-        </span>
-      </div>
-
-      <div class="stage-timeline__meta">
-        <span class="stage-timeline__track-name" :title="props.audioName">
-          <base-icon icon="Music" :size="12" aria-hidden="true" />
-          <span>{{ props.audioName }}</span>
-        </span>
-        <span class="stage-timeline__meta-pill u-tabular" :class="{ 'stage-timeline__meta-pill--accent': isTrimmed }">
-          {{ trimBadgeLabel }}
-        </span>
-      </div>
-    </div>
-
-    <!-- 交互式 PCM 音频波形时间轴 -->
-    <div
-      ref="trackBoxRef"
-      class="stage-timeline__wave-track"
-      role="slider"
-      @keydown.space.stop.prevent="emit('toggle-play')"
-      tabindex="0"
-      aria-label="音频波形时间轴"
-      :aria-valuemin="0"
-      :aria-valuemax="Math.round(safeDuration)"
-      :aria-valuenow="Math.round(props.currentTimeSec)"
-      @pointerdown="handlePointerDown"
-      @pointermove="handlePointerMove"
-      @pointerup="handlePointerUp"
-      @pointercancel="handlePointerUp"
-    >
-      <canvas ref="waveCanvasRef" class="stage-timeline__canvas" />
-      <span v-if="props.waveformStatus" class="stage-timeline__wave-status" role="status">{{
-        props.waveformStatus
-      }}</span>
-
-      <div
-        v-if="isTrimmed"
-        class="stage-timeline__trim-bounds"
-        :style="{ left: `${trimStartPct}%`, width: `${Math.max(1, trimEndPct - trimStartPct)}%` }"
-        aria-hidden="true"
-      />
-
-      <div class="stage-timeline__playhead" :style="{ left: `${playheadPct}%` }" aria-hidden="true" />
-    </div>
-  </div>
-</template>
 
 <style lang="scss" src="./stage-timeline.scss" scoped></style>

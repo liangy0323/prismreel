@@ -5,7 +5,7 @@ import type { ThemeAccent, ThemeMode } from '@prismreel/shared';
 import { persistThemeAccent, persistThemeMode, readThemeAccent, readThemeMode } from './store-service';
 
 /**
- * 读取上次保存的桌面主题。未设置或遇到无效值时使用默认深色主题。
+ * 读取上次保存的桌面主题。未设置或遇到无效值时使用默认浅色主题。
  */
 export const getThemeMode = (): ThemeMode => {
   const mode = readThemeMode();

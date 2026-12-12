@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { PbrTextureBundle } from '@/types';
 
 /**
  * 确定性周期 2D 整数哈希（用于无缝展厅微水泥与抛光暗岩地面纹理）
@@ -56,16 +57,10 @@ const createCanvas = (width: number, height: number): { canvas: HTMLCanvasElemen
   return { canvas, ctx };
 };
 
-export interface GalleryFloorTextureSet {
-  map: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-}
-
 /**
  * 生成美术馆暗黑抛光微水泥/玄武岩地面 PBR 贴图组（自带细腻云斑擦痕与低眩光倒影变化）
  */
-export const createGalleryFloorMaps = (): GalleryFloorTextureSet => {
+export const createGalleryFloorMaps = (): PbrTextureBundle => {
   const size = 512;
   const albedo = createCanvas(size, size);
   const rough = createCanvas(size, size);

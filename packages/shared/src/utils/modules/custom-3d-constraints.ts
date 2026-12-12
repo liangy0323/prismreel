@@ -1,4 +1,4 @@
-import type { Custom3DGeometryKind } from '../../types/modules/scene';
+import type { Custom3DGeometryKind, SceneValidator } from '../../types/modules/scene';
 
 /**
  * 允许生成的节点类型。所有类型均由本地渲染器实现。
@@ -36,7 +36,11 @@ export const readNodeKind = (raw: unknown): Custom3DGeometryKind | undefined => 
 /**
  * 将原始几何尺寸归一到渲染器的参数。保留其余字段供白名单和范围校验。
  */
-export const normalizeNodeGeometry = (kind: Custom3DGeometryKind, source: Record<string, unknown>, isMesh: boolean) => {
+export const normalizeNodeGeometry = (
+  kind: Custom3DGeometryKind,
+  source: Record<string, unknown>,
+  isMesh: boolean
+): Record<string, unknown> => {
   const parameters = { ...source };
   if (isMesh) {
     delete parameters.type;
@@ -64,7 +68,9 @@ export const normalizeNodeGeometry = (kind: Custom3DGeometryKind, source: Record
   return parameters;
 };
 
-/** 将可明确解释的镜头写法转换为引擎字段，未知类型和冲突字段继续交给白名单检查。 */
+/**
+ * 将可明确解释的镜头写法转换为引擎字段，未知类型和冲突字段继续交给白名单检查。
+ */
 export const normalizeCameraMotion = (raw: unknown): unknown => {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
   const { type, speed, ...rest } = raw as Record<string, unknown>;
@@ -99,7 +105,7 @@ export const geometryKeys: Record<Custom3DGeometryKind, readonly string[]> = {
 /**
  * 校验器的通用输入来自 JSON 或 IPC。只读取有限长度数组和自有字段，收集带路径的诊断。
  */
-export const makeSceneValidator = () => {
+export const makeSceneValidator = (): SceneValidator => {
   const diagnostics: string[] = [];
   const report = (path: string, reason: string): undefined => {
     if (diagnostics.length < 24) diagnostics.push(path + '：' + reason);

@@ -397,6 +397,9 @@ export const findLyricIndex = (lines: readonly LyricLine[], timeSec: number): nu
   return -1;
 };
 
+/**
+ * 按播放时间计算歌词高亮行、展示行及切换进度。
+ */
 export const resolveLyricTimelineState = (
   lyrics: readonly LyricLine[],
   timeSec: number,

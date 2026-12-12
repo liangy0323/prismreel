@@ -168,8 +168,17 @@ export type ExportVideoEncoderKind =
  * 单个视频编码器的可读展示元数据
  */
 export interface ExportVideoEncoderInfo {
+  /**
+   * 传递给 FFmpeg 的视频编码器类型
+   */
   encoder: ExportVideoEncoderKind;
+  /**
+   * 导出界面显示的编码器名称
+   */
   label: string;
+  /**
+   * 是否使用设备的硬件编码能力
+   */
   isHardware: boolean;
 }
 
@@ -177,7 +186,13 @@ export interface ExportVideoEncoderInfo {
  * 当前设备本地 FFmpeg 视频导出硬件加速探测结果
  */
 export interface ExportCapabilities {
+  /**
+   * 自动选择编码器时的首选方案
+   */
   preferredEncoder: ExportVideoEncoderInfo;
+  /**
+   * 设备探测通过的硬件编码器列表
+   */
   availableHardwareEncoders: ExportVideoEncoderInfo[];
 }
 
@@ -234,7 +249,19 @@ export interface ExportAudioOptions {
    * mode 为 source-file 时的本地音频绝对路径（受音频后缀白名单校验）
    */
   sourcePath?: string;
-  sourceAsset?: { projectId: string; audioId: string };
+  /**
+   * 原始音轨的受控引用，由主进程校验归属并解析实际路径
+   */
+  sourceAsset?: {
+    /**
+     * 受控原声所在的工程标识
+     */
+    projectId: string;
+    /**
+     * 该工程下已导入的音轨标识
+     */
+    audioId: string;
+  };
 
   /**
    * mode 为 source-file 时的裁剪入点（秒）
@@ -519,7 +546,12 @@ export interface AgentAPI {
   /**
    * 按需懒启动 AI 导演 UtilityProcess 并建立直连 MessagePort
    */
-  connect: () => Promise<{ connected: boolean }>;
+  connect: () => Promise<{
+    /**
+     * 当前导演端口是否完成连接
+     */
+    connected: boolean;
+  }>;
 }
 
 /**

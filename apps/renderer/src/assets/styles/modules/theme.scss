@@ -62,6 +62,10 @@
   --bg-nav-hover: rgb(255 255 255 / 5.5%);
   --bg-nav-active: rgb(255 255 255 / 10%);
   --bg-stage: #0b0b0c;
+  --bg-stage-frame: rgb(20 17 15);
+  --stage-placeholder-text: #eceeed;
+  --stage-placeholder-wave: linear-gradient(90deg, transparent, #5be6cf, #b8f5ff, transparent);
+  --color-success-contrast: #fff;
 
   /* 主仓兼容语义别名 */
   --body-bg-color: var(--bg-canvas);

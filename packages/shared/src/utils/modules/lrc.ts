@@ -1,4 +1,6 @@
-/** 同时支持带 BOM 的 Unicode 文本和旧版 Windows 歌词。 */
+/**
+ * 同时支持带 BOM 的 Unicode 文本和旧版 Windows 歌词。
+ */
 export function decodeLrcBytes(bytes: Uint8Array): string {
   if (bytes.length > 2097152) throw new Error('歌词文件不能超过 2 MB。');
   if (bytes[0] === 255 && bytes[1] === 254) return new TextDecoder('utf-16le').decode(bytes);

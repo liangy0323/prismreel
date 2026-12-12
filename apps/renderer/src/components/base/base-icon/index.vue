@@ -1,3 +1,17 @@
+<template>
+  <component
+    :is="iconComponent"
+    v-if="iconComponent"
+    v-bind="$attrs"
+    class="base-icon"
+    :class="props.customClass"
+    :size="props.size"
+    :color="props.color"
+    :stroke-width="props.strokeWidth"
+    @click="emits('click', $event)"
+  />
+</template>
+
 <script setup lang="ts">
 import type { Component } from 'vue';
 
@@ -33,6 +47,9 @@ interface Props {
 }
 
 interface Emits {
+  /**
+   * 转发图标点击事件
+   */
   click: [event: MouseEvent];
 }
 
@@ -52,20 +69,6 @@ const iconComponent = computed<Component | undefined>(() => {
   return isLucideIconName(props.icon) ? lucideIcons[props.icon] : undefined;
 });
 </script>
-
-<template>
-  <component
-    :is="iconComponent"
-    v-if="iconComponent"
-    v-bind="$attrs"
-    class="base-icon"
-    :class="props.customClass"
-    :size="props.size"
-    :color="props.color"
-    :stroke-width="props.strokeWidth"
-    @click="emits('click', $event)"
-  />
-</template>
 
 <style lang="scss" scoped>
 .base-icon {

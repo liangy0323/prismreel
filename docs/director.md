@@ -2,7 +2,7 @@
 
 在音乐制作台提交「把镜头拉远，保留当前竖屏」后，导演会收到本轮提示词、对话历史和当前舞台摘要。模型可以选择已注册的动作或创作新的画面。只有通过本机校验并改变舞台状态的回合，才会出现可恢复的版本卡。
 
-从音乐工坊发送手写提示词或快捷提示词都会创建原创工程。快捷指令只填写文字。首轮等待和失败时舞台保持空白，音频和歌词可继续准备。导演需要提交可用的自定义画面，或使用本工程导入的背景图。重新生成会再次请求模型，验证成功前保留已有画面。原创首轮、追问和自动修复都不提供内置场景切换工具。
+从音乐工坊发送手写提示词或快捷提示词都会创建原创工程。快捷指令只填写文字。首轮等待时预览区显示加载动效，失败后可重新生成或手动选择舞台。占位图仅用于界面提示，不写入工程或参与导出。音频和歌词可继续准备。导演需要提交可用的自定义画面，或使用本工程导入的背景图。重新生成会再次请求模型，验证成功前保留已有画面。原创首轮、追问和自动修复都不提供内置场景切换工具。
 
 点击灵感卡片会直接打开对应的内置舞台。灵感工程自带的开场白属于模板内容，后续对话才会调用所选模型。两种工程都支持在精调中手动选择舞台。
 
@@ -29,11 +29,11 @@
 
 1. **拆分回复。** 模型可以输出 Markdown 说明和 `director-actions` 动作列表。流式读取器按当前工坊的注册表额外识别产物围栏。音乐工坊注册 `glsl` 和 `scene-3d`，动作通过 `artifactKey` 引用具体产物。普通代码块仍留在回复正文。解析器检查围栏闭合、动作结构、工具白名单和产物预检结果。[围栏读取器](../apps/main/src/agent/modules/director-fences.ts) · [输出解析器](../apps/main/src/agent/modules/director-parser.ts)
 2. **在草稿上执行。** 宿主先检查参数类型、范围、场景编号和资产归属。灵感工程可用 `set_shader` 选择内置舞台。原创主题可以产生 `set_custom_shader` 或 `set_custom_3d_scene`，镜头微调可以用 `patch_3d_camera`。新 GLSL 交给本机 WebGL 编译，声明式 3D 场景经过节点与材质校验后构建并试绘。背景图片只能选择工程已导入的资产。实际舞台在这一阶段仍可继续手调。[音乐工坊工具](../apps/main/src/agent/studios/music-visual/tools.ts) · [动作执行器](../apps/renderer/src/views/music-visual/domain/action-executor.ts) · [编译与试绘](../apps/renderer/src/engine/webgl/shader-renderer.ts)
-3. **定点修复。** 对可定位的拒绝项，通用 `agent-turn-runner` 自动发起 `studio-reflect`，附上原始提示词、当前草稿及诊断。动作须对准原工具与诊断编号，产物须对准待修复的键。每次只清除已有对应替换的诊断，最多追加两轮。修复期间界面保留可见的阶段反馈。若原创画面缺失或核心画面校验失败，则保留当前舞台。若只有分镜等辅助动作未通过检查，提交已通过检查的画面并单独列出跳过项。[渲染端回合状态机](../apps/renderer/src/agent/agent-turn-runner.ts) · [音乐回合控制](../apps/renderer/src/views/music-visual/composables/use-music-director.ts)
+3. **定点修复。** 对可定位的拒绝项，通用 `agent-turn-runner` 自动发起 `studio-reflect`，附上原始提示词、当前草稿及诊断。动作须对准原工具与诊断编号，产物须对准待修复的键。每次只清除已有对应替换的诊断，最多追加两轮。修复期间界面保留可见的阶段反馈。若原创画面缺失或核心画面校验失败，则保留当前舞台。若只有分镜等辅助动作未通过检查，提交已通过检查的画面并单独列出跳过项。[渲染端回合状态机](../apps/renderer/src/agent/modules/agent-turn-runner.ts) · [音乐回合控制](../apps/renderer/src/views/music-visual/composables/use-music-director.ts)
 
 ## 手调、取消与版本
 
-`agent-client` 通过请求 ID 关联阶段、正文、结果与错误，通过 `AbortSignal` 向工作进程发送取消请求。创作者可以在生成途中停止或切换工程，已取消回合的迟到结果不会成为舞台版本。[端口客户端](../apps/renderer/src/agent/agent-client.ts) · [共享消息契约](../packages/shared/src/types/modules/studio-protocol.ts)
+`agent-client` 通过请求 ID 关联阶段、正文、结果与错误，通过 `AbortSignal` 向工作进程发送取消请求。创作者可以在生成途中停止或切换工程，已取消回合的迟到结果不会成为舞台版本。[端口客户端](../apps/renderer/src/agent/modules/agent-client.ts) · [共享消息契约](../packages/shared/src/types/modules/studio-protocol.ts)
 
 提交前，`mergeDirectorDraft` 比较发起回合时的舞台、通过校验的导演草稿和提交瞬间的手调结果。只有导演修改的字段采用草稿值，只有用户修改的字段保留现场值。双方修改同一字段且结果不同时保留手调，并在执行轨迹中记录跳过的路径。对象按字段处理，分镜等有顺序的数组整体比较。[三方合并](../apps/renderer/src/views/music-visual/domain/draft-merge.ts)
 

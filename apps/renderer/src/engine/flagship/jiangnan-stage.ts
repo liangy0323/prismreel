@@ -2,8 +2,15 @@ import { POST_FX_HEADER } from '../webgl/post-fx';
 import { MUSIC_VISUAL_FLAGSHIPS } from '@prismreel/shared';
 
 import { hexToRgb01 } from '../webgl/color';
-import type { FlagshipSceneId, FlagshipRenderer, RenderAudioFrame, FlagshipRenderParams } from './types';
+
 import { createJiangnanPaintLayers, JIANGNAN_LANTERN_LIGHTS, JIANGNAN_WATERLINE_TOP_RATIO } from './jiangnan-layers';
+import type {
+  FlagshipRenderParams,
+  FlagshipRenderer,
+  FlagshipSceneId,
+  JiangnanSceneUniforms,
+  RenderAudioFrame,
+} from '@/types';
 
 const FULLSCREEN_VERTEX_SHADER = `#version 300 es
 in vec2 aPos;
@@ -166,14 +173,14 @@ vec3 sampleAboveWaterScene(vec2 uv, float t, float panShift, out float buildingA
   col = col * (1.0 - farTex.a) + farBlended;
 
   // 2. 远山与古桥之间飘逸的斜向雨幕轻帘（营造电影级“烟雨朦胧”大气感）
-  float lowBand = smoothstep(WATERLINE + 0.28, WATERLINE - 0.01, uv.y) * smoothstep(WATERLINE - 0.04, WATERLINE + 0.04, uv.y);
+  float lowBand = (1.0 - smoothstep(WATERLINE - 0.01, WATERLINE + 0.28, uv.y)) * smoothstep(WATERLINE - 0.04, WATERLINE + 0.04, uv.y);
   float mistFbm1 = fbm(vec2(uv.x * 3.8 - t * 0.042, uv.y * 7.2 + 1.2));
   float mistDensity1 = smoothstep(0.34, 0.80, mistFbm1) * lowBand * (0.34 + uBass * 0.08);
   col = mix(col, mix(farMistTint * 1.18, vec3(0.38, 0.52, 0.55), 0.45), mistDensity1);
 
   // 斜拂远山古塔的薄纱风吹雨帘
   float curtainWave = fbm(vec2((uv.x + uv.y * 0.22) * 5.2 - t * 0.09, uv.y * 1.8 + t * 0.05));
-  float curtainMask = smoothstep(0.48, 0.82, curtainWave) * smoothstep(WATERLINE, WATERLINE + 0.42, uv.y) * smoothstep(0.98, 0.55, uv.y);
+  float curtainMask = smoothstep(0.48, 0.82, curtainWave) * smoothstep(WATERLINE, WATERLINE + 0.42, uv.y) * (1.0 - smoothstep(0.55, 0.98, uv.y));
   col += vec3(0.22, 0.34, 0.37) * curtainMask * 0.14;
 
   // 3. 中近景：左岸马头墙、半月青石拱桥、油纸伞行者、双层飞檐古茶楼与乌篷小舟（预乘 Alpha 无黑边）
@@ -188,7 +195,7 @@ vec3 sampleAboveWaterScene(vec2 uv, float t, float panShift, out float buildingA
   col = col * (1.0 - mainTex.a) + mainRgb;
 
   // 4. 穿桥洞而过的近水游丝薄雾
-  float archMistBand = smoothstep(WATERLINE + 0.14, WATERLINE, uv.y) * smoothstep(WATERLINE - 0.02, WATERLINE + 0.025, uv.y);
+  float archMistBand = (1.0 - smoothstep(WATERLINE, WATERLINE + 0.14, uv.y)) * smoothstep(WATERLINE - 0.02, WATERLINE + 0.025, uv.y);
   float mistFbm2 = fbm(vec2(uv.x * 5.2 + t * 0.055, uv.y * 9.0 + 4.3));
   float mistDensity2 = smoothstep(0.42, 0.86, mistFbm2) * archMistBand * 0.22;
   col = mix(col, mix(farMistTint * 1.15, vec3(0.36, 0.49, 0.52), 0.5), mistDensity2);
@@ -312,12 +319,12 @@ float evalRainStreakLayer(vec2 screenUv, float viewAspect, float t, float cols, 
   float xJitter = 0.12 + hash12(id * 2.1 + seed) * 0.76;
   float dx = abs(f.x - xJitter);
   float streakWidth = 0.034 + (1.0 - lenScale) * 0.022;
-  float xMask = smoothstep(streakWidth, 0.0, dx);
+  float xMask = 1.0 - smoothstep(0.0, streakWidth, dx);
 
   float yStart = 0.08 + hash12(id * 3.7 + seed) * 0.26;
   float yLen = (0.36 + hash12(id * 5.3 + seed) * 0.46) * lenScale;
   float yRel = (f.y - yStart) / max(yLen, 0.05);
-  float yMask = smoothstep(0.0, 0.10, yRel) * smoothstep(1.0, 0.18, yRel);
+  float yMask = smoothstep(0.0, 0.10, yRel) * (1.0 - smoothstep(0.18, 1.0, yRel));
 
   return xMask * yMask * (0.35 + 0.65 * cellRnd);
 }
@@ -352,7 +359,11 @@ void main() {
     // 1. 运河轻柔微澜横向细波
     float gentleWave1 = sin(waterPlane.y * 8.5 - t * 1.45 + sin(waterPlane.x * 2.1 + t * 0.5) * 1.3);
     float gentleWave2 = sin(waterPlane.y * 19.0 + t * 2.2 - waterPlane.x * 3.8) * 0.45;
-    float baseRipple = (gentleWave1 + gentleWave2) * (0.65 + uBass * 0.35);
+    // 细碎横波随距离逐渐压缩，岸边保留桥洞倒影，近处打散大片窗光。
+    vec2 current = vec2(sceneUv.x * 32.0 + t * 0.34, log(1.0 + waterDepth * 3.0) * 69.0);
+    float chop = vnoise(current + vec2(gentleWave1, t * 0.74)) - 0.5;
+    float glitter = vnoise(current * vec2(2.3, 2.7) - vec2(t * 0.5, t * 1.13)) - 0.5;
+    float baseRipple = (gentleWave1 + gentleWave2 + 2.2 * chop) * (0.65 + uBass * 0.35);
 
     // 2. 双层透视雨滴同心圆扩散涟漪（中景与近景错落散落水波）
     vec4 ripNear = evalPerspectiveRainRipples(waterPlane, t, 1.55, 1.02, 11.7);
@@ -364,7 +375,7 @@ void main() {
     // 随水深渐强的倒影扰动（岸边紧实清澈，前景优雅荡漾）
     float distortScale = mix(0.0024, 0.016, pow(waterDepth, 0.8));
     float dx = (baseRipple * 0.38 + rippleGrad.x * 1.55) * distortScale;
-    float dy = (baseRipple * 0.24 + rippleGrad.y * 1.2) * distortScale * 0.75;
+    float dy = (baseRipple * 0.36 + rippleGrad.y * 1.2 + chop * 2.8 + glitter * 2.1) * distortScale * 0.75;
 
     // 严格镜像 Y 坐标：让半月石拱桥倒影严丝合缝合成「桥洞满月」
     float refY = WATERLINE + (WATERLINE - sceneUv.y);
@@ -407,9 +418,11 @@ void main() {
       float shimmerAmt = streakX * streakY * waveBreak * rippleBoost * pr.w * (0.42 + uMid * 0.20 + uBeat * 0.14);
       vec3 lCol = mix(LIGHT_COLOR[i], paletteWarm, 0.20);
       waterShimmer += lCol * shimmerAmt;
-      localWaterWarm += streakX * smoothstep(0.84, 0.0, waterDepth) * pr.w * 0.95;
+      localWaterWarm += streakX * (1.0 - smoothstep(0.0, 0.84, waterDepth)) * pr.w * 0.95;
     }
-    col += waterShimmer;
+    float glints = smoothstep(0.27, 0.65, glitter + chop * 0.68);
+    col += waterShimmer * (0.55 + glints * 1.8);
+    col += mix(vec3(0.10, 0.17, 0.20), paletteWarm, min(1.0, localWaterWarm)) * glints * 0.29;
     localWarmForRain = localWaterWarm * 0.82;
 
     // 4. 透视扩散雨滴涟漪的银青/暖金微光环 + 细小水花
@@ -433,7 +446,7 @@ void main() {
   float rainMid = evalRainStreakLayer(screenUv, viewAspect, t, 72.0, 1.95, 0.92, 7.9);
   float rainNear = evalRainStreakLayer(screenUv, viewAspect, t, 38.0, 2.75, 1.15, 19.4);
 
-  float rainTotal = rainFar * 0.11 + rainMid * 0.20 + rainNear * 0.14;
+  float rainTotal = rainFar * 0.09 + rainMid * 0.15 + rainNear * 0.12;
   rainTotal *= smoothstep(-0.02, 0.12, screenUv.y);
   vec3 coolRainCol = max(vec3(0.62, 0.78, 0.82) + uAccentDelta, vec3(0.0));
   vec3 warmRainCol = vec3(1.0, 0.76, 0.42);
@@ -461,29 +474,11 @@ void main() {
 
   // 克制四角电影暗角，引导视线汇聚于半月拱桥、油纸伞、乌篷船与茶楼暖灯
   vec2 vigP = (screenUv - 0.5) * vec2(1.12, 1.06);
-  float vig = smoothstep(0.94, 0.26, length(vigP));
+  float vig = 1.0 - smoothstep(0.26, 0.94, length(vigP));
   col *= 0.78 + 0.22 * vig;
 
   outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
-
-interface JiangnanSceneUniforms {
-  uTexFar: WebGLUniformLocation | null;
-  uTexMain: WebGLUniformLocation | null;
-  uTexWillow: WebGLUniformLocation | null;
-  uRes: WebGLUniformLocation | null;
-  uTime: WebGLUniformLocation | null;
-  uBass: WebGLUniformLocation | null;
-  uMid: WebGLUniformLocation | null;
-  uHigh: WebGLUniformLocation | null;
-  uBeat: WebGLUniformLocation | null;
-  uPan: WebGLUniformLocation | null;
-  uBright: WebGLUniformLocation | null;
-  uC0: WebGLUniformLocation | null;
-  uC1: WebGLUniformLocation | null;
-  uC2: WebGLUniformLocation | null;
-  uAccentDelta: WebGLUniformLocation | null;
-}
 
 /**
  * 烟雨江南 — 纯 TS WebGL2 国风电影意境实时渲染器（零外部素材、严格确定性 renderAt(t)）
@@ -769,7 +764,9 @@ export class JiangnanRainSceneRenderer implements FlagshipRenderer {
   }
 }
 
-/** 场景专属的电影后期采样曲线，由统一宿主执行一次。 */
+/**
+ * 场景专属的电影后期采样曲线，由统一宿主执行一次。
+ */
 const POST_FRAGMENT_SHADER = `${POST_FX_HEADER}
 vec3 extractHighlight(vec3 col) {
   float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -823,7 +820,7 @@ void main() {
   }
 
   if (abs(uVignetteExtra) > 0.005) {
-    float extraVig = smoothstep(0.96, 0.26, radial * 1.15);
+    float extraVig = 1.0 - smoothstep(0.26, 0.96, radial * 1.15);
     col *= clamp(mix(1.0, 0.45 + 0.55 * extraVig, uVignetteExtra), 0.25, 1.2);
   }
 

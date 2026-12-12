@@ -1,40 +1,3 @@
-<script setup lang="ts">
-import type { BaseEmptySize, BaseEmptyVariant } from '@/types';
-
-interface Props {
-  /**
-   * 空态主标题
-   */
-  title?: string;
-
-  /**
-   * 空态辅助引导文案
-   */
-  description?: string;
-
-  /**
-   * 矢量插画语义变体
-   */
-  variant?: BaseEmptyVariant;
-
-  /**
-   * 留白与插画尺寸档位
-   */
-  size?: BaseEmptySize;
-}
-
-const props = withDefaults(defineProps<Props>(), {
-  title: '暂无内容',
-  description: '',
-  variant: 'default',
-  size: 'md',
-});
-
-const uniqueId = useId();
-const glowId = `base-empty-glow-${uniqueId}`;
-const cardGradId = `base-empty-card-${uniqueId}`;
-</script>
-
 <template>
   <div class="base-empty" :class="`base-empty--${props.size}`" role="status">
     <div class="base-empty__visual" aria-hidden="true">
@@ -193,5 +156,42 @@ const cardGradId = `base-empty-card-${uniqueId}`;
     </div>
   </div>
 </template>
+
+<script setup lang="ts">
+import type { BaseEmptySize, BaseEmptyVariant } from '@/types';
+
+interface Props {
+  /**
+   * 空态主标题
+   */
+  title?: string;
+
+  /**
+   * 空态辅助引导文案
+   */
+  description?: string;
+
+  /**
+   * 矢量插画语义变体
+   */
+  variant?: BaseEmptyVariant;
+
+  /**
+   * 留白与插画尺寸档位
+   */
+  size?: BaseEmptySize;
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  title: '暂无内容',
+  description: '',
+  variant: 'default',
+  size: 'md',
+});
+
+const uniqueId = useId();
+const glowId = `base-empty-glow-${uniqueId}`;
+const cardGradId = `base-empty-card-${uniqueId}`;
+</script>
 
 <style lang="scss" src="./index.scss" scoped></style>

@@ -1,3 +1,33 @@
+<template>
+  <div ref="scrollbarRef" class="base-scrollbar">
+    <div
+      ref="wrapRef"
+      class="base-scrollbar__wrap"
+      :class="[props.wrapClass, { 'base-scrollbar__wrap--hidden-default': !props.native }]"
+      :style="computedWrapStyle"
+      :tabindex="props.tabindex"
+      @scroll="handleScroll"
+      @transitionend="handleScheduleUpdate"
+      @animationend="handleScheduleUpdate"
+    >
+      <component
+        :is="props.tag"
+        ref="viewRef"
+        class="base-scrollbar__view"
+        :class="props.viewClass"
+        :style="props.viewStyle"
+      >
+        <slot />
+      </component>
+    </div>
+
+    <template v-if="!props.native">
+      <scrollbar-thumb :move="moveX" :ratio="ratioX" :size="sizeWidth" :always="props.always" />
+      <scrollbar-thumb :move="moveY" :ratio="ratioY" :size="sizeHeight" :always="props.always" vertical />
+    </template>
+  </div>
+</template>
+
 <script setup lang="ts">
 import type { CSSProperties, StyleValue } from 'vue';
 
@@ -90,7 +120,13 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 interface Emits {
+  /**
+   * 通知容器当前滚动位置
+   */
   scroll: [payload: ScrollbarScrollPayload];
+  /**
+   * 滚动抵达边缘
+   */
   endReach: [direction: ScrollbarDirection];
 }
 
@@ -192,7 +228,7 @@ const update = (): void => {
   syncThumbPosition(wrap);
 };
 
-const scheduleUpdate = (): void => {
+const handleScheduleUpdate = (): void => {
   if (rafId !== 0) {
     return;
   }
@@ -366,34 +402,29 @@ defineExpose({
 });
 </script>
 
-<template>
-  <div ref="scrollbarRef" class="base-scrollbar">
-    <div
-      ref="wrapRef"
-      class="base-scrollbar__wrap"
-      :class="[props.wrapClass, { 'base-scrollbar__wrap--hidden-default': !props.native }]"
-      :style="computedWrapStyle"
-      :tabindex="props.tabindex"
-      @scroll="handleScroll"
-      @transitionend="scheduleUpdate"
-      @animationend="scheduleUpdate"
-    >
-      <component
-        :is="props.tag"
-        ref="viewRef"
-        class="base-scrollbar__view"
-        :class="props.viewClass"
-        :style="props.viewStyle"
-      >
-        <slot />
-      </component>
-    </div>
+<style lang="scss" scoped>
+.base-scrollbar {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
 
-    <template v-if="!props.native">
-      <scrollbar-thumb :move="moveX" :ratio="ratioX" :size="sizeWidth" :always="props.always" />
-      <scrollbar-thumb :move="moveY" :ratio="ratioY" :size="sizeHeight" :always="props.always" vertical />
-    </template>
-  </div>
-</template>
+  &__wrap {
+    height: 100%;
+    overflow: auto;
 
-<style lang="scss" src="./index.scss" scoped></style>
+    &--hidden-default {
+      scrollbar-width: none;
+
+      &::-webkit-scrollbar {
+        display: none;
+      }
+    }
+  }
+
+  &__view {
+    width: 100%;
+    min-width: 0;
+    min-height: 100%;
+  }
+}
+</style>

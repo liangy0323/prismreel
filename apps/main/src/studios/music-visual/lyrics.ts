@@ -1,8 +1,11 @@
+import type { TrackTags } from '@/types';
 import { parseFile } from 'music-metadata';
 import { parse } from 'node:path';
 
-/** 只读受控音轨。标签缺失时识别“歌手 - 曲名”文件名。 */
-export async function readTrackTags(path: string, fileName: string) {
+/**
+ * 只读受控音轨。标签缺失时识别“歌手 - 曲名”文件名。
+ */
+export async function readTrackTags(path: string, fileName: string): Promise<TrackTags> {
   const metadata = await parseFile(path, { skipCovers: true }).catch(() => undefined);
   const tags = metadata?.common;
   const stem = parse(fileName).name;
@@ -34,8 +37,16 @@ export async function readTrackTags(path: string, fileName: string) {
 const norm = (value: unknown) =>
   typeof value === 'string' ? value.normalize('NFKC').toLowerCase().replace(/\s+/g, '') : '';
 
-/** 仅查询固定公开端点，不上传音频、文件路径或凭据。按时长和歌手排除同名版本。 */
-export async function lookupLyrics(title: string, artist: string, duration?: number, album?: string, request = fetch) {
+/**
+ * 仅查询固定公开端点，不上传音频、文件路径或凭据。按时长和歌手排除同名版本。
+ */
+export async function lookupLyrics(
+  title: string,
+  artist: string,
+  duration?: number,
+  album?: string,
+  request = fetch
+): Promise<string> {
   if (
     !title ||
     !duration ||

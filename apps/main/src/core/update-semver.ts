@@ -1,27 +1,4 @@
-/**
- * 语义化版本号解析结果（遵循 SemVer 2.0.0 核心规则）
- */
-export interface ParsedSemVer {
-  /**
-   * 主版本号
-   */
-  major: number;
-
-  /**
-   * 次版本号
-   */
-  minor: number;
-
-  /**
-   * 修订版本号
-   */
-  patch: number;
-
-  /**
-   * 预发布标识符列表（正式版本为空数组）
-   */
-  prerelease: readonly (number | string)[];
-}
+import type { ParsedSemVer } from '@/types';
 
 const SEMVER_PATTERN = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
 const NUMERIC_IDENTIFIER_PATTERN = /^(0|[1-9]\d*)$/;

@@ -46,7 +46,7 @@ pnpm format:check      # 仅检查格式
 
 开发服务默认使用 `3166`，可通过当前终端的环境变量 `RENDERER_DEV_PORT` 临时覆盖。退出 Electron 或按 `Ctrl+C` 结束开发会话。发行包与免安装目录均直接输出到 `release/`。
 
-Windows CI 在冻结安装后执行格式、Lint、类型、单测、打包、随包 FFmpeg 校验与桌面冒烟。从工程根目录依次执行以下命令，可在本机验证 H.264/AAC 编解码，以及五席旗舰、导演流式编辑、音频歌词、取消重试、双主题和工程重启恢复。
+Windows CI 在冻结安装后执行格式、Lint、类型、单测、打包、随包 FFmpeg 校验与桌面冒烟。从工程根目录依次执行以下命令，可在本机验证 H.264/AAC 编解码，以及六席旗舰、导演流式编辑、音频歌词、取消重试、双主题和工程重启恢复。
 
 ```powershell
 pnpm package --dir
@@ -78,10 +78,10 @@ node apps/main/tests/smoke/packaged-app.mjs
 1. **极致进程隔离**：AI 导演跑 `UtilityProcess`、FFmpeg 跑子进程、音频 FFT/Beat 离线分析跑 Web Worker。
 2. **播放时钟与 Vue 状态隔离**。渲染循环使用普通对象和 `requestAnimationFrame` 更新画布，时间轴每 80 毫秒同步一次。
 3. **导出按信用窗口发送二进制帧**。先等待场景准备好，再用 GPU 将对齐帧打包为 YUV420p，未对齐时走 RGBA。Electron 45.6.1 原生接收端对带 transfer list 的帧返回空值，当前以 MessagePort 二进制结构化克隆通过这一跳，有一次拷贝。最多允许 6 帧在途，主进程校验帧序与总数。升级 Electron 时应复测该行为。[端口传输探针](./apps/main/tests/smoke/export-port-transfer.mjs)
-4. **冷启动零白屏与懒加载**：窗口在创建前应用已保存的主题底色，默认深色，通过 `ready-to-show` 显示；AI 导演进程、专家模块与重型 Shader 全部按需懒加载。
+4. **冷启动零白屏与懒加载**：窗口在创建前应用已保存的主题底色，默认浅色，通过 `ready-to-show` 显示；AI 导演进程、专家模块与重型 Shader 全部按需懒加载。
 5. **克制 GPU 合成层开销**：严禁在 60fps WebGL 画布上方大面积叠加多层 `backdrop-filter: blur()`。
 
-制作台与离线导出共用场景配置和分镜时钟。丝绸极光使用 WebGL2 着色器，其余四套旗舰在 [旗舰加载器](./apps/renderer/src/engine/flagship/flagship-loader.ts) 中分别动态导入。宿主负责切场时销毁旧资源，并在同一帧只执行一次 Bloom、颗粒和色散。离线合成必须先 `await prepareScene(scene)`，再绘制第 0 帧。
+制作台与离线导出共用场景配置和分镜时钟。丝绸极光与月海潮汐使用 WebGL2 着色器，其余四套旗舰在 [旗舰加载器](./apps/renderer/src/engine/flagship/flagship-loader.ts) 中分别动态导入。宿主负责切场时销毁旧资源，并在同一帧只执行一次 Bloom、颗粒和色散。离线合成必须先 `await prepareScene(scene)`，再绘制第 0 帧。
 
 ## 5. 规范索引（`.rules/`）
 

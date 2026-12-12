@@ -3,7 +3,7 @@ import type { ThemeAccent, ThemeAccentPreset, ThemeMode } from '../../types/modu
 /**
  * 未保存外观偏好时使用的界面主题。
  */
-export const DEFAULT_THEME_MODE: ThemeMode = 'dark';
+export const DEFAULT_THEME_MODE: ThemeMode = 'light';
 
 /**
  * 未保存强调色偏好时使用的默认品牌强调色。

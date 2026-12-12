@@ -1,15 +1,10 @@
 import * as THREE from 'three';
+import type { PbrTextureBundle } from '@/types';
 
 const hash1 = (n: number): number => {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
   return s - Math.floor(s);
 };
-
-export interface PbrTextureBundle {
-  map: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-}
 
 const configureTexture = (
   canvas: HTMLCanvasElement,

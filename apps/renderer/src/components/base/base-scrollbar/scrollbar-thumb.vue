@@ -1,3 +1,18 @@
+<template>
+  <transition name="base-scrollbar-fade">
+    <div
+      v-show="shouldShowBar"
+      ref="trackRef"
+      class="base-scrollbar__bar"
+      :class="`base-scrollbar__bar--${bar.key}`"
+      @mousedown="handleTrackMousedown"
+      @click.stop
+    >
+      <div ref="thumbRef" class="base-scrollbar__thumb" :style="thumbStyle" @mousedown="handleThumbMousedown" />
+    </div>
+  </transition>
+</template>
+
 <script setup lang="ts">
 import { BAR_MAP, renderThumbStyle, SCROLLBAR_CONTEXT_KEY } from './scrollbar-context';
 
@@ -198,19 +213,53 @@ onBeforeUnmount(() => {
 });
 </script>
 
-<template>
-  <transition name="base-scrollbar-fade">
-    <div
-      v-show="shouldShowBar"
-      ref="trackRef"
-      class="base-scrollbar__bar"
-      :class="`base-scrollbar__bar--${bar.key}`"
-      @mousedown="handleTrackMousedown"
-      @click.stop
-    >
-      <div ref="thumbRef" class="base-scrollbar__thumb" :style="thumbStyle" @mousedown="handleThumbMousedown" />
-    </div>
-  </transition>
-</template>
+<style lang="scss" scoped>
+.base-scrollbar__bar {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  z-index: 2;
+  border-radius: var(--radius-pill);
 
-<style lang="scss" src="./scrollbar-thumb.scss" scoped></style>
+  &--vertical {
+    top: 2px;
+    width: 6px;
+
+    .base-scrollbar__thumb {
+      width: 100%;
+    }
+  }
+
+  &--horizontal {
+    left: 2px;
+    height: 6px;
+
+    .base-scrollbar__thumb {
+      height: 100%;
+    }
+  }
+}
+
+.base-scrollbar__thumb {
+  position: relative;
+  display: block;
+  border-radius: var(--radius-pill);
+  background-color: var(--border-strong);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) ease;
+
+  &:hover {
+    background-color: var(--text-muted);
+  }
+}
+
+.base-scrollbar-fade-enter-active,
+.base-scrollbar-fade-leave-active {
+  transition: opacity var(--duration-fast) ease;
+}
+
+.base-scrollbar-fade-enter-from,
+.base-scrollbar-fade-leave-to {
+  opacity: 0;
+}
+</style>

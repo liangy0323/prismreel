@@ -1,13 +1,16 @@
+import type { MusicPersistenceController } from '@/types';
 import type { MusicProjectPatch } from '@prismreel/shared';
 import { persistentStage, useMusicProjects } from '@/stores/modules/music-projects';
 import { getElectronApi, toIpcPayload } from '@/utils';
 
-/** 仅比较可持久化数据。图片解码、切页恢复和重复广播不改变最近作品排序。 */
-export function useMusicPersistence(
+/**
+ * 仅比较可持久化数据。图片解码、切页恢复和重复广播不改变最近作品排序。
+ */
+export const useMusicPersistence = (
   id: string,
   read: () => MusicProjectPatch,
   wait: () => Promise<unknown> | undefined
-) {
+): MusicPersistenceController => {
   const projects = useMusicProjects();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let baseline = '';
@@ -56,4 +59,4 @@ export function useMusicPersistence(
     clearTimeout(timer);
   });
   return { flush, start };
-}
+};

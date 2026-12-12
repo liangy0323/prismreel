@@ -1,18 +1,8 @@
 import { DIRECTOR_DEFAULT_MAX_REFLECT_ATTEMPTS } from '@prismreel/shared';
-import type {
-  DirectorModelOutput,
-  DirectorReflectDiagnostic,
-  StudioTurnRequest,
-  StudioTurnResult,
-} from '@prismreel/shared';
+import type { DirectorModelOutput, StudioTurnRequest, StudioTurnResult } from '@prismreel/shared';
 
 import { requestTurn } from './agent-client';
-import type { AgentStreamEvent } from './agent-client';
-
-interface Review<State> {
-  draft: State;
-  diagnostics: DirectorReflectDiagnostic[];
-}
+import type { AgentStreamEvent, Review } from '@/types';
 
 /**
  * 校验结果未通过时仅将诊断与当前草稿交给模型修复。取消后不返回可提交的状态。

@@ -1,27 +1,14 @@
-import type { ModelProfile } from '@prismreel/shared';
-import type { Ref } from 'vue';
-
-import type { ComposerSubmitPayload } from '@/types';
-
-interface PendingComposerResumeEntry {
-  scopeKey: string;
-  payload: ComposerSubmitPayload;
-  awaitingSettingsClose: boolean;
-}
-
-interface UseComposerModelResumeDeps {
-  resumeScopeKey: () => string;
-  isSettingsOpen: Ref<boolean>;
-  isDisabled: () => boolean;
-  isGenerating: () => boolean;
-  resolveReadyModel: () => Promise<ModelProfile | null>;
-  onResumeSubmit: (payload: ComposerSubmitPayload) => void;
-}
+import type {
+  ComposerSubmitPayload,
+  PendingComposerResumeEntry,
+  UseComposerModelResumeDeps,
+  ComposerModelResume,
+} from '@/types';
 
 /**
  * 未配置模型拦截后，在用户前往设置完成配置并关闭弹窗后自动续发一次完整指令
  */
-export const useComposerModelResume = (deps: UseComposerModelResumeDeps) => {
+export const useComposerModelResume = (deps: UseComposerModelResumeDeps): ComposerModelResume => {
   let pendingEntry: PendingComposerResumeEntry | null = null;
   let resumeSeq = 0;
   let isDisposed = false;

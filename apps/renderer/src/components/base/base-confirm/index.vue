@@ -1,30 +1,3 @@
-<script setup lang="ts">
-import type { LucideIconName } from '@/components/base/base-icon/icons';
-import { useConfirmHost } from '@/composables/use-confirm';
-
-const { activeRequest, isConfirmPending, confirmError, handleCancel, handleConfirm } = useConfirmHost();
-
-const badgeIcon = computed<LucideIconName>(() => {
-  if (activeRequest.value?.type === 'danger') {
-    return 'Trash2';
-  }
-  if (activeRequest.value?.type === 'info') {
-    return 'Info';
-  }
-  return 'CircleAlert';
-});
-
-const confirmButtonVariant = computed<'danger' | 'primary'>(() =>
-  activeRequest.value?.type === 'danger' ? 'danger' : 'primary'
-);
-
-const handleVisibleChange = (nextVisible: boolean): void => {
-  if (!nextVisible) {
-    handleCancel();
-  }
-};
-</script>
-
 <template>
   <base-dialog
     :model-value="Boolean(activeRequest)"
@@ -62,5 +35,32 @@ const handleVisibleChange = (nextVisible: boolean): void => {
     </div>
   </base-dialog>
 </template>
+
+<script setup lang="ts">
+import { useConfirmHost } from '@/composables';
+import type { LucideIconName } from '@/types';
+
+const { activeRequest, isConfirmPending, confirmError, handleCancel, handleConfirm } = useConfirmHost();
+
+const badgeIcon = computed<LucideIconName>(() => {
+  if (activeRequest.value?.type === 'danger') {
+    return 'Trash2';
+  }
+  if (activeRequest.value?.type === 'info') {
+    return 'Info';
+  }
+  return 'CircleAlert';
+});
+
+const confirmButtonVariant = computed<'danger' | 'primary'>(() =>
+  activeRequest.value?.type === 'danger' ? 'danger' : 'primary'
+);
+
+const handleVisibleChange = (nextVisible: boolean): void => {
+  if (!nextVisible) {
+    handleCancel();
+  }
+};
+</script>
 
 <style lang="scss" src="./index.scss" scoped></style>

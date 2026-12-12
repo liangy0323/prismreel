@@ -1,10 +1,11 @@
-import { DEFAULT_THEME_ACCENT, isThemeAccent, resolveThemePrimaryColor } from '@prismreel/shared';
+import { DEFAULT_THEME_ACCENT, DEFAULT_THEME_MODE, isThemeAccent, resolveThemePrimaryColor } from '@prismreel/shared';
 import type { ThemeMode, ThemeAccent } from '@prismreel/shared';
-import { toast } from '@/composables/use-toast';
+import { toast } from '@/composables';
 import { getElectronApi } from '@/utils';
 
 const readInitialTheme = (): ThemeMode => {
-  return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+  const { theme } = document.documentElement.dataset;
+  return theme === 'dark' || theme === 'light' ? theme : DEFAULT_THEME_MODE;
 };
 
 const readInitialAccent = (): ThemeAccent => {

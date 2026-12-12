@@ -1,137 +1,9 @@
-<script setup lang="ts">
-import { decodeLrcBytes } from '@prismreel/shared';
-import { toast } from '@/composables/use-toast';
-import type { MusicLyricLine, MusicLyricStyle, MusicStageParams, SegmentedOption } from '@/types';
-
-import { parseLrc } from '../data/lyrics';
-
-interface Props {
-  /**
-   * 舞台实时参数快照
-   */
-  params: MusicStageParams;
-
-  /**
-   * 当前生效的同步歌词列表
-   */
-  lyrics: readonly MusicLyricLine[];
-}
-
-interface Emits {
-  'update:params': [next: MusicStageParams];
-  'update:lyrics': [next: MusicLyricLine[]];
-  'auto-match-lyrics': [];
-}
-
-const props = defineProps<Props>();
-const emit = defineEmits<Emits>();
-
-const allowOnline = ref(localStorage.getItem('prismreel.lyrics.online') === 'true');
-watch(allowOnline, (value) => localStorage.setItem('prismreel.lyrics.online', String(value)));
-const lrcInputRef = useTemplateRef<HTMLInputElement>('lrcInputRef');
-const rawLrcText = ref('');
-let lastInput: MusicLyricLine[] | undefined;
-let revision = 0;
-
-const lyricStyleOptions: readonly SegmentedOption<MusicLyricStyle>[] = [
-  { value: 'focus-depth', label: '景深流光' },
-  { value: 'cinema-line', label: '电影单行' },
-  { value: 'editorial-kinetic', label: '杂志爆发' },
-  { value: 'hidden', label: '隐藏' },
-];
-
-const patchParams = <K extends keyof MusicStageParams>(key: K, value: MusicStageParams[K]): void => {
-  emit('update:params', {
-    ...props.params,
-    [key]: value,
-    ...(key === 'artist' ? { manualArtist: true } : key === 'trackTitle' ? { manualTrackTitle: true } : {}),
-  });
-};
-
-const formattedOffset = computed(() => {
-  const val = props.params.lyricOffsetSec;
-  if (val === 0) return '0.0s';
-  return `${val > 0 ? '+' : ''}${val.toFixed(1)}s`;
-});
-
-const handleStepOffset = (delta: number): void => {
-  const next = Math.round(Math.min(10, Math.max(-10, props.params.lyricOffsetSec + delta)) * 10) / 10;
-  patchParams('lyricOffsetSec', next);
-};
-
-const formatLyricsToLrc = (lines: readonly MusicLyricLine[]): string =>
-  lines
-    .flatMap(({ timeSec, text, translation, words }) => {
-      const milliseconds = Math.round(timeSec * 1000);
-      const stamp =
-        '[' +
-        String(Math.floor(milliseconds / 60000)).padStart(2, '0') +
-        ':' +
-        ((milliseconds % 60000) / 1000).toFixed(3).padStart(6, '0') +
-        ']';
-      const original = words?.length
-        ? words
-            .map(
-              (word) => '<' + Math.floor(word.startSec / 60) + ':' + (word.startSec % 60).toFixed(3) + '>' + word.text
-            )
-            .join('')
-        : text;
-      return translation ? [stamp + original, stamp + translation] : [stamp + original];
-    })
-    .join('\n');
-
-const handleLrcInput = (): void => {
-  revision++;
-  lastInput = parseLrc(rawLrcText.value);
-  emit('update:lyrics', lastInput);
-};
-
-const handleTriggerLrcPick = (): void => {
-  lrcInputRef.value?.click();
-};
-
-const handleLrcFileChange = async (event: Event): Promise<void> => {
-  const input = event.target as HTMLInputElement | null;
-  const file = input?.files?.[0];
-  if (!file) return;
-  try {
-    const token = ++revision;
-    const content = decodeLrcBytes(new Uint8Array(await file.arrayBuffer()));
-    if (token !== revision) return;
-    const parsed = parseLrc(content);
-    if (parsed.length === 0) {
-      toast.warning('歌词文件中没有可用的 LRC 时间戳。');
-      return;
-    }
-    rawLrcText.value = formatLyricsToLrc(parsed);
-    emit('update:lyrics', parsed);
-    if (props.params.lyricStyle === 'hidden') {
-      patchParams('lyricStyle', 'focus-depth');
-    }
-  } catch {
-    toast.error('无法读取本地歌词文件。');
-  } finally {
-    if (input) input.value = '';
-  }
-};
-
-watch(
-  () => props.lyrics,
-  (list) => {
-    if (toRaw(list) === lastInput) return;
-    revision++;
-    rawLrcText.value = formatLyricsToLrc(list);
-  },
-  { immediate: true }
-);
-</script>
-
 <template>
   <div class="controls-lyrics">
     <label><input type="checkbox" v-model="allowOnline" /> 导入时允许通过 LRCLIB 查询缺失歌词（仅发送曲目信息）</label>
     <input ref="lrcInputRef" type="file" accept=".lrc,.txt,text/plain" hidden @change="handleLrcFileChange" />
 
-    <base-button v-if="!props.lyrics.length" variant="ghost" size="sm" @click="emit('auto-match-lyrics')"
+    <base-button v-if="!props.lyrics.length" variant="ghost" size="sm" @click="emits('auto-match-lyrics')"
       >自动匹配歌词 · 本地未找到时查询 LRCLIB</base-button
     >
     <section class="controls-lyrics__section" aria-label="曲目文案信息">
@@ -220,7 +92,7 @@ watch(
       <div class="controls-lyrics__head">
         <span class="controls-lyrics__title">同步时间轴（{{ props.lyrics.length }} 句）</span>
         <div class="controls-lyrics__head-actions">
-          <base-button variant="ghost" size="xs" @click="emit('auto-match-lyrics')">自动匹配歌词</base-button>
+          <base-button variant="ghost" size="xs" @click="emits('auto-match-lyrics')">自动匹配歌词</base-button>
           <base-button variant="ghost" size="xs" @click="handleTriggerLrcPick">导入 .lrc</base-button>
         </div>
       </div>
@@ -253,5 +125,142 @@ watch(
     </section>
   </div>
 </template>
+
+<script setup lang="ts">
+import { decodeLrcBytes } from '@prismreel/shared';
+import { toast } from '@/composables';
+import type { MusicLyricLine, MusicLyricStyle, MusicStageParams, SegmentedOption } from '@/types';
+
+import { parseLrc } from '../data/lyrics';
+
+interface Props {
+  /**
+   * 舞台实时参数快照
+   */
+  params: MusicStageParams;
+
+  /**
+   * 当前生效的同步歌词列表
+   */
+  lyrics: readonly MusicLyricLine[];
+}
+
+interface Emits {
+  /**
+   * 提交舞台参数变更
+   */
+  'update:params': [next: MusicStageParams];
+  /**
+   * 提交歌词编辑
+   */
+  'update:lyrics': [next: MusicLyricLine[]];
+  /**
+   * 匹配当前音轨的歌词
+   */
+  'auto-match-lyrics': [];
+}
+
+const props = defineProps<Props>();
+const emits = defineEmits<Emits>();
+
+const allowOnline = ref(localStorage.getItem('prismreel.lyrics.online') === 'true');
+watch(allowOnline, (value) => localStorage.setItem('prismreel.lyrics.online', String(value)));
+const lrcInputRef = useTemplateRef<HTMLInputElement>('lrcInputRef');
+const rawLrcText = ref('');
+let lastInput: MusicLyricLine[] | undefined;
+let revision = 0;
+
+const lyricStyleOptions: readonly SegmentedOption<MusicLyricStyle>[] = [
+  { value: 'focus-depth', label: '景深流光' },
+  { value: 'cinema-line', label: '电影单行' },
+  { value: 'editorial-kinetic', label: '杂志爆发' },
+  { value: 'hidden', label: '隐藏' },
+];
+
+const patchParams = <K extends keyof MusicStageParams>(key: K, value: MusicStageParams[K]): void => {
+  emits('update:params', {
+    ...props.params,
+    [key]: value,
+    ...(key === 'artist' ? { manualArtist: true } : key === 'trackTitle' ? { manualTrackTitle: true } : {}),
+  });
+};
+
+const formattedOffset = computed(() => {
+  const val = props.params.lyricOffsetSec;
+  if (val === 0) return '0.0s';
+  return `${val > 0 ? '+' : ''}${val.toFixed(1)}s`;
+});
+
+const handleStepOffset = (delta: number): void => {
+  const next = Math.round(Math.min(10, Math.max(-10, props.params.lyricOffsetSec + delta)) * 10) / 10;
+  patchParams('lyricOffsetSec', next);
+};
+
+const formatLyricsToLrc = (lines: readonly MusicLyricLine[]): string =>
+  lines
+    .flatMap(({ timeSec, text, translation, words }) => {
+      const milliseconds = Math.round(timeSec * 1000);
+      const stamp =
+        '[' +
+        String(Math.floor(milliseconds / 60000)).padStart(2, '0') +
+        ':' +
+        ((milliseconds % 60000) / 1000).toFixed(3).padStart(6, '0') +
+        ']';
+      const original = words?.length
+        ? words
+            .map(
+              (word) => '<' + Math.floor(word.startSec / 60) + ':' + (word.startSec % 60).toFixed(3) + '>' + word.text
+            )
+            .join('')
+        : text;
+      return translation ? [stamp + original, stamp + translation] : [stamp + original];
+    })
+    .join('\n');
+
+const handleLrcInput = (): void => {
+  revision++;
+  lastInput = parseLrc(rawLrcText.value);
+  emits('update:lyrics', lastInput);
+};
+
+const handleTriggerLrcPick = (): void => {
+  lrcInputRef.value?.click();
+};
+
+const handleLrcFileChange = async (event: Event): Promise<void> => {
+  const input = event.target as HTMLInputElement | null;
+  const file = input?.files?.[0];
+  if (!file) return;
+  try {
+    const token = ++revision;
+    const content = decodeLrcBytes(new Uint8Array(await file.arrayBuffer()));
+    if (token !== revision) return;
+    const parsed = parseLrc(content);
+    if (parsed.length === 0) {
+      toast.warning('歌词文件中没有可用的 LRC 时间戳。');
+      return;
+    }
+    rawLrcText.value = formatLyricsToLrc(parsed);
+    emits('update:lyrics', parsed);
+    if (props.params.lyricStyle === 'hidden') {
+      patchParams('lyricStyle', 'focus-depth');
+    }
+  } catch {
+    toast.error('无法读取本地歌词文件。');
+  } finally {
+    if (input) input.value = '';
+  }
+};
+
+watch(
+  () => props.lyrics,
+  (list) => {
+    if (toRaw(list) === lastInput) return;
+    revision++;
+    rawLrcText.value = formatLyricsToLrc(list);
+  },
+  { immediate: true }
+);
+</script>
 
 <style lang="scss" src="./controls-lyrics.scss" scoped></style>

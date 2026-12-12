@@ -3,12 +3,17 @@ import type { AspectRatio, Custom3DCameraPatch, Custom3DSceneSpec, ThemePalette 
 /**
  * 使用独立按需渲染器的旗舰舞台标识。
  */
-export type DedicatedMusicShaderId = 'vinyl-turntable-3d' | 'prism-wave-3d' | 'jiangnan-rain' | 'cassette-deck-3d';
+export type DedicatedMusicShaderId =
+  | 'vinyl-turntable-3d'
+  | 'prism-wave-3d'
+  | 'jiangnan-rain'
+  | 'cassette-deck-3d'
+  | 'dj-stage-3d';
 
 /**
- * 五席旗舰包含由主 WebGL 管线直接绘制的丝绸极光。
+ * 旗舰舞台共用主 WebGL 管线或按需加载独立渲染器，保留旧工程的磁带机标识。
  */
-export type MusicFlagshipShaderId = DedicatedMusicShaderId | 'prism-aurora';
+export type MusicFlagshipShaderId = DedicatedMusicShaderId | 'prism-aurora' | 'moon-tide';
 
 /**
  * 音乐视效背景着色器标识
@@ -275,7 +280,9 @@ export interface LyricLine {
    */
   text: string;
 
-  /** 同时间戳的第二语言歌词。 */
+  /**
+   * 同时间戳的第二语言歌词。
+   */
   translation?: string;
 
   /**
@@ -726,9 +733,21 @@ export type MusicSectionKind = 'intro' | 'verse' | 'pre-chorus' | 'chorus' | 'br
  * 歌曲段落类型展示元数据（供极简分镜条与「AI 增强」面板复用）
  */
 export interface MusicSectionKindMeta {
+  /**
+   * 用于分镜匹配的歌曲结构类别
+   */
   id: MusicSectionKind;
+  /**
+   * 在分镜面板中显示的完整名称
+   */
   label: string;
+  /**
+   * 时间轴空间不足时使用的短名称
+   */
   shortLabel: string;
+  /**
+   * 区分不同歌曲结构的时间轴标记颜色
+   */
   color: string;
 }
 
@@ -736,13 +755,37 @@ export interface MusicSectionKindMeta {
  * 离线音频分析切分出的原始歌曲能量段落（供 AI 整曲分镜导演与离线规则导演共用）
  */
 export interface DetectedAudioSection {
+  /**
+   * 分析结果中该段的唯一标识
+   */
   id: string;
+  /**
+   * 根据音频能量和歌词推断出的结构类别
+   */
   kind: MusicSectionKind;
+  /**
+   * 供用户辨认的段落名称
+   */
   label: string;
+  /**
+   * 段落开始位置，单位秒
+   */
   startSec: number;
+  /**
+   * 段落结束位置，单位秒
+   */
   endSec: number;
+  /**
+   * 该段音频的平均能量
+   */
   avgEnergy: number;
+  /**
+   * 该段低频能量的峰值
+   */
   peakBass: number;
+  /**
+   * 与段落时间范围相交的歌词摘要
+   */
   lyricExcerpt?: string;
 }
 
@@ -805,14 +848,41 @@ export interface MusicStoryboardSectionPatch {
  * 整曲情绪分镜剧本中的单个时间段落节点
  */
 export interface MusicStoryboardSection {
+  /**
+   * 用于定位和跳转的分镜标识
+   */
   id: string;
+  /**
+   * 当前分镜对应的歌曲结构类别
+   */
   kind: MusicSectionKind;
+  /**
+   * 制作台时间轴显示的分镜名称
+   */
   label: string;
+  /**
+   * 该段生效的起点，单位秒
+   */
   startSec: number;
+  /**
+   * 该段生效的终点，单位秒
+   */
   endSec: number;
+  /**
+   * 用于调整视觉响应的段落平均能量
+   */
   avgEnergy: number;
+  /**
+   * 相邻场景接续使用的过渡效果
+   */
   transition: MusicTransitionStyle;
+  /**
+   * 分镜过渡持续时长，单位秒
+   */
   transitionSec: number;
+  /**
+   * 仅在本段生效的舞台参数覆盖项
+   */
   scenePatch: MusicStoryboardSectionPatch;
 }
 
@@ -885,13 +955,19 @@ export interface MusicVisualScene {
    */
   shaderId: MusicVisualShaderId;
 
-  /** 全局亮度微调，以百分比表示。 */
+  /**
+   * 全局亮度微调，以百分比表示。
+   */
   exposure?: number;
 
-  /** 0–100 的影院暗角强度。 */
+  /**
+   * 0–100 的影院暗角强度。
+   */
   vignette?: number;
 
-  /** 独立启用字幕区域的动态对比保护。 */
+  /**
+   * 独立启用字幕区域的动态对比保护。
+   */
   enableLyricGuard?: boolean;
 
   /**

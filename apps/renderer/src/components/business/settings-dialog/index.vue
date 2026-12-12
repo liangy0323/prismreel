@@ -1,37 +1,3 @@
-<script setup lang="ts">
-import { useModelStore, useSettingsStore, useUpdateStore } from '@/stores';
-import type { SettingsNavItem, SettingsSectionId } from '@/types';
-
-import AboutPanel from './components/about-panel.vue';
-import AppearancePanel from './components/appearance-panel.vue';
-import ExportPanel from './components/export-panel.vue';
-import ModelsPanel from './components/models-panel.vue';
-
-const navItems: readonly SettingsNavItem[] = [
-  { id: 'appearance', label: '外观与主题', icon: 'Palette' },
-  { id: 'models', label: '模型与密钥', icon: 'Cpu' },
-  { id: 'export', label: '导出与存储', icon: 'FolderOpen' },
-  { id: 'about', label: '关于与更新', icon: 'ShieldCheck' },
-];
-
-const settingsStore = useSettingsStore();
-const { isOpen, activeSection } = storeToRefs(settingsStore);
-const updateStore = useUpdateStore();
-const { hasUnreadUpdate } = storeToRefs(updateStore);
-const { setActiveSection } = settingsStore;
-
-watch([isOpen, activeSection, hasUnreadUpdate], ([open, section, unread]) => {
-  if (open && section === 'about' && unread) updateStore.markUpdateRead();
-});
-
-const modelStore = useModelStore();
-const { modelList } = storeToRefs(modelStore);
-
-const handleSelectSection = (section: SettingsSectionId): void => {
-  setActiveSection(section);
-};
-</script>
-
 <template>
   <base-dialog v-model="isOpen" title="设置" :width="840" :height="580" :show-header="false" :body-padding="false">
     <div class="settings-dialog">
@@ -78,5 +44,39 @@ const handleSelectSection = (section: SettingsSectionId): void => {
     </div>
   </base-dialog>
 </template>
+
+<script setup lang="ts">
+import { useModelStore, useSettingsStore, useUpdateStore } from '@/stores';
+import type { SettingsNavItem, SettingsSectionId } from '@/types';
+
+import AboutPanel from './components/about-panel.vue';
+import AppearancePanel from './components/appearance-panel.vue';
+import ExportPanel from './components/export-panel.vue';
+import ModelsPanel from './components/models-panel.vue';
+
+const navItems: readonly SettingsNavItem[] = [
+  { id: 'appearance', label: '外观与主题', icon: 'Palette' },
+  { id: 'models', label: '模型与密钥', icon: 'Cpu' },
+  { id: 'export', label: '导出与存储', icon: 'FolderOpen' },
+  { id: 'about', label: '关于与更新', icon: 'ShieldCheck' },
+];
+
+const settingsStore = useSettingsStore();
+const { isOpen, activeSection } = storeToRefs(settingsStore);
+const updateStore = useUpdateStore();
+const { hasUnreadUpdate } = storeToRefs(updateStore);
+const { setActiveSection } = settingsStore;
+
+watch([isOpen, activeSection, hasUnreadUpdate], ([open, section, unread]) => {
+  if (open && section === 'about' && unread) updateStore.markUpdateRead();
+});
+
+const modelStore = useModelStore();
+const { modelList } = storeToRefs(modelStore);
+
+const handleSelectSection = (section: SettingsSectionId): void => {
+  setActiveSection(section);
+};
+</script>
 
 <style lang="scss" src="./index.scss" scoped></style>

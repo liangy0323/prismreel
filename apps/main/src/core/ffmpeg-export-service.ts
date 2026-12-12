@@ -15,11 +15,11 @@ import type {
   ExportVideoEncoderKind,
 } from '@prismreel/shared';
 
-import type { ExportSessionPort, ExportSessionWindowAdapter } from '../types/modules/export';
 import { resolveUnpackedFfmpegPath } from '../utils/modules/paths';
 import { getActiveExportDirectory } from './export-dir-service';
 import { createExportSessionManager } from './export-session-runner';
 import { buildVideoEncoderArgs, getVideoEncoderInfo, sanitizeExportFileName } from './ffmpeg-args';
+import type { ExportSessionPort, ExportSessionWindowAdapter } from '@/types';
 
 let cachedCapabilities: ExportCapabilities | null = null;
 let capabilitiesProbePromise: Promise<ExportCapabilities> | null = null;

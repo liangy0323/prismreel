@@ -4,8 +4,14 @@ import type { EngineAudioFrame, ShaderTransitionSpec, TextLegibilityProfile } fr
 import { hexToRgb01 } from '../webgl/color';
 import { computeTransitionBlend } from '../webgl/post-fx';
 
+/**
+ * 画布绘制中文衬线文字时按平台依次尝试的字体。
+ */
 export const SERIF_FONT_STACK = '"Noto Serif SC", "Songti SC", "STSong", "PingFang SC", Georgia, serif';
 
+/**
+ * 画布绘制无衬线文字时使用的跨平台字体回退顺序。
+ */
 export const SANS_FONT_STACK = '"PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif';
 
 /**

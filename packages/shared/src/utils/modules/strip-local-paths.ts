@@ -1,3 +1,6 @@
+/**
+ * 移除文本中可识别的本地绝对路径并合并多余空白。
+ */
 export const stripLocalPathsFromText = (raw: string): string => {
   if (!raw) {
     return '';

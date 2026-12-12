@@ -1,5 +1,7 @@
-// GLSL 300 es 流派片段着色器。
-export default `#version 300 es
+/**
+ * vinyl-orbit 舞台的 WebGL2 片段着色器，供内置舞台注册表按标识选用。
+ */
+export const VINYL_ORBIT_FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 uniform vec2 uRes;
 uniform float uTime;

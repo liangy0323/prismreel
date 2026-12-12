@@ -1,7 +1,44 @@
+<template>
+  <div class="app-shell">
+    <app-sidebar
+      :studio-list="props.studioList"
+      :recent-project-list="props.recentProjectList"
+      :active-target="props.activeTarget"
+      :is-collapsed="props.isSidebarCollapsed"
+      :has-unread-update="props.hasUnreadUpdate"
+      :is-settings-open="props.isSettingsOpen"
+      @select-create="handleSelectCreate"
+      @select-studio="handleSelectStudio"
+      @select-project="handleSelectProject"
+      @delete-project="(id) => emits('delete-project', id)"
+      @toggle-collapse="handleToggleSidebar"
+      @open-settings="handleOpenSettings"
+    />
+
+    <div class="app-shell__stage">
+      <slot name="background" />
+      <app-titlebar
+        :context-label="props.contextLabel"
+        :context-meta="props.contextMeta"
+        :show-back-action="props.activeTarget.kind !== 'create'"
+        @back="handleSelectCreate"
+      />
+
+      <main
+        class="app-shell__workspace"
+        :class="{ 'app-shell__workspace--editor': isProjectView }"
+        aria-label="主工作区"
+      >
+        <slot />
+      </main>
+    </div>
+  </div>
+</template>
+
 <script setup lang="ts">
 import AppSidebar from './components/app-sidebar/index.vue';
 import AppTitlebar from './components/app-titlebar/index.vue';
-import type { ActiveViewTarget, RecentProjectItem, StudioNavItem } from './types';
+import type { ActiveViewTarget, RecentProjectItem, StudioNavItem } from '@/types';
 
 interface Props {
   /**
@@ -46,12 +83,30 @@ interface Props {
 }
 
 interface Emits {
-  (e: 'select-create'): void;
-  (e: 'select-studio', studioId: 'music-visual'): void;
-  (e: 'select-project', projectId: string): void;
-  (e: 'delete-project', projectId: string): void;
-  (e: 'toggle-sidebar'): void;
-  (e: 'open-settings'): void;
+  /**
+   * 返回创作大厅
+   */
+  'select-create': [];
+  /**
+   * 切换到指定工坊
+   */
+  'select-studio': [studioId: 'music-visual'];
+  /**
+   * 打开指定历史工程
+   */
+  'select-project': [projectId: string];
+  /**
+   * 请求删除指定工程
+   */
+  'delete-project': [projectId: string];
+  /**
+   * 切换侧栏展开状态
+   */
+  'toggle-sidebar': [];
+  /**
+   * 打开设置中心
+   */
+  'open-settings': [];
 }
 
 const props = defineProps<Props>();
@@ -80,40 +135,40 @@ const handleOpenSettings = (): void => {
 };
 </script>
 
-<template>
-  <div class="app-shell">
-    <app-sidebar
-      :studio-list="props.studioList"
-      :recent-project-list="props.recentProjectList"
-      :active-target="props.activeTarget"
-      :is-collapsed="props.isSidebarCollapsed"
-      :has-unread-update="props.hasUnreadUpdate"
-      :is-settings-open="props.isSettingsOpen"
-      @select-create="handleSelectCreate"
-      @select-studio="handleSelectStudio"
-      @select-project="handleSelectProject"
-      @delete-project="(id) => emits('delete-project', id)"
-      @toggle-collapse="handleToggleSidebar"
-      @open-settings="handleOpenSettings"
-    />
+<style lang="scss" scoped>
+.app-shell {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  overflow: hidden;
 
-    <div class="app-shell__stage">
-      <app-titlebar
-        :context-label="props.contextLabel"
-        :context-meta="props.contextMeta"
-        :show-back-action="props.activeTarget.kind !== 'create'"
-        @back="handleSelectCreate"
-      />
+  &__stage {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    background-color: var(--bg-canvas);
+  }
 
-      <main
-        class="app-shell__workspace"
-        :class="{ 'app-shell__workspace--editor': isProjectView }"
-        aria-label="主工作区"
-      >
-        <slot />
-      </main>
-    </div>
-  </div>
-</template>
+  &__workspace {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    padding: 0 32px 28px;
+    overflow-y: auto;
 
-<style lang="scss" src="./index.scss" scoped></style>
+    &--editor {
+      padding: 4px 16px 16px;
+      overflow: hidden;
+    }
+  }
+}
+</style>

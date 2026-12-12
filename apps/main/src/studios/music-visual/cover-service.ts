@@ -1,5 +1,5 @@
 import { queryFreeCcMoodCovers } from './cover-online';
-import type { HttpFetcher } from './cover-request';
+
 import { performHttpFetch, buildMoodSearchQuery } from './cover-request';
 import { validateLocalAudioPath, tryReadEmbeddedCoverFromFile, tryReadSiblingCover } from './cover-local';
 import type {
@@ -8,6 +8,7 @@ import type {
   ResolveMusicCoverInput,
   SearchMusicCoverInput,
 } from '@prismreel/shared';
+import type { HttpFetcher } from '@/types';
 
 /**
  * 执行 3 级零 Key 智能封面解析瀑布流（由用户主动开启智能封面后调用）：

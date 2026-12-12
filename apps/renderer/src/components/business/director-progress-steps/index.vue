@@ -1,3 +1,29 @@
+<template>
+  <div v-if="props.active || visibleSteps.length > 0" class="director-progress" aria-live="polite">
+    <div v-if="props.active" class="director-progress__head" role="status">
+      <base-spark-loading :size="17" :duration="1600" color="var(--color-primary)" label="" />
+      <span class="director-progress__title">{{ props.title }}</span>
+    </div>
+
+    <ul v-if="visibleSteps.length > 0" class="director-progress__list" aria-label="AI 导演执行任务">
+      <li
+        v-for="step in visibleSteps"
+        :key="step.id"
+        class="director-progress__item"
+        :class="`director-progress__item--${step.status}`"
+      >
+        <span class="director-progress__icon-slot" aria-hidden="true">
+          <base-icon :icon="resolveStepIcon(step)" :size="14" :stroke-width="1.8" />
+        </span>
+        <span class="director-progress__text">
+          {{ step.status === 'done' && step.doneLabel ? step.doneLabel : step.label }}
+        </span>
+        <span v-if="step.detail" class="director-progress__detail u-tabular">{{ step.detail }}</span>
+      </li>
+    </ul>
+  </div>
+</template>
+
 <script setup lang="ts">
 import type { DirectorProgressRow, LucideIconName } from '@/types';
 
@@ -34,31 +60,5 @@ const resolveStepIcon = (step: DirectorProgressRow): LucideIconName => {
   return 'Terminal';
 };
 </script>
-
-<template>
-  <div v-if="props.active || visibleSteps.length > 0" class="director-progress" aria-live="polite">
-    <div v-if="props.active" class="director-progress__head" role="status">
-      <base-spark-loading :size="17" :duration="1600" color="var(--color-primary)" label="" />
-      <span class="director-progress__title">{{ props.title }}</span>
-    </div>
-
-    <ul v-if="visibleSteps.length > 0" class="director-progress__list" aria-label="AI 导演执行任务">
-      <li
-        v-for="step in visibleSteps"
-        :key="step.id"
-        class="director-progress__item"
-        :class="`director-progress__item--${step.status}`"
-      >
-        <span class="director-progress__icon-slot" aria-hidden="true">
-          <base-icon :icon="resolveStepIcon(step)" :size="14" :stroke-width="1.8" />
-        </span>
-        <span class="director-progress__text">
-          {{ step.status === 'done' && step.doneLabel ? step.doneLabel : step.label }}
-        </span>
-        <span v-if="step.detail" class="director-progress__detail u-tabular">{{ step.detail }}</span>
-      </li>
-    </ul>
-  </div>
-</template>
 
 <style lang="scss" src="./index.scss" scoped></style>

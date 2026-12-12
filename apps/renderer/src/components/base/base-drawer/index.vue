@@ -1,11 +1,84 @@
+<template>
+  <teleport to="body">
+    <transition
+      name="base-drawer-slide"
+      @enter="handleEnter"
+      @after-enter="handleAfterEnter"
+      @before-leave="handleBeforeLeave"
+      @after-leave="handleAfterLeave"
+    >
+      <div
+        v-if="visible"
+        class="base-drawer__overlay"
+        :class="[`base-drawer__overlay--${props.direction}`, { 'base-drawer__overlay--modeless': !props.modal }]"
+        :style="{ zIndex: `calc(var(--z-drawer) + ${overlayZIndex})` }"
+        @click="sameTargetEvents.onClick"
+        @mousedown="sameTargetEvents.onMousedown"
+        @mouseup="sameTargetEvents.onMouseup"
+      >
+        <aside
+          v-bind="$attrs"
+          class="base-drawer"
+          :class="`base-drawer--${props.direction}`"
+          role="dialog"
+          :aria-modal="props.modal ? 'true' : 'false'"
+          :aria-labelledby="hasHeader ? titleId : undefined"
+          :aria-label="!hasHeader && props.title ? props.title : undefined"
+          :style="drawerStyle"
+          @click.stop
+        >
+          <header v-if="hasHeader" class="base-drawer__header">
+            <div class="base-drawer__header-main">
+              <slot name="header" :title-id="titleId" :close="handleRequestClose">
+                <h3 :id="titleId" class="base-drawer__title">{{ props.title }}</h3>
+              </slot>
+            </div>
+            <base-button
+              v-if="props.showClose"
+              variant="icon"
+              size="sm"
+              class="base-drawer__close"
+              aria-label="关闭抽屉"
+              @click="handleRequestClose"
+            >
+              <base-icon icon="X" :size="15" aria-hidden="true" />
+            </base-button>
+          </header>
+
+          <base-button
+            v-else-if="props.showClose"
+            variant="icon"
+            size="sm"
+            class="base-drawer__close base-drawer__close--floating"
+            aria-label="关闭抽屉"
+            @click="handleRequestClose"
+          >
+            <base-icon icon="X" :size="15" aria-hidden="true" />
+          </base-button>
+
+          <div v-if="isRendered" class="base-drawer__body" :class="{ 'base-drawer__body--flush': !props.bodyPadding }">
+            <base-scrollbar v-if="props.bodyPadding" ref="scrollbarRef">
+              <div class="base-drawer__content">
+                <slot :close="handleRequestClose" />
+              </div>
+            </base-scrollbar>
+            <slot v-else :close="handleRequestClose" />
+          </div>
+
+          <footer v-if="$slots.footer" class="base-drawer__footer">
+            <slot name="footer" :close="handleRequestClose" />
+          </footer>
+        </aside>
+      </div>
+    </transition>
+  </teleport>
+</template>
+
 <script setup lang="ts">
 import type { CSSProperties } from 'vue';
 
 import type BaseScrollbar from '@/components/base/base-scrollbar/index.vue';
-import { useEscapeStack } from '@/composables/use-escape-stack';
-import { useSameTarget } from '@/composables/use-same-target';
-import { useScrollLock } from '@/composables/use-scroll-lock';
-import { useZIndex } from '@/composables/use-z-index';
+import { useEscapeStack, useSameTarget, useScrollLock, useZIndex } from '@/composables';
 import type { BaseDrawerDirection } from '@/types';
 
 defineOptions({ inheritAttrs: false });
@@ -96,9 +169,21 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 interface Emits {
+  /**
+   * 开始打开面板
+   */
   open: [];
+  /**
+   * 面板入场动画结束
+   */
   opened: [];
+  /**
+   * 请求关闭面板
+   */
   close: [];
+  /**
+   * 关闭动画结束后通知外层释放内容
+   */
   closed: [];
 }
 
@@ -144,7 +229,7 @@ const doClose = (shouldCancel?: boolean): void => {
   visible.value = false;
 };
 
-const requestClose = (): void => {
+const handleRequestClose = (): void => {
   if (props.beforeClose) {
     props.beforeClose(doClose);
     return;
@@ -154,7 +239,7 @@ const requestClose = (): void => {
 
 const sameTargetEvents = useSameTarget(() => {
   if (props.modal && props.closeOnClickModal) {
-    requestClose();
+    handleRequestClose();
   }
 });
 
@@ -200,87 +285,11 @@ watch(
 );
 
 useScrollLock(() => visible.value && props.modal && props.lockScroll);
-useEscapeStack(() => visible.value && props.closeOnPressEscape, requestClose);
+useEscapeStack(() => visible.value && props.closeOnPressEscape, handleRequestClose);
 
 defineExpose({
-  close: requestClose,
+  close: handleRequestClose,
 });
 </script>
-
-<template>
-  <teleport to="body">
-    <transition
-      name="base-drawer-slide"
-      @enter="handleEnter"
-      @after-enter="handleAfterEnter"
-      @before-leave="handleBeforeLeave"
-      @after-leave="handleAfterLeave"
-    >
-      <div
-        v-if="visible"
-        class="base-drawer__overlay"
-        :class="[`base-drawer__overlay--${props.direction}`, { 'base-drawer__overlay--modeless': !props.modal }]"
-        :style="{ zIndex: `calc(var(--z-drawer) + ${overlayZIndex})` }"
-        @click="sameTargetEvents.onClick"
-        @mousedown="sameTargetEvents.onMousedown"
-        @mouseup="sameTargetEvents.onMouseup"
-      >
-        <aside
-          v-bind="$attrs"
-          class="base-drawer"
-          :class="`base-drawer--${props.direction}`"
-          role="dialog"
-          :aria-modal="props.modal ? 'true' : 'false'"
-          :aria-labelledby="hasHeader ? titleId : undefined"
-          :aria-label="!hasHeader && props.title ? props.title : undefined"
-          :style="drawerStyle"
-          @click.stop
-        >
-          <header v-if="hasHeader" class="base-drawer__header">
-            <div class="base-drawer__header-main">
-              <slot name="header" :title-id="titleId" :close="requestClose">
-                <h3 :id="titleId" class="base-drawer__title">{{ props.title }}</h3>
-              </slot>
-            </div>
-            <base-button
-              v-if="props.showClose"
-              variant="icon"
-              size="sm"
-              class="base-drawer__close"
-              aria-label="关闭抽屉"
-              @click="requestClose"
-            >
-              <base-icon icon="X" :size="15" aria-hidden="true" />
-            </base-button>
-          </header>
-
-          <base-button
-            v-else-if="props.showClose"
-            variant="icon"
-            size="sm"
-            class="base-drawer__close base-drawer__close--floating"
-            aria-label="关闭抽屉"
-            @click="requestClose"
-          >
-            <base-icon icon="X" :size="15" aria-hidden="true" />
-          </base-button>
-
-          <div v-if="isRendered" class="base-drawer__body" :class="{ 'base-drawer__body--flush': !props.bodyPadding }">
-            <base-scrollbar v-if="props.bodyPadding" ref="scrollbarRef">
-              <div class="base-drawer__content">
-                <slot :close="requestClose" />
-              </div>
-            </base-scrollbar>
-            <slot v-else :close="requestClose" />
-          </div>
-
-          <footer v-if="$slots.footer" class="base-drawer__footer">
-            <slot name="footer" :close="requestClose" />
-          </footer>
-        </aside>
-      </div>
-    </transition>
-  </teleport>
-</template>
 
 <style lang="scss" src="./index.scss" scoped></style>

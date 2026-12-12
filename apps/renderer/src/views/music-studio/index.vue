@@ -1,35 +1,3 @@
-<script setup lang="ts">
-import PromptComposer from '@/components/business/prompt-composer/index.vue';
-import { MUSIC_STUDIO_QUICK_PROMPTS } from '@/data/showcase';
-import type { AspectRatio } from '@/layouts/types';
-import type { ComposerSubmitPayload } from '@/types';
-import { MUSIC_PREVIEW_ACCEPT, resolvePromptAspectRatio } from '../music-visual/data/preview';
-
-interface Emits {
-  (e: 'submit-prompt', payload: ComposerSubmitPayload & { aspectRatio: AspectRatio }): void;
-}
-
-const emits = defineEmits<Emits>();
-
-const promptText = ref('');
-
-const handleFillPrompt = (text: string): void => {
-  promptText.value = text;
-};
-
-const handleComposerSubmit = (payload: ComposerSubmitPayload): void => {
-  const summary =
-    payload.prompt ||
-    (payload.attachments.length > 0 ? `基于素材 ${payload.attachments[0]?.name ?? ''} 创作音乐视效` : '');
-  if (!summary) return;
-  emits('submit-prompt', {
-    ...payload,
-    prompt: summary,
-    aspectRatio: resolvePromptAspectRatio(payload.prompt) ?? '16:9',
-  });
-};
-</script>
-
 <template>
   <section class="music-studio" aria-label="音乐视效 AI 导演起手页">
     <div class="music-studio__center">
@@ -78,5 +46,40 @@ const handleComposerSubmit = (payload: ComposerSubmitPayload): void => {
     </footer>
   </section>
 </template>
+
+<script setup lang="ts">
+import PromptComposer from '@/components/business/prompt-composer/index.vue';
+import { MUSIC_STUDIO_QUICK_PROMPTS } from '@/data/showcase';
+
+import { MUSIC_PREVIEW_ACCEPT, resolvePromptAspectRatio } from '../music-visual/data/preview';
+import type { AspectRatio, ComposerSubmitPayload } from '@/types';
+
+interface Emits {
+  /**
+   * 提交提示词与目标画幅
+   */
+  'submit-prompt': [payload: ComposerSubmitPayload & { aspectRatio: AspectRatio }];
+}
+
+const emits = defineEmits<Emits>();
+
+const promptText = ref('');
+
+const handleFillPrompt = (text: string): void => {
+  promptText.value = text;
+};
+
+const handleComposerSubmit = (payload: ComposerSubmitPayload): void => {
+  const summary =
+    payload.prompt ||
+    (payload.attachments.length > 0 ? `基于素材 ${payload.attachments[0]?.name ?? ''} 创作音乐视效` : '');
+  if (!summary) return;
+  emits('submit-prompt', {
+    ...payload,
+    prompt: summary,
+    aspectRatio: resolvePromptAspectRatio(payload.prompt) ?? '16:9',
+  });
+};
+</script>
 
 <style lang="scss" src="./index.scss" scoped></style>

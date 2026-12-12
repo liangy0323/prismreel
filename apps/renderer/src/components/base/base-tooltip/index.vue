@@ -1,8 +1,35 @@
+<template>
+  <span
+    ref="trigger"
+    class="base-tooltip"
+    @pointerenter="handleTriggerEnter"
+    @pointerleave="handlePointerLeave"
+    @focusin="handleFocusIn"
+    @focusout="handleFocusOut"
+  >
+    <slot :described-by="tooltipId" />
+  </span>
+
+  <teleport to="body">
+    <span
+      v-show="isOpen"
+      :id="tooltipId"
+      ref="content"
+      class="base-tooltip__content"
+      role="tooltip"
+      :style="position ?? { visibility: 'hidden' }"
+      @pointerenter="handleContentEnter"
+      @pointerleave="handlePointerLeave"
+    >
+      {{ props.text }}
+    </span>
+  </teleport>
+</template>
+
 <script setup lang="ts">
 import type { CSSProperties } from 'vue';
 
-import { useEscapeStack } from '@/composables/use-escape-stack';
-import { useZIndex } from '@/composables/use-z-index';
+import { useEscapeStack, useZIndex } from '@/composables';
 
 interface Props {
   /**
@@ -123,34 +150,6 @@ watch(
 
 onScopeDispose(() => clearTimeout(closeTimer));
 </script>
-
-<template>
-  <span
-    ref="trigger"
-    class="base-tooltip"
-    @pointerenter="handleTriggerEnter"
-    @pointerleave="handlePointerLeave"
-    @focusin="handleFocusIn"
-    @focusout="handleFocusOut"
-  >
-    <slot :described-by="tooltipId" />
-  </span>
-
-  <teleport to="body">
-    <span
-      v-show="isOpen"
-      :id="tooltipId"
-      ref="content"
-      class="base-tooltip__content"
-      role="tooltip"
-      :style="position ?? { visibility: 'hidden' }"
-      @pointerenter="handleContentEnter"
-      @pointerleave="handlePointerLeave"
-    >
-      {{ props.text }}
-    </span>
-  </teleport>
-</template>
 
 <style lang="scss" scoped>
 .base-tooltip {

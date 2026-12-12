@@ -1,3 +1,4 @@
+import type { JiangnanPaintLayers, LanternLightPoint } from '@/types';
 /**
  * 烟雨江南 — 确定性江南水乡建筑、半月石拱桥、乌篷小舟与水墨垂柳高精度画层生成器（纯 TS，零外部图片）
  *
@@ -8,36 +9,19 @@
  * - `willow`：前景自然收锋的水墨苍柳枝干与双景深柔垂烟柳叶幕（独立成层供 WebGL2 实时微风轻摇）。
  */
 
+/**
+ * 烟雨江南各离屏画层共用的绘制宽度，单位为像素。
+ */
 export const JIANGNAN_LAYER_W = 1600;
+/**
+ * 烟雨江南各离屏画层共用的绘制高度，单位为像素。
+ */
 export const JIANGNAN_LAYER_H = 900;
 
 /**
  * 水岸线相对画布顶部的比例（Canvas 2D 坐标系），对应 GLSL uv.y = 1 - 0.58 = 0.42
  */
 export const JIANGNAN_WATERLINE_TOP_RATIO = 0.58;
-
-export interface LanternLightPoint {
-  /**
-   * WebGL 纹理归一化坐标 x ∈ [0, 1]
-   */
-  x: number;
-  /**
-   * WebGL 纹理归一化坐标 y ∈ [0, 1]（自底向上）
-   */
-  y: number;
-  /**
-   * 光晕半径（相对画布高度）
-   */
-  radius: number;
-  /**
-   * 暖光强度权重
-   */
-  intensity: number;
-  /**
-   * RGB 暖色基调（0~1）
-   */
-  color: readonly [number, number, number];
-}
 
 /**
  * 与绘制的灯笼、暖窗与船头渔灯一一对应的精确光源表（供 WebGL2 渲染体积雾光晕、斜雨暖光反光与水面倒影）
@@ -317,6 +301,38 @@ const paintGlowingLatticeWindow = (
   ctx.fillRect(x + w * 0.16, y + h * 0.52, w * 0.13, h * 0.48);
   ctx.fillRect(x + w * 0.72, y + h * 0.6, w * 0.12, h * 0.4);
 
+  // 窗纸上投下竹影，枝叶与边框在同一画层，水中也能映出细节。
+  if (w > 76) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    ctx.translate(x + w * 0.16, y + h);
+    ctx.scale(h / 64, h / 64);
+    ctx.strokeStyle = 'rgba(38, 18, 12, 0.62)';
+    ctx.fillStyle = 'rgba(42, 21, 14, 0.54)';
+    for (let i = 0; i < 3; i++) {
+      ctx.rotate(0.38);
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(2, -38, -9, -64);
+      ctx.stroke();
+      for (let n = 1; n <= 8; n++) {
+        const side = n % 2 === 0 ? 1 : -1;
+        const py = -12 - n * 5;
+        const px = -n * n * 0.06;
+        const len = side * (10 + hash1(i * 8 + n) * 12);
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.quadraticCurveTo(px + len * 0.55, py - 14, px + len, py - 6);
+        ctx.quadraticCurveTo(px + len * 0.5, py - 10, px, py);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
   // 拱形或中式回纹窗棂
   ctx.strokeStyle = 'rgba(14, 18, 20, 0.94)';
   ctx.lineWidth = 2.4;
@@ -336,6 +352,15 @@ const paintGlowingLatticeWindow = (
     ctx.moveTo(x, ly);
     ctx.lineTo(x + w, ly);
     ctx.stroke();
+  }
+
+  // 顶排窗格做内嵌回纹，保留中央窗纸的透光面积。
+  for (let c = 0; c < cols; c++) {
+    const cellW = w / cols;
+    const cellH = h / rows;
+    if (cellW > 10 && cellH > 9) {
+      ctx.strokeRect(x + c * cellW + 3, y + 3, cellW - 6, cellH - 6);
+    }
   }
 
   // 上格传统中式角花或月门弧饰
@@ -418,14 +443,15 @@ const paintHangingLantern = (
  */
 const paintUmbrellaTraveler = (ctx: CanvasRenderingContext2D, footX: number, footY: number): void => {
   ctx.save();
-  const h = 44;
+  const h = 50;
 
   // 1. 古典微透暖光的朱赭/素金油纸伞（在青黛烟雨中极其点睛！）
   const umbX = footX + 3;
   const umbY = footY - h + 3;
   ctx.save();
   ctx.translate(umbX, umbY);
-  ctx.rotate(0.14);
+  ctx.rotate(-0.12);
+  ctx.scale(1.17, 1.25);
 
   const umbGrad = ctx.createRadialGradient(0, -3, 2, 0, 0, 23);
   umbGrad.addColorStop(0, '#f2cfa0');
@@ -438,6 +464,17 @@ const paintUmbrellaTraveler = (ctx: CanvasRenderingContext2D, footX: number, foo
   ctx.quadraticCurveTo(0, 1.5, -22, 5.5);
   ctx.closePath();
   ctx.fill();
+
+  ctx.strokeStyle = 'rgba(91, 32, 22, 0.68)';
+  ctx.lineWidth = 0.7;
+  for (let n = -3; n <= 3; n++) {
+    ctx.beginPath();
+    ctx.moveTo(0, -4);
+    ctx.quadraticCurveTo(n * 4, -2, n * 6, 3.7 + n * n * 0.14);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#452d22';
+  ctx.fillRect(-0.8, -6.5, 1.6, 3);
 
   // 细竹伞沿银青雨光
   ctx.strokeStyle = 'rgba(236, 224, 206, 0.52)';
@@ -468,6 +505,20 @@ const paintUmbrellaTraveler = (ctx: CanvasRenderingContext2D, footX: number, foo
   ctx.lineTo(footX - 10, footY);
   ctx.quadraticCurveTo(footX - 6.5, footY - 14, footX - 4.5, footY - h + 15);
   ctx.closePath();
+  ctx.fill();
+
+  // 执伞的袖口与风吹起的衣带。
+  ctx.beginPath();
+  ctx.moveTo(footX + 2, footY - 34);
+  ctx.lineTo(footX + 10, footY - 31);
+  ctx.lineTo(footX + 6, footY - 22);
+  ctx.lineTo(footX, footY - 23);
+  ctx.fill();
+  ctx.fillStyle = '#823e32';
+  ctx.beginPath();
+  ctx.moveTo(footX + 2, footY - 35);
+  ctx.bezierCurveTo(footX - 12, footY - 30, footX - 13, footY - 22, footX - 28, footY - 24);
+  ctx.quadraticCurveTo(footX - 18, footY - 16, footX + 2, footY - 32);
   ctx.fill();
 
   // 右缘一丝极淡暖灯回光
@@ -541,6 +592,14 @@ const paintStoneArchBridge = (ctx: CanvasRenderingContext2D, waterY: number): vo
       ctx.lineTo(sx, sy + 16);
       ctx.stroke();
     }
+  }
+
+  // 固定种子的石面斑驳，仅在建场时绘制，桥洞轮廓由当前裁剪区保护。
+  for (let i = 1; i <= 3800; i++) {
+    const px = cx + (hash1(i * 2.3) - 0.5) * spanHalf * 2;
+    const py = waterY - hash1(i * 3.7) * 148;
+    ctx.fillStyle = i % 3 ? 'rgba(9, 23, 22, 0.22)' : 'rgba(176, 201, 190, 0.21)';
+    ctx.fillRect(px, py, 0.7 + hash1(i * 5.1) * 3.1, 1.2);
   }
 
   // 贴水深青苔藓潮线
@@ -914,7 +973,7 @@ const paintFarMistyTown = (ctx: CanvasRenderingContext2D, waterY: number): void 
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.moveTo(0, waterY);
-    for (let x = 0; x <= JIANGNAN_LAYER_W; x += 8) {
+    for (let x = 0; x <= JIANGNAN_LAYER_W; x += 2) {
       const nx = x / JIANGNAN_LAYER_W;
       // 桥洞区域（nx ≈ 0.35）略缓下沉呈优雅山坳，烘托烟波辽阔感
       const valleyDip = 1 - 0.32 * Math.exp(-Math.pow((nx - 0.36) / 0.16, 2));
@@ -922,7 +981,10 @@ const paintFarMistyTown = (ctx: CanvasRenderingContext2D, waterY: number): void 
         (baseH +
           amp1 * Math.sin(nx * Math.PI * freq + phase) +
           amp2 * Math.cos(nx * Math.PI * (freq * 2.15) - phase * 0.6) +
-          10 * Math.sin(nx * Math.PI * 6.8 + phase)) *
+          10 * Math.sin(nx * Math.PI * 6.8 + phase) +
+          9 * Math.sin(x * 0.037 + phase) +
+          3 * Math.sin(x * 0.095 + phase) +
+          4 * hash1(x + phase)) *
         valleyDip;
       ctx.lineTo(x, waterY - Math.max(24, h));
     }
@@ -934,6 +996,22 @@ const paintFarMistyTown = (ctx: CanvasRenderingContext2D, waterY: number): void 
   paintSoftRidge(188, 64, 32, 1.35, 0.5, 0.32);
   paintSoftRidge(124, 48, 24, 1.75, 2.0, 0.44);
   paintSoftRidge(68, 28, 16, 2.4, 3.6, 0.5);
+
+  // 桥洞后方的远岸聚落，亮窗随景深压低对比度。
+  ctx.save();
+  for (let i = 0; i < 23; i++) {
+    const x = 360 + i * 31;
+    const y = waterY - 12 - hash1(i * 7.5) * 22;
+    const w = 28 + hash1(i + 122) * 22;
+    ctx.globalAlpha = 0.22 + hash1(i + 31) * 0.19;
+    ctx.fillStyle = '#2a484f';
+    ctx.fillRect(x, y, w, waterY - y);
+    paintJiangnanRoof(ctx, x + w / 2, y, w + 14, 10, 5, 0.65);
+    if (i % 3 === 0) continue;
+    ctx.fillStyle = '#f8b060';
+    for (let j = 0; j < 3; j++) ctx.fillRect(x + 8 + j * 5, y + 5, 3, 5);
+  }
+  ctx.restore();
 
   // 2. 远方薄雾中挺立的江南五层八角古塔（恰好镶嵌在石拱桥与右岸茶楼间的雨雾开阔处 x=914）
   const px = 914;
@@ -1198,12 +1276,6 @@ const paintForegroundWillowCurtain = (ctx: CanvasRenderingContext2D): void => {
 
   ctx.restore();
 };
-
-export interface JiangnanPaintLayers {
-  farTown: HTMLCanvasElement;
-  mainScene: HTMLCanvasElement;
-  willow: HTMLCanvasElement;
-}
 
 /**
  * 一次性确定性生成烟雨江南 3 张 1600×900 高精度水乡建筑与垂柳图层

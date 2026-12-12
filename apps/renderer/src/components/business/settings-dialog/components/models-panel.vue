@@ -1,180 +1,3 @@
-<script setup lang="ts">
-import ProviderLogo from '@/components/business/provider-logo/index.vue';
-import { confirmDialog } from '@/composables/use-confirm';
-import { toast } from '@/composables/use-toast';
-import { MODEL_PROVIDER_PRESETS, useModelStore } from '@/stores';
-import type { ModelProfile, ModelProviderId, ModelProviderPreset } from '@prismreel/shared';
-import type { SelectOption, SelectValue } from '@/types';
-
-const modelStore = useModelStore();
-const { modelList, isLoading, isSaving, errorMessage } = storeToRefs(modelStore);
-const { saveModel, deleteModel, setDefaultModel } = modelStore;
-
-const isEditing = ref(false);
-const editingExistingKeyHint = ref('');
-const localError = ref('');
-
-const formState = reactive({
-  id: '',
-  provider: 'deepseek' as ModelProviderId,
-  name: '',
-  baseUrl: '',
-  modelId: '',
-  apiKey: '',
-  clearApiKey: false,
-  isDefault: false,
-});
-
-const presetMap = new Map<ModelProviderId, ModelProviderPreset>(
-  MODEL_PROVIDER_PRESETS.map((preset) => [preset.id, preset])
-);
-
-const quickPresets = MODEL_PROVIDER_PRESETS.slice(0, 8);
-
-const providerSelectOptions: SelectOption[] = MODEL_PROVIDER_PRESETS.map((preset) => ({
-  value: preset.id,
-  label: preset.name,
-  description: preset.defaultModelId || '自定义网关',
-}));
-
-const providerSelectModel = computed<SelectValue>({
-  get: () => formState.provider,
-  set: (value) => {
-    if (typeof value === 'string' && presetMap.has(value as ModelProviderId)) {
-      formState.provider = value as ModelProviderId;
-    }
-  },
-});
-
-const activePreset = computed(() => presetMap.get(formState.provider));
-const activeFeedbackError = computed(() => localError.value || errorMessage.value);
-
-const apiKeyPlaceholder = computed(() => {
-  if (formState.id && editingExistingKeyHint.value) {
-    return '留空则保留当前已加密保存的密钥';
-  }
-  return activePreset.value?.placeholderApiKey ?? '填写 API Key';
-});
-
-const getProviderName = (provider: ModelProviderId): string => {
-  return presetMap.get(provider)?.name ?? provider;
-};
-
-const applyPresetDefaults = (providerId: ModelProviderId): void => {
-  const preset = presetMap.get(providerId);
-  if (!preset) return;
-  formState.provider = preset.id;
-  formState.name = preset.id === 'openai-compatible' ? '' : preset.name;
-  formState.baseUrl = preset.defaultBaseUrl;
-  formState.modelId = preset.defaultModelId;
-};
-
-const handleStartCreate = (providerId: ModelProviderId = 'deepseek'): void => {
-  localError.value = '';
-  editingExistingKeyHint.value = '';
-  formState.id = '';
-  formState.apiKey = '';
-  formState.clearApiKey = false;
-  formState.isDefault = modelList.value.length === 0;
-  applyPresetDefaults(providerId);
-  isEditing.value = true;
-};
-
-const handleStartEdit = (profile: ModelProfile): void => {
-  localError.value = '';
-  editingExistingKeyHint.value = profile.hasApiKey ? profile.apiKeyHint : '';
-  formState.id = profile.id;
-  formState.provider = profile.provider;
-  formState.name = profile.name;
-  formState.baseUrl = profile.baseUrl;
-  formState.modelId = profile.modelId;
-  formState.apiKey = '';
-  formState.clearApiKey = false;
-  formState.isDefault = profile.isDefault;
-  isEditing.value = true;
-};
-
-const handleCancelEdit = (): void => {
-  localError.value = '';
-  formState.apiKey = '';
-  isEditing.value = false;
-};
-
-const handleProviderChange = (value: SelectValue): void => {
-  if (formState.id || typeof value !== 'string') return;
-  const providerId = value as ModelProviderId;
-  if (presetMap.has(providerId)) {
-    applyPresetDefaults(providerId);
-  }
-};
-
-const handleSubmitForm = async (): Promise<void> => {
-  localError.value = '';
-  const name = formState.name.trim();
-  const baseUrl = formState.baseUrl.trim();
-  const modelId = formState.modelId.trim();
-  const apiKey = formState.apiKey.trim();
-
-  if (!name) {
-    localError.value = '请填写模型显示名称';
-    return;
-  }
-  if (!baseUrl) {
-    localError.value = '请填写接口地址 (Base URL)';
-    return;
-  }
-  if (!modelId) {
-    localError.value = '请填写模型标识 (Model ID)';
-    return;
-  }
-
-  try {
-    await saveModel({
-      id: formState.id || undefined,
-      provider: formState.provider,
-      name,
-      baseUrl,
-      modelId,
-      apiKey: apiKey || undefined,
-      clearApiKey: formState.clearApiKey,
-      isDefault: formState.isDefault,
-    });
-    isEditing.value = false;
-    toast.success(formState.id ? '已更新模型配置' : '已新增模型配置');
-  } catch {
-    // Store 已提供表单错误反馈。
-  } finally {
-    formState.apiKey = '';
-  }
-};
-
-const handleSetDefault = async (profile: ModelProfile): Promise<void> => {
-  try {
-    await setDefaultModel(profile.id);
-    toast.success(`已将「${profile.name}」设为默认模型`);
-  } catch {
-    // Store 已提供列表错误反馈。
-  }
-};
-
-const handleRequestDelete = async (profile: ModelProfile): Promise<void> => {
-  const confirmed = await confirmDialog({
-    title: '删除模型配置',
-    message: `确定删除「${profile.name}」吗？其本地加密存储的 API Key 也将一并清除。`,
-    type: 'danger',
-    confirmText: '确认删除',
-    cancelText: '取消',
-    beforeConfirm: async () => {
-      await deleteModel(profile.id);
-    },
-  });
-
-  if (confirmed) {
-    toast.success(`已删除「${profile.name}」`);
-  }
-};
-</script>
-
 <template>
   <section class="models-panel" aria-labelledby="settings-models-title">
     <header class="models-panel__header">
@@ -404,5 +227,181 @@ const handleRequestDelete = async (profile: ModelProfile): Promise<void> => {
     </div>
   </section>
 </template>
+
+<script setup lang="ts">
+import ProviderLogo from '@/components/business/provider-logo/index.vue';
+import { confirmDialog, toast } from '@/composables';
+import { MODEL_PROVIDER_PRESETS, useModelStore } from '@/stores';
+import type { ModelProfile, ModelProviderId, ModelProviderPreset } from '@prismreel/shared';
+import type { SelectOption, SelectValue } from '@/types';
+
+const modelStore = useModelStore();
+const { modelList, isLoading, isSaving, errorMessage } = storeToRefs(modelStore);
+const { saveModel, deleteModel, setDefaultModel } = modelStore;
+
+const isEditing = ref(false);
+const editingExistingKeyHint = ref('');
+const localError = ref('');
+
+const formState = reactive({
+  id: '',
+  provider: 'deepseek' as ModelProviderId,
+  name: '',
+  baseUrl: '',
+  modelId: '',
+  apiKey: '',
+  clearApiKey: false,
+  isDefault: false,
+});
+
+const presetMap = new Map<ModelProviderId, ModelProviderPreset>(
+  MODEL_PROVIDER_PRESETS.map((preset) => [preset.id, preset])
+);
+
+const quickPresets = MODEL_PROVIDER_PRESETS.slice(0, 8);
+
+const providerSelectOptions: SelectOption[] = MODEL_PROVIDER_PRESETS.map((preset) => ({
+  value: preset.id,
+  label: preset.name,
+  description: preset.defaultModelId || '自定义网关',
+}));
+
+const providerSelectModel = computed<SelectValue>({
+  get: () => formState.provider,
+  set: (value) => {
+    if (typeof value === 'string' && presetMap.has(value as ModelProviderId)) {
+      formState.provider = value as ModelProviderId;
+    }
+  },
+});
+
+const activePreset = computed(() => presetMap.get(formState.provider));
+const activeFeedbackError = computed(() => localError.value || errorMessage.value);
+
+const apiKeyPlaceholder = computed(() => {
+  if (formState.id && editingExistingKeyHint.value) {
+    return '留空则保留当前已加密保存的密钥';
+  }
+  return activePreset.value?.placeholderApiKey ?? '填写 API Key';
+});
+
+const getProviderName = (provider: ModelProviderId): string => {
+  return presetMap.get(provider)?.name ?? provider;
+};
+
+const applyPresetDefaults = (providerId: ModelProviderId): void => {
+  const preset = presetMap.get(providerId);
+  if (!preset) return;
+  formState.provider = preset.id;
+  formState.name = preset.id === 'openai-compatible' ? '' : preset.name;
+  formState.baseUrl = preset.defaultBaseUrl;
+  formState.modelId = preset.defaultModelId;
+};
+
+const handleStartCreate = (providerId: ModelProviderId = 'deepseek'): void => {
+  localError.value = '';
+  editingExistingKeyHint.value = '';
+  formState.id = '';
+  formState.apiKey = '';
+  formState.clearApiKey = false;
+  formState.isDefault = modelList.value.length === 0;
+  applyPresetDefaults(providerId);
+  isEditing.value = true;
+};
+
+const handleStartEdit = (profile: ModelProfile): void => {
+  localError.value = '';
+  editingExistingKeyHint.value = profile.hasApiKey ? profile.apiKeyHint : '';
+  formState.id = profile.id;
+  formState.provider = profile.provider;
+  formState.name = profile.name;
+  formState.baseUrl = profile.baseUrl;
+  formState.modelId = profile.modelId;
+  formState.apiKey = '';
+  formState.clearApiKey = false;
+  formState.isDefault = profile.isDefault;
+  isEditing.value = true;
+};
+
+const handleCancelEdit = (): void => {
+  localError.value = '';
+  formState.apiKey = '';
+  isEditing.value = false;
+};
+
+const handleProviderChange = (value: SelectValue): void => {
+  if (formState.id || typeof value !== 'string') return;
+  const providerId = value as ModelProviderId;
+  if (presetMap.has(providerId)) {
+    applyPresetDefaults(providerId);
+  }
+};
+
+const handleSubmitForm = async (): Promise<void> => {
+  localError.value = '';
+  const name = formState.name.trim();
+  const baseUrl = formState.baseUrl.trim();
+  const modelId = formState.modelId.trim();
+  const apiKey = formState.apiKey.trim();
+
+  if (!name) {
+    localError.value = '请填写模型显示名称';
+    return;
+  }
+  if (!baseUrl) {
+    localError.value = '请填写接口地址 (Base URL)';
+    return;
+  }
+  if (!modelId) {
+    localError.value = '请填写模型标识 (Model ID)';
+    return;
+  }
+
+  try {
+    await saveModel({
+      id: formState.id || undefined,
+      provider: formState.provider,
+      name,
+      baseUrl,
+      modelId,
+      apiKey: apiKey || undefined,
+      clearApiKey: formState.clearApiKey,
+      isDefault: formState.isDefault,
+    });
+    isEditing.value = false;
+    toast.success(formState.id ? '已更新模型配置' : '已新增模型配置');
+  } catch {
+    // Store 已提供表单错误反馈。
+  } finally {
+    formState.apiKey = '';
+  }
+};
+
+const handleSetDefault = async (profile: ModelProfile): Promise<void> => {
+  try {
+    await setDefaultModel(profile.id);
+    toast.success(`已将「${profile.name}」设为默认模型`);
+  } catch {
+    // Store 已提供列表错误反馈。
+  }
+};
+
+const handleRequestDelete = async (profile: ModelProfile): Promise<void> => {
+  const confirmed = await confirmDialog({
+    title: '删除模型配置',
+    message: `确定删除「${profile.name}」吗？其本地加密存储的 API Key 也将一并清除。`,
+    type: 'danger',
+    confirmText: '确认删除',
+    cancelText: '取消',
+    beforeConfirm: async () => {
+      await deleteModel(profile.id);
+    },
+  });
+
+  if (confirmed) {
+    toast.success(`已删除「${profile.name}」`);
+  }
+};
+</script>
 
 <style lang="scss" src="./models-panel.scss" scoped></style>

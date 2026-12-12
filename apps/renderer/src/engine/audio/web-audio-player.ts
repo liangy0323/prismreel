@@ -74,7 +74,9 @@ export class WebAudioMusicPlayer {
   private isDisposed = false;
   private modulation?: ReturnType<typeof setInterval>;
   private playRevision = 0;
-  /** 在音频时钟上预排两秒的声像与淡入淡出，后台或空画面不依赖绘制帧。 */
+  /**
+   * 在音频时钟上预排两秒的声像与淡入淡出，后台或空画面不依赖绘制帧。
+   */
   private scheduleEffects(): void {
     clearInterval(this.modulation);
     const ctx = this.audioCtx,

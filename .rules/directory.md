@@ -32,12 +32,14 @@ prismreel/
     └── feature-b.ts
 ```
 
-适用于：`constants/`、`types/`、`utils/`、`stores/`、`ipc/` 等模块目录。
+适用于 `constants/`、`types/`、`utils/`、`stores/`、`ipc/` 等模块目录。渲染端的 `src/agent/` 和 `src/composables/` 同样采用此模式，外部业务代码统一从 `@/agent` 和 `@/composables` 导入，模块内部依赖使用相对路径。
+
+渲染端路由按页面或工坊拆分到 `src/router/modules/`，由 `src/router/index.ts` 聚合路由记录并创建路由实例。
 
 例外：
 
 - Vue 单文件组件目录不强制 barrel，按引用便利性决定。
-- `composables/` 不使用 barrel 聚合，业务代码直接从具体 `use-*.ts` 导入。
+- 页面或组件私有的 `composables/` 可在所属目录内直接引用。
 - 只有一个文件且短期没有扩展需求的目录，不为了形式强行拆 `modules/`。
 
 ---
@@ -94,16 +96,18 @@ apps/main/src/
 apps/renderer/
 ├── build/                    # Rsbuild 开发/生产配置
 ├── tests/unit/               # Rstest 单元测试
+├── env.d.ts                  # Window.electronAPI、环境变量与资源模块全局声明
 └── src/
     ├── index.ts              # SPA 启动入口
     ├── App.vue               # 根组件
-    ├── env.d.ts              # Window.electronAPI 与构建期环境变量声明
     ├── engine/               # 【红线】纯 TS 确定性动效渲染内核，严禁引入 vue/pinia/electron
     ├── stores/               # Pinia 低频状态（index.ts + modules/*.ts）
     ├── constants/            # 渲染端私有常量（barrel + modules）
     ├── types/                # 渲染端私有类型（barrel + modules）
     ├── utils/                # 纯工具函数（barrel + modules）
-    ├── composables/          # 跨组件有状态逻辑（不建 barrel）
+    ├── agent/                # 导演通信与回合编排（barrel + modules）
+    ├── composables/          # 跨组件有状态逻辑（barrel + modules）
+    ├── router/               # 路由入口与按工坊拆分的路由记录（index.ts + modules）
     ├── components/
     │   ├── base/             # 自动扫描的无业务基础组件
     │   └── business/         # 多处复用的业务组件

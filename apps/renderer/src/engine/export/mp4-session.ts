@@ -2,24 +2,11 @@ import { EXPORT_CREDIT_WINDOW, IPC_CHANNELS, PORT_BRIDGE_TAG } from '@prismreel/
 import type {
   ExportAudioOptions,
   ExportVideoEncoderInfo,
-  ExportStartOptions,
   ExportMainMessage,
   ExportRendererMessage,
   PortBridgeWindowMessage,
 } from '@prismreel/shared';
-import type { ExportProgressSnapshot, ExportRunResult } from '@/types';
-
-interface Mp4ExportOptions {
-  start: ExportStartOptions & { fps: 30 | 60; pixelFormat: 'rgba' | 'yuv420p' };
-  prepareAudio?: (signal: AbortSignal) => Promise<ExportAudioOptions>;
-  produceFrame: (sequence: number, time: number) => Promise<ArrayBuffer>;
-  onProgress: (progress: ExportProgressSnapshot) => void;
-}
-
-export interface ExportTaskHandle {
-  promise: Promise<ExportRunResult>;
-  cancel: () => Promise<void>;
-}
+import type { ExportProgressSnapshot, ExportRunResult, ExportTaskHandle, Mp4ExportOptions } from '@/types';
 
 const HANDSHAKE_TIMEOUT_MS = 12_000;
 const PROGRESS_INTERVAL_MS = 80;

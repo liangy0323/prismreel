@@ -346,7 +346,7 @@ export const evaluateStoryboardAtTime = (
 /**
  * 为不可变工程快照预合并分镜场景，使 60fps 采样只计算段落与转场进度。
  */
-export const createStoryboardEvaluator = (scene: MusicVisualScene) => {
+export const createStoryboardEvaluator = (scene: MusicVisualScene): ((timeSec: number) => EvaluatedStoryboardFrame) => {
   const sections = scene.storyboard?.enabled
     ? scene.storyboard.sections.map((section) => applySectionPatchToScene(scene, section.scenePatch))
     : undefined;

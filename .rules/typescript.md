@@ -48,5 +48,5 @@ export type AspectRatio = '16:9' | '9:16' | '1:1';
 
 - 跨进程共享类型集中维护在 `packages/shared/src/types/modules/*.ts`，并通过 `packages/shared/src/types/index.ts` barrel 导出。
 - 单应用私有业务类型集中维护在对应应用的 `src/types/modules/*.ts`；不把跨模块复用的类型散落在业务文件中。
-- 组件私有 `Props` / `Emits` 保留在组件内部。
-- 环境变量与全局宿主扩展（`Window.electronAPI`、`ImportMetaEnv`）维护在各应用自身的 `env.d.ts` 中，不放进 `packages/shared`。
+- 渲染端业务源码中只有组件私有的 `interface Props` 和 `interface Emits` 留在对应的 Vue 组件内部。其他命名类型统一在 `apps/renderer/src/types/modules/` 声明，经 `src/types/index.ts` 导出。
+- 环境变量、全局宿主扩展和静态资源模块（如 `*.glsl`）维护在各应用自身的 `env.d.ts` 中。渲染端使用 `apps/renderer/env.d.ts`，使用内联 `import('…')` 类型引用以保留全局声明文件语义，自动生成的声明由构建插件维护。

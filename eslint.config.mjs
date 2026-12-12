@@ -21,6 +21,23 @@ const rendererAutoImportPaths = ['vue', 'pinia', 'vue-router'].map((name) => ({
   message: '由渲染端构建自动导入，类型请使用 import type。',
 }));
 
+/**
+ * 同一文件命中多段配置时，ESLint 会覆盖同名规则，导演进程的限制需显式保留这些检查。
+ */
+const sourceRestrictions = [
+  {
+    selector: 'TSTypeAliasDeclaration, TSEnumDeclaration, TSInterfaceDeclaration',
+    message: '请将命名类型集中到所属包的 src/types/modules 并经类型入口导出。',
+  },
+  {
+    selector: [
+      'ExportNamedDeclaration > FunctionDeclaration:not([returnType])',
+      'ExportNamedDeclaration > VariableDeclaration > VariableDeclarator:not([id.typeAnnotation]) > :matches(ArrowFunctionExpression, FunctionExpression):not([returnType])',
+    ].join(', '),
+    message: '请为公开导出的函数显式标注返回类型。',
+  },
+];
+
 export default ts.config(
   {
     ignores: [
@@ -82,6 +99,10 @@ export default ts.config(
     },
     rules: {
       'vue/multi-word-component-names': 'off',
+      'vue/block-order': ['error', { order: ['template', 'script', 'style'] }],
+      'vue/component-api-style': ['error', ['script-setup']],
+      'vue/define-emits-declaration': ['error', 'type-literal'],
+      'vue/component-name-in-template-casing': ['error', 'kebab-case'],
       'vue/require-default-prop': 'off',
       'vue/no-v-html': 'off',
       'vue/max-attributes-per-line': 'off',
@@ -89,6 +110,36 @@ export default ts.config(
     },
   },
 
+  {
+    files: ['apps/renderer/src/**/*.vue'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'TSTypeAliasDeclaration, TSEnumDeclaration, TSInterfaceDeclaration:not([id.name=/^(Props|Emits)$/])',
+          message: '渲染端命名类型集中在 src/types/modules，组件内仅保留 interface Props 与 interface Emits。',
+        },
+        {
+          selector:
+            'CallExpression[callee.name="defineProps"]:not([typeArguments.params.0.typeName.name="Props"]), CallExpression[callee.name="defineEmits"]:not([typeArguments.params.0.typeName.name="Emits"])',
+          message: '请使用组件内声明的 defineProps<Props>() 或 defineEmits<Emits>()。',
+        },
+        {
+          selector:
+            'ImportSpecifier[local.name=/^(Props|Emits)$/], ImportDefaultSpecifier[local.name=/^(Props|Emits)$/]',
+          message: 'Props 与 Emits 必须在组件内部声明。',
+        },
+      ],
+    },
+  },
+  {
+    files: ['apps/{main,renderer}/src/**/*.ts', 'packages/{shared,preload}/src/**/*.ts'],
+    ignores: ['**/src/types/**/*.ts', '**/*.d.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', ...sourceRestrictions],
+    },
+  },
   {
     files: ['apps/renderer/src/**/*.ts'],
     ignores: ['apps/renderer/src/engine/**'],
@@ -106,6 +157,10 @@ export default ts.config(
         {
           paths: rendererAutoImportPaths,
           patterns: [
+            {
+              group: ['@/agent/*', '@/composables/*'],
+              message: '请通过 @/agent 或 @/composables 的统一入口导入。',
+            },
             {
               regex: '^@/components/base/base-[^/]+(?:/index(?:\\.vue)?)?$',
               allowTypeImports: true,
@@ -195,6 +250,7 @@ export default ts.config(
     rules: {
       'no-restricted-syntax': [
         'error',
+        ...sourceRestrictions,
         {
           selector: "ImportExpression[source.value='electron'], ImportExpression[source.value=/^electron\\u002f/]",
           message: 'Agent UtilityProcess 保持纯 Node 运行时，禁止动态引入 electron。',

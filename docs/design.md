@@ -6,14 +6,14 @@
 
 **95% 纯中性表面、5% 折射光谱强调色**是界面配色原则。深色模式使用石墨背景，浅色模式使用美术纸般的中性表面。侧栏、卡片、分隔线、正文和次要信息有各自的语义令牌。品牌色用于主操作、焦点描边、激活信号和时间轴播放头。舞台使用工程自身的色板，切换外壳主题时仍可判断作品配色。[主题令牌](../apps/renderer/src/assets/styles/modules/theme.scss)
 
-默认外观为深色和**棱镜青**。设置中另有镀膜蓝、星云紫、胶片金、绯红和极简石墨。六套预设都分别定义深色与浅色下的主色和前景色。例如棱镜青在深色下为 `#2dd4bf`，浅色下为 `#0d8a7e`，主按钮上的文字也随之切换。[强调色定义](../packages/shared/src/constants/modules/theme.ts)
+默认外观为浅色和**棱镜青**。设置中另有镀膜蓝、星云紫、胶片金、绯红和极简石墨。六套预设都分别定义深色与浅色下的主色和前景色。例如棱镜青在深色下为 `#2dd4bf`，浅色下为 `#0d8a7e`，主按钮上的文字也随之切换。[强调色定义](../packages/shared/src/constants/modules/theme.ts)
 
 中文字体依次优先使用 PingFang SC、Hiragino Sans GB、HarmonyOS Sans SC、MiSans、Noto Sans SC 和微软雅黑，再回退到平台无衬线字体。时间码、帧率和版本号继续使用正文字体，通过 `.u-tabular` 启用 `tabular-nums`，逐帧变化的数字可以在原位对齐。[基础样式](../apps/renderer/src/assets/styles/modules/base.scss)
 
 ## 从创作大厅到制作台
 
-1. **发现或原创。** 即梦风「创作」大厅把四个工坊放在上方，下面是可筛选的灵感画廊。五张实景封面通向对应的内置舞台。「自定义原创舞台」进入音乐工坊起手页，在这里填写提示词并附上音频或参考图。[创作大厅](../apps/renderer/src/views/create-hub/index.vue) · [原创起手页](../apps/renderer/src/views/music-studio/index.vue)
-2. **对照画面调整。** 制作台左侧可在「AI 导演」和「精调」间切换。精调页将**声场 / 封面 / 歌词 / 画面**四分类固定在顶部，仅滚动下方的选项。右侧监视器按当前画幅直接显示舞台，外围留黑以辨认边界，预览表面保持原亮度。安全区辅助线按需开启。上方可切换画幅、裁剪和导出，下方可试听、查看波形和定位播放头。[制作台](../apps/renderer/src/views/music-visual/index.vue) · [精调面板](../apps/renderer/src/views/music-visual/components/controls-panel.vue)
+1. **发现或原创。** 即梦风「创作」大厅把四个工坊放在上方，下面是可筛选的灵感画廊。点击六张灵感卡中的任意一张可实时预览，切换场景或画幅不会写入历史。点击「去创作」才会创建工程。点击「音乐视效」进入原创起手页，可填写提示词并附上音频或参考图，右上角极光跟随主题色。[创作大厅](../apps/renderer/src/views/create-hub/index.vue) · [原创起手页](../apps/renderer/src/views/music-studio/index.vue)
+2. **对照画面调整。** 制作台左侧可在「AI 导演」和「精调」间切换。精调页将**声场 / 封面 / 歌词 / 画面**四分类固定在顶部，仅滚动下方的选项。右侧预览区与工具栏和导演侧栏共用面板底色及边框。内置舞台加载和 AI 首次生成时，画框内显示棱镜与音波动效，首帧绘制成功后显示画面。安全区辅助线按需开启。上方可切换画幅、裁剪和导出，下方时间轴在未选音频时显示平轨，导入后显示实际波形。[制作台](../apps/renderer/src/views/music-visual/index.vue) · [精调面板](../apps/renderer/src/views/music-visual/components/controls-panel.vue)
 3. **设置应用偏好。** 设置中心左侧有「外观与主题」「模型与密钥」「导出与存储」「关于与更新」四个入口。模型列表与创作输入框共用品牌图标，选模型时可以辨认同一个服务。[设置中心](../apps/renderer/src/components/business/settings-dialog/index.vue)
 
 ## 组件目录

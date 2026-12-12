@@ -5,7 +5,7 @@ const object = (value: unknown): value is Record<string, unknown> =>
 /**
  * 按字段合并提交时的场景、导演草稿和当前手调状态。数组具有顺序语义，整体比较。
  */
-export function mergeDirectorDraft<T>(base: T, draft: T, live: T): { value: T; conflicts: string[] } {
+export const mergeDirectorDraft = <T>(base: T, draft: T, live: T): { value: T; conflicts: string[] } => {
   const conflicts: string[] = [];
   const merge = (before: unknown, generated: unknown, current: unknown, path: string): unknown => {
     if (equal(before, generated) || equal(current, generated)) return current;
@@ -23,4 +23,4 @@ export function mergeDirectorDraft<T>(base: T, draft: T, live: T): { value: T; c
     return current;
   };
   return { value: merge(base, draft, live, '') as T, conflicts };
-}
+};

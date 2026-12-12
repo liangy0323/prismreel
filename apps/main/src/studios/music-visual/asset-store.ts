@@ -11,12 +11,7 @@ import {
   readOwnerManifest,
   writeOwnerManifestAtomic,
 } from './asset-manifest';
-import type {
-  SupportedImageMime,
-  StoredAssetManifestEntry,
-  CopyImageAssetInput,
-  ProjectImageAssetStoreDeps,
-} from './asset-manifest';
+
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
@@ -28,6 +23,13 @@ import type {
   ReadMusicImageAssetInput,
 } from '@prismreel/shared';
 import { detectImageMime } from './cover-format';
+import type {
+  CopyImageAssetInput,
+  ProjectImageAssetStoreDeps,
+  StoredAssetManifestEntry,
+  SupportedImageMime,
+  ProjectImageAssetStore,
+} from '@/types';
 
 /**
  * 创建项目与模板受控本地图片资产存储管理器（纯 Node 实现，支持隔离单元测试）
@@ -37,7 +39,7 @@ import { detectImageMime } from './cover-format';
  * 2. 清单写入采用同目录临时文件原子替换；任一落盘或清单更新失败时自动回滚清理新写入文件，已有资产不受影响；
  * 3. 支持跨归属方受控资产复制，确保模板与衍生项目各自拥有独立可持久读取的图片副本。
  */
-export const createProjectImageAssetStore = (deps: ProjectImageAssetStoreDeps) => {
+export const createProjectImageAssetStore = (deps: ProjectImageAssetStoreDeps): ProjectImageAssetStore => {
   const writeManifestImpl = deps.writeManifest ?? writeOwnerManifestAtomic;
   const ownerLocks = new Map<string, Promise<void>>();
 

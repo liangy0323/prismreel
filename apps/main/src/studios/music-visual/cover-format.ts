@@ -1,12 +1,4 @@
 /**
- * 内嵌二进制封面提取结果
- */
-export interface ExtractedEmbeddedCover {
-  mime: 'image/jpeg' | 'image/png' | 'image/webp';
-  bytes: Uint8Array;
-}
-
-/**
  * 单个本地或在线封面图片允许读取/下载的最大体积上限（8 MB，严格遵守安全红线）
  */
 export const MAX_COVER_BYTES = 8 * 1024 * 1024;

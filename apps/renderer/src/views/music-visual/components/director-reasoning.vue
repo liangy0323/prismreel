@@ -1,5 +1,31 @@
+<template>
+  <details v-if="props.content" class="director-reasoning" :open="props.streaming">
+    <summary>模型推理 · {{ seconds }} 秒</summary>
+    <div class="director-reasoning__content">{{ props.content }}</div>
+  </details>
+</template>
+
 <script setup lang="ts">
-const props = defineProps<{ content: string; startedAt?: number; durationMs?: number; streaming?: boolean }>();
+interface Props {
+  /**
+   * 导演返回的推理内容
+   */
+  content: string;
+  /**
+   * 本轮推理开始时间
+   */
+  startedAt?: number;
+  /**
+   * 推理耗时，单位毫秒
+   */
+  durationMs?: number;
+  /**
+   * 推理是否仍在流式输出
+   */
+  streaming?: boolean;
+}
+
+const props = defineProps<Props>();
 const clock = ref(Date.now());
 let timer: ReturnType<typeof setInterval> | undefined;
 const seconds = computed(() =>
@@ -13,13 +39,6 @@ onMounted(() => {
 });
 onBeforeUnmount(() => clearInterval(timer));
 </script>
-
-<template>
-  <details v-if="props.content" class="director-reasoning" :open="props.streaming">
-    <summary>模型推理 · {{ seconds }} 秒</summary>
-    <div class="director-reasoning__content">{{ props.content }}</div>
-  </details>
-</template>
 
 <style lang="scss" scoped>
 .director-reasoning {

@@ -4,12 +4,22 @@ import { decodeLrcBytes } from '@prismreel/shared';
 import { useMusicProjects } from '@/stores/modules/music-projects';
 import { resolveEffectiveClipBounds } from '@/engine/audio/clip-bounds';
 import { getElectronApi } from '@/utils';
-import { toast } from '@/composables/use-toast';
-import type { WorkspaceSession } from '@/layouts/types';
-import type { AudioTrimRange, ComposerAttachment, MusicLyricLine, MusicStageParams } from '@/types';
+import { toast } from '@/composables';
 
 import { findCompanionLrc, parseLrc } from '../data/lyrics';
-export function useMusicImport(
+import type {
+  AudioTrimRange,
+  ComposerAttachment,
+  MusicLyricLine,
+  MusicStageParams,
+  WorkspaceSession,
+  MusicImportController,
+} from '@/types';
+
+/**
+ * 将本地音频和附件载入制作台，同步波形、歌词与播放状态。
+ */
+export const useMusicImport = (
   props: Readonly<{ session: WorkspaceSession }>,
   stageParams: Ref<MusicStageParams>,
   isStageDragOver: Ref<boolean>,
@@ -20,7 +30,7 @@ export function useMusicImport(
     importReference: (source: File | string) => Promise<unknown>;
     handleUploadBackgroundImage: (file: File) => Promise<void>;
   }
-) {
+): MusicImportController => {
   const projects = useMusicProjects();
   const { flushEdits, cancelCoverLookup, resetTrackCover, importReference, handleUploadBackgroundImage } = hooks;
   const audioInputRef = useTemplateRef<HTMLInputElement>('audioInputRef');
@@ -215,7 +225,9 @@ export function useMusicImport(
     });
   };
 
-  /** 换歌会替换正在等待的任务，只读取最后一次选择的音轨。 */
+  /**
+   * 换歌会替换正在等待的任务，只读取最后一次选择的音轨。
+   */
   const waitForAudio = async () => {
     while (audioReady) {
       const pending = audioReady;
@@ -303,4 +315,4 @@ export function useMusicImport(
       companionLrc = file;
     },
   };
-}
+};

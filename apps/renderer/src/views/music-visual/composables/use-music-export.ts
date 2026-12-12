@@ -1,16 +1,8 @@
-import { createSceneImages, type ResolveImage } from '../domain/scene-images';
-import type { AudioTrimRange, ExportAudioOptions } from '@prismreel/shared';
+import { createSceneImages } from '../domain/scene-images';
+import type { ExportAudioOptions } from '@prismreel/shared';
 import { resolveEffectiveClipBounds } from '@/engine/audio/clip-bounds';
 import { toIpcPayload } from '@/utils';
-import type {
-  AnalyzedAudioTrack,
-  ExportDialogStartPayload,
-  ExportDialogStatus,
-  ExportProgressSnapshot,
-  ExportRunResult,
-  ForegroundOverlayContext,
-  MusicStageParams,
-} from '@/types';
+
 import {
   computeAudioFxDspParameters,
   resolveExportedClipDurationSec,
@@ -20,27 +12,24 @@ import { renderOfflineMusicAudioWav } from '@/engine/audio/offline-audio-rendere
 import { sampleAnalyzedAudioFrame } from '@/engine/audio/pcm-analyzer';
 import { sampleSyntheticAudioFrame } from '@/engine/audio/synthetic-audio';
 import { OffscreenMusicCompositor } from '@/engine/export/offscreen-compositor';
-import { ExportCanceledError, runMp4Export, type ExportTaskHandle } from '@/engine/export/mp4-session';
+import { ExportCanceledError, runMp4Export } from '@/engine/export/mp4-session';
 import { createStoryboardEvaluator } from '@/engine/storyboard/storyboard-engine';
 import { resolveExportDimensions } from '@/engine/render-dimensions';
 import { toVisualScene } from '../domain/scene-reducer';
-
-interface ExportSnapshot {
-  resolveImage: ResolveImage;
-  stage: MusicStageParams;
-  trim: AudioTrimRange;
-  track: AnalyzedAudioTrack | null;
-  audio: AudioBuffer | null;
-  hasAudio: boolean;
-  sourceAsset?: { projectId: string; audioId: string };
-  overlay: ForegroundOverlayContext;
-  suggestedFileName: string;
-}
+import type {
+  ExportDialogStartPayload,
+  ExportDialogStatus,
+  ExportProgressSnapshot,
+  ExportRunResult,
+  ExportSnapshot,
+  ExportTaskHandle,
+  MusicExportController,
+} from '@/types';
 
 /**
  * 冻结当前场景与真实音轨，使用独立 GPU 资源和有界端口逐帧导出。
  */
-export const useMusicExport = (snapshot: () => ExportSnapshot) => {
+export const useMusicExport = (snapshot: () => ExportSnapshot): MusicExportController => {
   const exportStatus = ref<ExportDialogStatus>('idle');
   const exportProgress = ref<ExportProgressSnapshot | null>(null);
   const exportResult = ref<ExportRunResult | null>(null);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { existsSync, writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -407,14 +407,13 @@ describe('导出帧协议边界', () => {
     });
   }
 
-  it('原文件混流仅接受受控资产文件，禁用或离开资产目录时清楚拒绝', async () => {
+  it('原文件混流向 FFmpeg 传入受控音轨的真实路径，拒绝目录外文件和越界链接', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'prismreel-exp-source-'));
     const assetDir = join(dir, 'assets');
-    await mkdir(assetDir);
-    const source = join(assetDir, 'track.wav');
-    const other = join(dir, 'unselected.wav');
-    writeFileSync(source, 'audio');
-    writeFileSync(other, 'audio');
+    const tracks = join(assetDir, 'tracks');
+    const outside = join(dir, 'outside');
+    const source = join(assetDir, 'selected', 'track.wav');
+    const other = join(outside, 'unselected.wav');
     const child = createMockChild();
     let args;
     const manager = createExportSessionManager({
@@ -428,20 +427,31 @@ describe('导出帧协议边界', () => {
       },
     });
     try {
+      await mkdir(tracks, { recursive: true });
+      await mkdir(outside);
+      writeFileSync(join(tracks, 'track.wav'), 'audio');
+      writeFileSync(other, 'audio');
+      // 用目录别名稳定复现临时路径与真实路径不同的情况，Windows 联接无需管理员权限。
+      const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+      await symlink(tracks, join(assetDir, 'selected'), linkType);
+      await symlink(outside, join(assetDir, 'escape'), linkType);
       const options = { width: 320, height: 320, fps: 30, durationSec: 1, preferHardwareEncoder: false };
       const start = (sourcePath) =>
         manager.startExportSession(createMockWindow().adapter, {
           ...options,
           audio: { mode: 'source-file', sourcePath },
         });
-      const denied = await start(other);
-      assert.equal(denied.ok, false);
-      assert.match(denied.reason, /受控/);
-      assert.equal(args, undefined);
+      for (const path of [other, join(assetDir, 'escape', 'unselected.wav')]) {
+        const denied = await start(path);
+        assert.equal(denied.ok, false);
+        assert.match(denied.reason, /受控/);
+        assert.equal(args, undefined);
+      }
       assert.equal((await start(source)).ok, true);
-      assert.ok(args.includes(source));
-      await manager.cancelActiveExport();
+      const inputs = args.filter((_, index) => args[index - 1] === '-i');
+      assert.deepEqual(inputs, ['pipe:0', await realpath(source)]);
     } finally {
+      await manager.cancelActiveExport();
       await rm(dir, { recursive: true, force: true });
     }
   });

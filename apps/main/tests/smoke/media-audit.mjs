@@ -100,6 +100,7 @@ export async function auditMedia({ waitFor, getVisible, click, clickText, projec
   const demoTitle = originalTitle === '流体丝绸极光' ? '烟雨江南' : '流体丝绸极光';
   await click('.app-sidebar__primary-item');
   await clickText('.demo-card', demoTitle);
+  await click('.inspiration-preview__create');
   const testProject = await waitFor(async () => {
     if (document.querySelector('.app-titlebar__label')?.textContent.trim() !== demoTitle) return false;
     return (await api.listProjects()).find((project) => !projects.some(({ id }) => project.id === id));
@@ -239,7 +240,14 @@ export async function auditMedia({ waitFor, getVisible, click, clickText, projec
     return paint.apply(this, arguments);
   };
   try {
-    for (const title of ['3D 复古黑胶唱片机', '3D 棱镜声浪雕塑', '3D 透明复古磁带机', '烟雨江南', '流体丝绸极光']) {
+    for (const title of [
+      '3D 复古黑胶唱片机',
+      '3D 棱镜声浪雕塑',
+      '3D DJ 舞台',
+      '月海潮汐',
+      '烟雨江南',
+      '流体丝绸极光',
+    ]) {
       document.querySelectorAll('.controls-visual .base-select__trigger')[0].click();
       await clickText('[role="option"]', title);
       for (const ratio of ['1:1', '9:16', '16:9']) {
