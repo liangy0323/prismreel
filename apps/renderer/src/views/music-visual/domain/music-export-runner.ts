@@ -202,6 +202,11 @@ export const startMusicExportTask = (
       suggestedFileName: snapshot.suggestedFileName,
     },
     prepareAudio: async (signal): Promise<ExportAudioOptions> => {
+      // 预热分镜中引用的全部受控图片，确保多图轮播及转场切段逐帧合成零黑帧、零 I/O 抖动。
+      if (scene.storyboard?.enabled && scene.storyboard.imageAssets?.length) {
+        await Promise.all(scene.storyboard.imageAssets.map((item) => isolatedAssets.resolve(item.assetId)));
+        signal.throwIfAborted();
+      }
       const { activeScene, transition } = evaluateScene(trim.startSec);
       await renderer.prepareScene(activeScene, transition);
       if (!images.matches(activeScene, transition)) await images.prepare(activeScene, transition);

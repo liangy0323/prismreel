@@ -1,20 +1,13 @@
 import type { PORT_BRIDGE_TAG } from '../../constants/modules/ipc';
-import type { DirectorErrorCode, DirectorProgressStage, DirectorSessionCall, DirectorToolResult } from './director';
 import type {
-  StudioReflectRequest,
-  StudioTaskRequest,
-  StudioTaskResult,
-  StudioTurnRequest,
-  StudioTurnResult,
-} from './studio-protocol';
-export type {
-  AgentChatHistoryTurn,
-  StudioReflectRequest,
-  StudioTaskRequest,
-  StudioTaskResult,
-  StudioTurnRequest,
-  StudioTurnResult,
-} from './studio-protocol';
+  DirectorActionStatus,
+  DirectorErrorCode,
+  DirectorProgressStage,
+  DirectorSessionCall,
+  DirectorToolResult,
+} from './director';
+import type { StudioTurnRequest, StudioTurnResult } from './studio-protocol';
+export type { AgentChatHistoryTurn, StudioTurnRequest, StudioTurnResult } from './studio-protocol';
 
 /**
  * Preload 通过 window.postMessage 向渲染主世界移交 MessagePort 时的载荷格式
@@ -173,9 +166,7 @@ export type AgentClientMessage =
        */
       requestId: string;
     }
-  | StudioTurnRequest
-  | StudioReflectRequest
-  | StudioTaskRequest;
+  | StudioTurnRequest;
 
 /**
  * 导演进程经直连端口推送的通用消息。
@@ -234,10 +225,36 @@ export type AgentServerMessage =
        * 本轮使用的模型配置显示名。
        */
       modelName?: string;
+    }
+  | {
       /**
-       * 反思回合的尝试次数。
+       * 导演底座执行内置只读工具（如联网检索）时推送的任务轨迹状态更新。
        */
-      attempt?: number;
+      type: 'tool-trace';
+      /**
+       * 关联的请求编号。
+       */
+      requestId: string;
+      /**
+       * 对应的原生工具调用编号，用于前端就地更新 running → 完成状态。
+       */
+      callId: string;
+      /**
+       * 内置只读工具名（如 web_search）。
+       */
+      tool: string;
+      /**
+       * 面向创作者的任务标签。
+       */
+      label: string;
+      /**
+       * 任务当前执行状态。
+       */
+      status: DirectorActionStatus;
+      /**
+       * 简短摘要或失败说明。
+       */
+      detail?: string;
     }
   | {
       /**
@@ -268,7 +285,6 @@ export type AgentServerMessage =
       chunk: string;
     }
   | StudioTurnResult
-  | StudioTaskResult
   | {
       /**
        * 当前请求已正常完成或被取消。

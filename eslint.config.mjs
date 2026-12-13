@@ -43,6 +43,7 @@ export default ts.config(
     ignores: [
       '**/dist/**',
       '**/release/**',
+      '**/.cache/**',
       '**/.rstest/**',
       '**/node_modules/**',
       '**/pnpm-lock.yaml',

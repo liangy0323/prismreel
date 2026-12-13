@@ -575,11 +575,3 @@ export const DEFAULT_MUSIC_VISUAL_SCENE: MusicVisualScene = {
  * 音乐视效工坊在工程归属与导演请求中共用的标识。
  */
 export const MUSIC_VISUAL_STUDIO_ID = 'music-visual';
-/**
- * 标识导演回复中包含自定义着色器源码的代码块。
- */
-export const MUSIC_GLSL_FENCE = 'glsl';
-/**
- * 标识导演回复中包含三维场景树的代码块。
- */
-export const MUSIC_SCENE_3D_FENCE = 'scene-3d';

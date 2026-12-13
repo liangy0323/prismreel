@@ -1,7 +1,7 @@
 /**
  * 在隐藏的制作台上下文执行合成素材对话。仅返回工具名、耗时和画面实测值。
  */
-export async function runSession(api, projectId, useNativeTools, reference, foregroundCheck, inspiration, controls) {
+export async function runSession(api, projectId, reference, foregroundCheck, inspiration, controls) {
   const { ref, createApp, createPinia, createDefaultStageParams, useMusicDirector, MusicVisualEngine } = api;
   const canvas = () => document.createElement('canvas');
   const sample = canvas();
@@ -30,9 +30,6 @@ export async function runSession(api, projectId, useNativeTools, reference, fore
       director = useMusicDirector({
         stage,
         projectId,
-        original: !inspiration,
-        // 新版走真实模型资料驱动的自动路由，旧版仅供相同输入的对照。
-        useNativeTools: useNativeTools ? undefined : false,
         context: () => ({ audio, imageAssets: [asset], lyrics: { lineCount: 0 }, coverAvailable: false }),
         prepareContext: async (files) => (files.length ? [asset.assetId] : []),
         flushEdits: async () => {},
@@ -111,7 +108,6 @@ export async function runSession(api, projectId, useNativeTools, reference, fore
         inspiration,
         renderBackdrop: render,
         blackSource,
-        legacy: !useNativeTools,
       });
     for (const [i, prompt] of tasks.entries()) {
       const previous = stage.value;
@@ -241,7 +237,7 @@ export async function runSession(api, projectId, useNativeTools, reference, fore
         reads,
         issue,
         pass: Boolean(
-          message?.snapshot && tests[i] && (reference || !useNativeTools || backdrop?.overlayBlendMode === 'screen')
+          message?.snapshot && tests[i] && (reference || backdrop?.overlayBlendMode === 'screen')
         ),
       });
     }

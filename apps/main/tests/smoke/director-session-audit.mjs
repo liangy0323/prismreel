@@ -1,8 +1,8 @@
 /**
  * 在隐藏 Electron 窗口验证两组共五轮对话。默认用本机模拟端点。
  * 运行前构建 shared、preload 和 main。Windows 关闭开发版后才能用 --live 消耗已配置模型的用量。
- * node apps/main/tests/smoke/director-session-audit.mjs [--live] [--legacy] [--foreground | --inspiration | --piano]
- * --controls 检查首次构图与预设联动。--foreground 检查图片前景和连续编辑，--inspiration 检查极光，--piano 检查三维钢琴。--legacy 可强制对照兼容路径。
+ * node apps/main/tests/smoke/director-session-audit.mjs [--live] [--controls | --foreground | --inspiration | --piano]
+ * --controls 检查首轮构图与预设联动。--foreground 检查图片前景和连续编辑，--inspiration 检查极光，--piano 检查三维钢琴。
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -19,7 +19,6 @@ import { serveSession } from './director-session-server.mjs';
 
 const root = resolve(import.meta.dirname, '../../../..');
 const require = createRequire(import.meta.url);
-const legacy = process.argv.includes('--legacy');
 const controls = process.argv.includes('--controls');
 const live = process.argv.includes('--live');
 const piano = process.argv.includes('--piano');
@@ -139,7 +138,6 @@ if (!process.versions.electron) {
   try {
     await buildFixtures(work);
     const flags = [
-      ...(legacy ? ['--legacy'] : []),
       ...(controls ? ['--controls'] : []),
       ...(live ? ['--live'] : []),
       ...(foreground ? ['--foreground'] : []),
@@ -182,7 +180,7 @@ if (!process.versions.electron) {
       migrateMusicVisualSchema(db);
       const studio = new MusicProjectService(() => db);
       const worker = utilityProcess.fork(join(work, 'worker.cjs'));
-      const server = createServer(serveSession(legacy, foreground, controls));
+      const server = createServer(serveSession(foreground, controls));
       let ok = false;
       let step = '加载隔离渲染窗口';
       try {
@@ -258,7 +256,7 @@ if (!process.versions.electron) {
           () => studio.createProject({ title: '海边的夜', aspectRatio: foreground ? '9:16' : '16:9' }).id
         );
         step = live ? '真实模型对话' : '本地协议模拟';
-        console.log(step, legacy ? '兼容流程' : '默认路由', preset ?? '原创');
+        console.log(step, '单轨原生工具', preset ?? '原创');
         ok = true;
         for (const [i, id] of ids.entries()) {
           step = controls
@@ -269,10 +267,10 @@ if (!process.versions.electron) {
                 ? '参考配色与重绑'
                 : '绑定底图与局部调整';
           const result = await win.webContents.executeJavaScript(
-            `(${runSession.toString()})(audit, ${JSON.stringify(id)}, ${!legacy}, ${i === 1}, ${foreground ? verifyForeground.toString() : 'null'}, ${JSON.stringify(preset)},${controls})`
+            `(${runSession.toString()})(audit, ${JSON.stringify(id)}, ${i === 1}, ${foreground ? verifyForeground.toString() : 'null'}, ${JSON.stringify(preset)}, ${controls})`
           );
           console.log(step, JSON.stringify(result));
-          if (!legacy && studio.listMessages(id).some((message) => message.reasoning))
+          if (studio.listMessages(id).some((message) => message.reasoning))
             throw new Error('协议推理数据不应写入工程。');
           if (!result.every(({ pass }) => pass)) ok = false;
         }

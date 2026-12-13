@@ -4,6 +4,7 @@ import { IPC_CHANNELS } from '@prismreel/shared';
 
 import { AGENT_SERVICE_NAME } from '@/constants';
 import { getDecryptedModelCredentials } from '@/core/model-service';
+import { executeDirectorWebSearch, isWebSearchEnabled } from '@/core/web-search-service';
 import type { AgentMainToWorkerMessage, AgentWorkerToMainMessage } from '@/types';
 import { getAgentWorkerPath } from '@/utils';
 
@@ -11,9 +12,17 @@ import { getAgentWorkerPath } from '@/utils';
  * 当前运行中的导演进程，首次连接时创建，并在该进程退出后清空。
  */
 let agentProcess: UtilityProcess | null = null;
+const pendingWebSearches = new Map<string, AbortController>();
+
+const abortAllPendingWebSearches = (): void => {
+  for (const controller of pendingWebSearches.values()) {
+    controller.abort();
+  }
+  pendingWebSearches.clear();
+};
 
 /**
- * 处理来自 UtilityProcess 的内部凭据解析请求（明文密钥仅经主进程与工作进程私有父端口在内存流转）
+ * 处理来自 UtilityProcess 的内部请求（凭据解析与经系统网络栈代理的只读联网检索）
  */
 const handleWorkerInternalMessage = async (child: UtilityProcess, rawMessage: unknown): Promise<void> => {
   if (!rawMessage || typeof rawMessage !== 'object') {
@@ -21,6 +30,56 @@ const handleWorkerInternalMessage = async (child: UtilityProcess, rawMessage: un
   }
 
   const message = rawMessage as Partial<AgentWorkerToMainMessage>;
+  if (message.type === 'web-search-abort' && typeof message.lookupId === 'string') {
+    const controller = pendingWebSearches.get(message.lookupId);
+    if (controller) {
+      pendingWebSearches.delete(message.lookupId);
+      controller.abort();
+    }
+    return;
+  }
+
+  if (message.type === 'web-search' && typeof message.lookupId === 'string') {
+    const lookupId = message.lookupId;
+    const controller = new AbortController();
+    pendingWebSearches.set(lookupId, controller);
+    try {
+      const result = await executeDirectorWebSearch({
+        query: typeof message.query === 'string' ? message.query : '',
+        scope: message.scope === 'music' ? 'music' : 'general',
+        signal: controller.signal,
+      });
+      if (agentProcess !== child || controller.signal.aborted) return;
+      const reply: AgentMainToWorkerMessage = {
+        type: 'web-search-resolved',
+        lookupId,
+        result,
+      };
+      try {
+        child.postMessage(reply);
+      } catch {
+        // 忽略子进程退出时的尾包发送异常。
+      }
+    } catch {
+      if (agentProcess !== child || controller.signal.aborted) return;
+      const reply: AgentMainToWorkerMessage = {
+        type: 'web-search-resolved',
+        lookupId,
+        result: { ok: false, summary: '联网检索暂时不可用。', error: '联网检索暂时不可用。' },
+      };
+      try {
+        child.postMessage(reply);
+      } catch {
+        // 忽略子进程退出时的尾包发送异常。
+      }
+    } finally {
+      if (pendingWebSearches.get(lookupId) === controller) {
+        pendingWebSearches.delete(lookupId);
+      }
+    }
+    return;
+  }
+
   if (message.type !== 'resolve-credentials' || typeof message.lookupId !== 'string') {
     return;
   }
@@ -40,6 +99,7 @@ const handleWorkerInternalMessage = async (child: UtilityProcess, rawMessage: un
     type: 'credentials-resolved',
     lookupId: message.lookupId,
     credentials,
+    webSearchEnabled: isWebSearchEnabled(),
   };
   try {
     child.postMessage(reply);
@@ -69,6 +129,7 @@ const ensureAgentProcess = (): UtilityProcess => {
   child.on('exit', () => {
     if (agentProcess === child) {
       agentProcess = null;
+      abortAllPendingWebSearches();
     }
   });
 
@@ -95,6 +156,7 @@ export const connectAgentToRenderer = (webContents: WebContents): boolean => {
  * 请求当前导演进程退出并清空引用。应用退出时调用，尚未启动导演时直接返回。
  */
 export const disposeAgentProcess = (): void => {
+  abortAllPendingWebSearches();
   if (!agentProcess) return;
   agentProcess.kill();
   agentProcess = null;

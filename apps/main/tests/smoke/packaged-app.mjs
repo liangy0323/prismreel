@@ -523,8 +523,8 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
   await getVisible('.director-reasoning');
   await expectEmptyStage();
   await waitFor(
-    () => document.querySelector('.director-sidebar__version-card--active')?.textContent.includes('悬浮剧场'),
-    '反思修复后提交场景'
+    () => document.querySelector('.director-sidebar__version-card--active')?.textContent.includes('构建三维舞台'),
+    '工具自愈后提交三维场景'
   );
   let drawn = await getVisible('.project-editor__engine-background[data-rendered="true"]');
   await waitFor(() => {
@@ -611,7 +611,7 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
   await expectAspect('9:16', 'portrait');
   await sendPrompt('把场景换成横向珊瑚色光带', '.director-sidebar');
   await waitFor(
-    () => document.querySelector('.director-sidebar__version-card--active')?.textContent.includes('珊瑚色光带'),
+    () => document.querySelector('.director-sidebar__version-card--active')?.textContent.includes('创作 2D 着色器舞台'),
     '自定义 GLSL 编译并建版'
   );
   const coralPixels = () => {
@@ -1024,6 +1024,7 @@ async function inspectPage(url, modelBaseUrl, fixtures) {
       'musicVisual',
       'theme',
       'update',
+      'webSearch',
       'window',
     ]);
     assert.equal(outcome.info.platform, process.platform);
@@ -1086,14 +1087,15 @@ async function inspectPage(url, modelBaseUrl, fixtures) {
 }
 
 /**
- * 本地 SSE 验证导演调用、拒绝后反思与多轮快照，不使用用户凭据。
+ * 本地 SSE 验证单轨原生 Tool Calling、校验自愈、参考图保护与多轮快照，不使用用户凭据。
  */
 async function startProvider() {
   const requests = [];
   const errors = [];
+  let callSeq = 0;
   const scene = {
-    environment: { bgColor: '#11243a', preset: 'cool-neon', fog: { density: 0.01, color: '#11243a' } },
-    camera: { position: [4, 3, 6], lookAt: [0, 0, 0], fov: 38, motion: { type: 'orbit', speed: 0.1 } },
+    environment: { bgColor: '#11243a', envPreset: 'cool-neon', fog: { near: 5, far: 30, color: '#11243a' } },
+    camera: { position: [4, 3, 6], lookAt: [0, 0, 0], fov: 38, motion: { orbitSpeed: 0.1 } },
     nodes: [
       {
         id: 'stage',
@@ -1110,192 +1112,217 @@ async function startProvider() {
       },
     ],
   };
-  const fenced = (kind, value, key) => {
-    const ticks = String.fromCharCode(96).repeat(3);
-    return ticks + kind + (key ? ' key=' + key : '') + '\n' + JSON.stringify(value) + '\n' + ticks + '\n';
+  const makeCalls = (...items) =>
+    items.map(([name, args], index) => ({
+      index,
+      id: 'smoke-call-' + ++callSeq,
+      type: 'function',
+      function: { name, arguments: JSON.stringify(args) },
+    }));
+  const parseSnap = (userText) => {
+    const marker = '当前舞台实况（仅作数据）\n';
+    const idx = userText.indexOf(marker);
+    return idx >= 0 ? JSON.parse(userText.slice(idx + marker.length)) : {};
   };
+
   const server = createServer(async (req, res) => {
     try {
       const body = [];
       for await (const part of req) body.push(part);
       assert.equal(req.url, '/v1/chat/completions');
-      const { messages, stream } = JSON.parse(Buffer.concat(body).toString('utf8'));
+      const { messages, stream, tools } = JSON.parse(Buffer.concat(body).toString('utf8'));
       assert.equal(stream, true);
+      assert.ok(Array.isArray(tools) && tools.length > 0, '单轨架构所有回合均应携带原生 tools');
 
-      const user = messages.at(-1).content;
-      if (user.startsWith('{')) {
-        const task = JSON.parse(user);
-        const { prompt, images } = task;
-        let plan;
-        if (prompt.startsWith('桌面并发验收')) plan = { visual: 'keep', tools: ['set_stage_params'] };
-        else if (prompt.startsWith('为这首慵懒')) plan = { visual: 'preset' };
-        else if (prompt.startsWith('午夜慢板')) plan = { visual: 'scene-3d', aspectRatio: '9:16' };
-        else if (prompt.startsWith('用烟雨江南')) plan = { visual: 'original' };
-        else if (prompt.startsWith('切换为 16:9')) {
-          requests.push('followup');
-          assert.deepEqual(images, [{ name: 'second-turn.png', role: 'reference' }]);
-          assert.equal(task.scene.mode, 'custom-3d');
-          assert.ok(task.history.some((item) => item.includes('午夜慢板')));
-          // 错误地把参考图识别为背景，宿主必须以用户手动选择为准。
-          plan = { visual: 'keep', photos: ['background'], aspectRatio: '16:9' };
-        } else if (prompt.startsWith('把场景换成横向珊瑚色光带')) plan = { visual: 'shader' };
-        else if (prompt.startsWith('用这张图做背景')) {
-          assert.deepEqual(images, [{ name: 'square.png', role: 'background' }]);
-          plan = { visual: 'shader', photos: ['reference'] };
-        } else if (prompt.startsWith('用这张图片作为')) {
-          assert.deepEqual(images, [{ name: 'square.png', role: 'auto' }]);
-          plan = requests.includes('photo') ? { visual: 'overlay' } : {};
-        } else if (prompt === '太大了吧') {
-          assert.equal(task.scene.mode, 'image-backdrop');
-          assert.equal(task.scene.hasOverlay, true);
-          assert.ok(task.lastEdits.includes('set_custom_shader'));
-          plan = { visual: 'image', frame: { scaleBy: 0.85 } };
-        } else if (prompt === '图片完整显示') plan = { visual: 'image', frame: { fitMode: 'contain' } };
-        else if (prompt.startsWith('换成一个3D舞台')) plan = { visual: 'scene-3d', replace: true, aspectRatio: '9:16' };
-        assert.ok(plan, '缺少本地编辑计划样例');
-        res.writeHead(200, { 'content-type': 'text/event-stream' });
-        res.end(
-          'data: ' +
-            JSON.stringify({ choices: [{ delta: { content: JSON.stringify(plan) }, finish_reason: 'stop' }] }) +
-            '\n\ndata: [DONE]\n\n'
-        );
-        return;
-      }
-      if (serveRace(req, res, user)) return;
-      let action;
-      let artifact = '';
-      let versionSummary;
-      const selecting = user.startsWith('为这首慵懒');
-      if (!selecting)
-        assert.doesNotMatch(messages[0].content, /jiangnan-rain|prism-aurora|set_shader|set_visual_preset/);
-      const isRepair = user.includes('宿主拒绝清单');
-      const pinned = user.startsWith('用这张图做背景');
-      const photo = pinned || user.startsWith('用这张图片作为');
-      if (!selecting && !isRepair && !photo && !user.startsWith('把场景换成横向珊瑚色光带'))
-        assert.match(messages[0].content, /set_custom_3d_scene/);
-      if (selecting) {
-        requests.push('select-scene');
-        const context = JSON.parse(user.split('宿主上下文：\n').at(-1));
-        assert.equal(context.audio.durationSec, 6);
-        assert.equal(context.editPlan.visual, 'preset');
-        assert.match(messages[0].content, /set_shader/);
-        assert.doesNotMatch(messages[0].content, /禁止检索|set_custom_shader/);
-        action = { tool: 'set_shader', args: { shaderId: 'velvet-bokeh' } };
-        versionSummary = '柔光散景';
-      } else if (user.includes('换成一个3D舞台')) {
-        assert.doesNotMatch(messages[0].content, /set_custom_shader|set_background_image/);
-        if (isRepair) {
-          requests.push('repair-camera');
-          assert.match(user, /9:16 静音首帧接近纯色/);
-          action = { tool: 'set_custom_3d_scene', args: { artifactKey: 'scene' }, repairIndex: 1 };
-          artifact = fenced('scene-3d', scene, 'scene');
-        } else {
-          requests.push('empty-camera');
-          // 3D 产物可以通过结构校验，但唯一物件在相机背后。
-          action = { tool: 'set_aspect_ratio', args: { aspectRatio: '9:16' } };
-          artifact = fenced(
-            'scene-3d',
-            {
-              camera: { position: [0, 0, 6], lookAt: [0, 0, 0], fov: 40 },
-              nodes: [{ kind: 'box', position: [0, 0, 10] }],
-            },
-            'scene'
-          );
-        }
-      } else if (photo) {
-        const retry = requests.includes('photo');
-        requests.push(pinned ? 'photo-pinned' : retry ? 'photo-retry' : 'photo');
-        const context = JSON.parse(user.split('宿主上下文：\n').at(-1));
-        assert.equal(context.audio.durationSec, 6);
-        assert.equal(context.imageAssets[0].width, 796);
-        assert.deepEqual(context.selectedImageIds, [context.backgroundRequest.assetId]);
-        assert.doesNotMatch(messages[0].content, /set_custom_3d_scene|set_background_image|set_stage_params/);
-        action = { tool: 'set_background_image', args: { assetId: 'wrong', zoom: 2.5, fitMode: 'cover', dim: 1 } };
-        const ticks = String.fromCharCode(96).repeat(3);
-        artifact =
-          ticks +
-          'glsl key=shader\n#version 300 es\nprecision highp float;\nout vec4 outColor;\nvoid main(){outColor=vec4(0.,0.,' +
-          (retry ? '1.' : '0.8') +
-          ',1.);}\n' +
-          ticks +
-          '\n';
-      } else if (user.includes('用烟雨江南的园林水榭')) {
-        const context = JSON.parse(user.split('宿主上下文：\n').at(-1));
-        assert.equal(context.visualIntent, 'create');
-        assert.equal(context.audio.durationSec, 6);
-        if (!requests.includes('no-visual')) {
-          requests.push('no-visual');
-          action = { tool: 'set_stage_params', args: { speed: 1.2 } };
-        } else if (isRepair && !requests.includes('quick')) {
-          requests.push('no-repair');
-          assert.match(user, /key=visual/);
-        } else if (isRepair) {
-          requests.push('quick-repair');
-          assert.match(user, /key=visual/);
-          assert.doesNotMatch(messages[0].content, /工具目录/);
-          artifact = fenced('scene-3d', scene, 'visual');
-        } else if (!requests.includes('quick')) {
-          requests.push('quick');
-          assert.equal(context.scene.shaderId, undefined);
-          action = { tool: 'set_shader', args: { shaderId: 'jiangnan-rain' } };
-        } else {
-          requests.push('regenerate');
-          action = { tool: 'set_custom_3d_scene', args: { artifactKey: 'scene' } };
-          artifact = fenced(
-            'scene-3d',
-            {
-              ...scene,
-              nodes: [...scene.nodes, { kind: 'plane', position: [0, -1, 0], geometry: { size: [8, 8, 0] } }],
-            },
-            'scene'
-          );
-        }
-      } else if (isRepair) {
-        requests.push('reflect');
-        assert.match(user, /nodes/);
-        action = { tool: 'set_custom_3d_scene', args: { artifactKey: 'scene' }, repairIndex: 1 };
-        artifact = fenced('scene-3d', scene, 'scene');
-        versionSummary = '悬浮剧场';
-      } else if (user.startsWith('把场景换成横向珊瑚色光带')) {
-        requests.push('glsl');
-        action = { tool: 'set_custom_shader', args: { artifactKey: 'shader' } };
-        const ticks = String.fromCharCode(96).repeat(3);
-        artifact =
-          ticks +
-          'glsl key=shader\n' +
-          '#version 300 es\nprecision highp float;\nout vec4 outColor;\n' +
-          'void main() { outColor = vec4(0.86, 0.22 + 0.1 * sin(gl_FragCoord.y * 0.02), 0.23, 1.0); }\n' +
-          ticks +
-          '\n';
-        versionSummary = '珊瑚色光带';
-      } else {
-        requests.push('turn');
-        const context = JSON.parse(user.split('宿主上下文：\n').at(-1));
-        assert.equal(context.visualIntent, 'create');
-        assert.equal(context.scene.shaderId, undefined);
-        assert.equal(context.audio?.durationSec, 6, '首轮请求应包含六秒音轨时长');
-        assert.ok(context.audio.sections.length > 0, '首轮请求应包含音频分析分段');
-        assert.equal(context.lyrics.lineCount, 2, '首轮请求应包含已选择的 LRC');
-        assert.equal(context.scene.trackTitle, 'song', '首轮请求应包含从文件名解析的歌名');
-        assert.equal(context.scene.artist, 'smoke', '首轮请求应包含从文件名解析的歌手');
-        action = { tool: 'set_custom_3d_scene', args: { artifactKey: 'scene' } };
-        artifact = fenced('scene-3d', { nodes: [{ kind: '外部模型', url: 'invalid' }] }, 'scene');
-        versionSummary = '悬浮剧场';
-      }
+      if (serveRace(req, res, messages)) return;
+
+      const lastMsg = messages.at(-1);
+      const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+      const promptLine = lastUser.split('\n\n当前舞台实况')[0].trim();
+      const ctx = parseSnap(lastUser);
+      const isAfterTool = lastMsg.role === 'tool';
+
       const send = (delta, finish_reason = null) =>
-        'data: ' + JSON.stringify({ choices: [{ delta, finish_reason }] }) + '\n\n';
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      res.write(send({ reasoning_content: '规划连续段落，并保持可辨认的灯光层次。' }));
-      await delay(300);
-      res.write(send({ content: '我会调整舞台构图。\n' }));
-      await delay(240);
-      res.end(
-        send({
-          content: artifact + (action ? fenced('director-actions', { actions: [action], versionSummary }) : ''),
-        }) +
-          send({}, 'stop') +
-          'data: [DONE]\n\n'
-      );
+        'data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] }) + '\n\n';
+      const respond = async ({ reasoning = '规划舞台参数与层次。', toolCalls, content }) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(send({ reasoning_content: reasoning }));
+        await delay(120);
+        if (toolCalls?.length) {
+          res.end(send({ tool_calls: toolCalls }) + send({}, 'tool_calls') + 'data: [DONE]\n\n');
+        } else {
+          res.end(send({ content: content ?? '已完成舞台调整。' }) + send({}, 'stop') + 'data: [DONE]\n\n');
+        }
+      };
+
+      // 1. 首轮午夜慢板：首步先给合法画幅+非法 3D 节点，验证不连坐且收到诊断后在同 Loop 内自愈
+      if (promptLine.startsWith('午夜慢板')) {
+        if (!isAfterTool) {
+          requests.push('turn');
+          assert.equal(ctx.stage.mode, null);
+          assert.equal(ctx.track.durationSec, 6, '首轮请求应包含六秒音轨时长');
+          assert.ok(ctx.track.sections.length > 0, '首轮请求应包含音频分析分段');
+          assert.equal(ctx.lyrics.lineCount, 2, '首轮请求应包含已选择的 LRC');
+          assert.equal(ctx.track.title, 'song', '首轮请求应包含从文件名解析的歌名');
+          assert.equal(ctx.track.artist, 'smoke', '首轮请求应包含从文件名解析的歌手');
+          return respond({
+            reasoning: '规划连续段落，并保持可辨认的灯光层次。',
+            toolCalls: makeCalls(
+              ['set_aspect_ratio', { aspectRatio: '9:16' }],
+              ['set_custom_3d_scene', { scene: { nodes: [{ kind: '外部模型', url: 'invalid' }] } }]
+            ),
+          });
+        }
+        const obs = JSON.parse(lastMsg.content);
+        if (!obs.ok) {
+          requests.push('reflect');
+          return respond({ toolCalls: makeCalls(['set_custom_3d_scene', { scene }]) });
+        }
+        return respond({ content: '已生成 9:16 悬浮剧场三维舞台。' });
+      }
+
+      // 2. 追问切换 16:9 横屏 + 手选参考图：故意尝试将参考图设为背景，确认被拒且画幅生效
+      if (promptLine.startsWith('切换为 16:9')) {
+        if (!isAfterTool) {
+          requests.push('followup');
+          assert.equal(ctx.stage.mode, 'custom-3d');
+          assert.equal(ctx.turnImages[0]?.role, 'reference');
+          return respond({
+            toolCalls: makeCalls(
+              ['set_backdrop_image', { assetId: ctx.turnImages[0].assetId }],
+              ['set_aspect_ratio', { aspectRatio: '16:9' }]
+            ),
+          });
+        }
+        return respond({ content: '已切换为 16:9 横屏并保留原三维舞台。' });
+      }
+
+      // 3. 自定义 2D GLSL 珊瑚色光带
+      if (promptLine.startsWith('把场景换成横向珊瑚色光带')) {
+        if (!isAfterTool) {
+          requests.push('glsl');
+          return respond({
+            toolCalls: makeCalls([
+              'set_custom_2d_shader',
+              {
+                fragmentShader:
+                  '#version 300 es\nprecision highp float;\nout vec4 outColor;\nvoid main() { outColor = vec4(0.86, 0.22 + 0.1 * sin(gl_FragCoord.y * 0.02), 0.23, 1.0); }',
+              },
+            ]),
+          });
+        }
+        return respond({ content: '已应用珊瑚色光带 2D 着色器。' });
+      }
+
+      // 4. 起手选景（内置舞台）
+      if (promptLine.startsWith('为这首慵懒')) {
+        if (!isAfterTool) {
+          requests.push('select-scene');
+          assert.equal(ctx.track.durationSec, 6);
+          return respond({ toolCalls: makeCalls(['set_builtin_stage', { shaderId: 'velvet-bokeh' }]) });
+        }
+        return respond({ content: '已为你选用天鹅绒散景舞台。' });
+      }
+
+      // 5. 快捷创作烟雨江南：首轮故意失败保空舞台；第一次重生成交 scene；第二次重生成交带地面平面的 scene
+      if (promptLine.includes('用烟雨江南')) {
+        if (!isAfterTool) {
+          if (!requests.includes('no-visual')) {
+            requests.push('no-visual');
+            return respond({ toolCalls: makeCalls(['set_custom_3d_scene', { scene: { nodes: [] } }]) });
+          }
+          if (!requests.includes('quick')) {
+            requests.push('quick');
+            return respond({ toolCalls: makeCalls(['set_custom_3d_scene', { scene }]) });
+          }
+          requests.push('regenerate');
+          return respond({
+            toolCalls: makeCalls([
+              'set_custom_3d_scene',
+              {
+                scene: {
+                  ...scene,
+                  nodes: [...scene.nodes, { id: 'ground', kind: 'plane', position: [0, -1, 0], geometry: { size: [8, 8, 1] } }],
+                },
+              },
+            ]),
+          });
+        }
+        return respond({ content: '本轮处理完成。' });
+      }
+
+      // 6. 图片背景 + 蓝色光效（手选背景 / 自动用途 / 重新生成）
+      if (promptLine.startsWith('用这张图做背景') || promptLine.startsWith('用这张图片作为')) {
+        if (!isAfterTool) {
+          const pinned = promptLine.startsWith('用这张图做背景');
+          const retry = !pinned && requests.includes('photo');
+          requests.push(pinned ? 'photo-pinned' : retry ? 'photo-retry' : 'photo');
+          const imgId = ctx.turnImages[0]?.assetId ?? ctx.projectImages[0]?.assetId;
+          assert.ok(imgId, '应提供受控图片 assetId');
+          const blue = retry ? '1.0' : '0.8';
+          return respond({
+            toolCalls: makeCalls(
+              ['set_backdrop_image', { assetId: imgId }],
+              [
+                'set_overlay_fx',
+                {
+                  fragmentShader:
+                    '#version 300 es\nprecision highp float;\nout vec4 outColor;\nvoid main(){outColor=vec4(0.,0.,' +
+                    blue +
+                    ',1.);}',
+                },
+              ]
+            ),
+          });
+        }
+        return respond({ content: '已绑定原图并叠加蓝色光效。' });
+      }
+
+      // 7. 构图缩放与完整显示
+      if (promptLine === '太大了吧') {
+        if (!isAfterTool) {
+          assert.equal(ctx.stage.mode, 'image-backdrop');
+          assert.equal(ctx.stage.overlayFx.enabled, true);
+          return respond({ toolCalls: makeCalls(['set_backdrop_image', { scaleBy: 0.85 }]) });
+        }
+        return respond({ content: '已缩小图片至 85%。' });
+      }
+      if (promptLine === '图片完整显示') {
+        if (!isAfterTool) {
+          return respond({ toolCalls: makeCalls(['set_backdrop_image', { fitMode: 'contain', zoom: 1 }]) });
+        }
+        return respond({ content: '已恢复完整显示。' });
+      }
+
+      // 8. 换 3D 舞台 + 9:16 竖屏：首步物体在相机背后试绘报错，同 Loop 自愈
+      if (promptLine.startsWith('换成一个3D舞台')) {
+        if (!isAfterTool) {
+          requests.push('empty-camera');
+          return respond({
+            toolCalls: makeCalls(
+              ['set_aspect_ratio', { aspectRatio: '9:16' }],
+              [
+                'set_custom_3d_scene',
+                {
+                  scene: {
+                    camera: { position: [0, 0, 6], lookAt: [0, 0, 0], fov: 40 },
+                    nodes: [{ id: 'behind', kind: 'box', position: [0, 0, 10] }],
+                  },
+                },
+              ]
+            ),
+          });
+        }
+        const obs = JSON.parse(lastMsg.content);
+        if (!obs.ok) {
+          requests.push('repair-camera');
+          assert.match(obs.error ?? '', /9:16 静音首帧接近纯色/);
+          return respond({ toolCalls: makeCalls(['set_custom_3d_scene', { scene }]) });
+        }
+        return respond({ content: '已切换为 9:16 三维舞台。' });
+      }
+
+      throw new Error('未匹配的冒烟提示词：' + promptLine);
     } catch (error) {
       errors.push(error);
       if (!res.headersSent) res.writeHead(500);
@@ -1598,10 +1625,7 @@ try {
     'glsl',
     'select-scene',
     'no-visual',
-    'no-repair',
-    'no-repair',
     'quick',
-    'quick-repair',
     'regenerate',
     'photo-pinned',
     'photo',

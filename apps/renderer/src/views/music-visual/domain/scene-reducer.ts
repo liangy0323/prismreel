@@ -127,8 +127,9 @@ export const reduceStage = (state: MusicStageParams, patch: Partial<MusicStagePa
     (next.shaderId === 'image-backdrop' && next.backgroundImage?.assetId !== state.backgroundImage?.assetId) ||
     (next.shaderId === 'custom' && next.customFragmentShader !== state.customFragmentShader) ||
     (next.shaderId === 'custom-3d' && next.custom3dScene?.nodes !== state.custom3dScene?.nodes);
-  // 保留纯节奏分镜。旧分镜若指定了别的主体，暂停并保留分镜数据供用户恢复。
+  // 只有保留旧分镜且显式替换了主舞台时才暂停旧分镜；本轮同时新建或更新的分镜绝不误杀。
   if (
+    board === state.storyboard &&
     replaced &&
     (board.custom3dScene ||
       board.sections.some(

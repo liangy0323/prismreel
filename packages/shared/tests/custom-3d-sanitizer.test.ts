@@ -57,3 +57,47 @@ it('不吞掉歧义环境参数、未知运动和越界值', () => {
   for (const field of ['environment.preset', 'fog.density', 'motion.type', 'geometry.size[2]'])
     expect(details).toContain(field);
 });
+
+it('兼容嵌套节点的角度摇摆、强拍缩放简写与粒子动画，二次校验结果稳定', () => {
+  const scene = {
+    nodes: [
+      {
+        kind: 'group',
+        children: [
+          { kind: 'box', animate: { swayDeg: 8, swayFreq: 0.5 } },
+          { kind: 'sphere', animate: { audioScale: 0.25 } },
+          { kind: 'particles', geometry: { count: 20 }, animate: { riseSpeed: 0.5, beatBurst: 0.15 } },
+        ],
+      },
+    ],
+  };
+  const raw = JSON.stringify(scene);
+  const checked = sanitizeCustom3DScene(scene);
+  expect(checked.diagnostics).toEqual([]);
+  expect(checked.scene?.nodes[0]?.children).toMatchObject([
+    { animate: { swayDeg: 8, swayFreq: 0.5 } },
+    { animate: { audioScale: { axis: 'all', source: 'beat', amount: 0.25 } } },
+    { geometry: { count: 20, riseSpeed: 0.5, beatBurst: 0.15 } },
+  ]);
+  expect(sanitizeCustom3DScene(checked.scene)).toEqual(checked);
+  expect(JSON.stringify(scene)).toBe(raw);
+});
+it('冲突粒子字段、越界和错误类型仍给出定位诊断', () => {
+  const checked = sanitizeCustom3DScene({
+    nodes: [
+      { kind: 'particles', geometry: { riseSpeed: 2 }, animate: { riseSpeed: 1, beatBurst: 9 } },
+      { kind: 'box', animate: { beatBurst: 1, swayFreq: 12, audioScale: true, unknown: 1 } },
+    ],
+  });
+  const details = checked.diagnostics.join('；');
+  for (const path of [
+    'animate.riseSpeed',
+    'geometry.beatBurst',
+    'animate.beatBurst',
+    'animate.swayFreq',
+    'animate.swayDeg',
+    'animate.audioScale',
+    'animate.unknown',
+  ])
+    expect(details).toContain(path);
+});

@@ -218,6 +218,21 @@ export const IPC_CHANNELS = {
    * 弹出系统文件选择框校验本地离线安装包 SHA-256
    */
   UPDATE_VERIFY_LOCAL_FILE: 'update:verify-local-file',
+
+  /**
+   * 读取脱敏后的 AI 导演联网搜索配置
+   */
+  WEB_SEARCH_GET_SETTINGS: 'web-search:get-settings',
+
+  /**
+   * 保存 AI 导演联网搜索配置并在主进程加密 API Key
+   */
+  WEB_SEARCH_SAVE_SETTINGS: 'web-search:save-settings',
+
+  /**
+   * 执行轻量连通性查询，测试联网搜索网络与密钥配置
+   */
+  WEB_SEARCH_TEST: 'web-search:test',
 } as const;
 
 /**

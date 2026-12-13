@@ -52,6 +52,12 @@ export const hasVisibleScene = (pixels: Uint8Array): boolean => {
   return false;
 };
 
+/** 使用绝对时间循环粒子高度，避免暂停、跳转和离线逐帧时积累误差。 */
+export const sampleParticleHeight = (seed: number, offset: number): number => {
+  const height = seed + offset;
+  return height - Math.floor(height + 0.5);
+};
+
 const quietAudio: ShaderAudioSample = { bass: 0, mid: 0, high: 0, beat: 0, pan: 0 };
 
 /**
@@ -77,6 +83,10 @@ export const applyThreeNodeMotion = (
     object.rotation.x += rotation[0] * timeSec;
     object.rotation.y += rotation[1] * timeSec;
     object.rotation.z += rotation[2] * timeSec;
+  }
+  if (motion.swayDeg) {
+    const angle = timeSec * (motion.swayFreq ?? 0.4) * Math.PI * 2 + (motion.swayPhase ?? 0);
+    object.rotation[motion.swayAxis ?? 'z'] += (Math.sin(angle) * motion.swayDeg * Math.PI) / 180;
   }
   if (motion.bob) {
     const { axis, freq, amp, phase = 0 } = motion.bob;
@@ -316,9 +326,12 @@ export class ThreeSceneRenderer {
     const burst = spec.beatBurst ?? 0;
     this.updates.push((time, audio, intensity) => {
       const width = spread + burst * audio.beat * intensity;
+      const rise = (time * (spec.riseSpeed ?? 0)) / spread;
       for (let i = 0; i < seed.length; i += 3) {
         positions[i] = seed[i]! * width + Math.sin(time * 0.41 + i) * drift;
-        positions[i + 1] = seed[i + 1]! * width + Math.sin(time * 0.53 + i) * drift;
+        const height = seed[i + 1]!;
+        positions[i + 1] =
+          (rise ? sampleParticleHeight(height, rise) : height) * width + Math.sin(time * 0.53 + i) * drift;
         positions[i + 2] = seed[i + 2]! * width + Math.cos(time * 0.43 + i) * drift;
       }
       attribute.needsUpdate = true;

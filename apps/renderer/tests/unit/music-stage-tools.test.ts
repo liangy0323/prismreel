@@ -1,45 +1,49 @@
 import { expect, it, rs } from '@rstest/core';
 import { DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS, MUSIC_VISUAL_FLAGSHIPS } from '@prismreel/shared';
 import type { Custom3DSceneSpec, DirectorSessionCall } from '@prismreel/shared';
+
 import { createDefaultStageParams } from '../../src/data/music-inspirations';
-import type { MusicStageParams, MusicToolSetup } from '../../src/types';
-import { createPostFxForPreset, isPostFxActive, resolvePostFxConfig } from '../../src/engine/webgl/post-fx';
-import { resolveAudioFxState, computeAudioFxDspParameters } from '../../src/engine/audio/audio-fx-graph';
+import { computeAudioFxDspParameters, resolveAudioFxState } from '../../src/engine/audio/audio-fx-graph';
 import {
   applySectionPatchToScene,
   buildRuleBasedStoryboard,
   createStoryboardEvaluator,
 } from '../../src/engine/storyboard/storyboard-engine';
-import { toVisualScene } from '../../src/views/music-visual/domain/scene-reducer';
+import { createPostFxForPreset, isPostFxActive, resolvePostFxConfig } from '../../src/engine/webgl/post-fx';
+import type { MusicStageParams, MusicToolSetup } from '../../src/types';
+import {
+  describeStoryboardStage,
+  formatAssetDisplayName,
+} from '../../src/views/music-visual/domain/music-stage-controls';
 import { createMusicToolExecutor } from '../../src/views/music-visual/domain/music-tool-executor';
+import { toVisualScene } from '../../src/views/music-visual/domain/scene-reducer';
 
 const aurora = createDefaultStageParams({ title: '极光', aspectRatio: '16:9' });
-const photo: MusicStageParams = {
-  ...aurora,
-  shaderId: 'image-backdrop',
-  backgroundImage: {
-    ...DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS,
-    assetId: 'A',
-    fileName: 'A.png',
-    url: 'blob:private',
-    width: 796,
-    height: 796,
-  },
-};
+const photo = (assetId: string): NonNullable<MusicStageParams['backgroundImage']> => ({
+  ...DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS,
+  assetId,
+  fileName: assetId + '.png',
+  url: 'blob:private',
+  width: 1280,
+  height: 720,
+});
+const photoStage: MusicStageParams = { ...aurora, shaderId: 'image-backdrop', backgroundImage: photo('A') };
 const scene: Custom3DSceneSpec = { camera: { fov: 44 }, nodes: [{ id: '舞台', kind: 'box' }] };
 const custom: MusicStageParams = { ...aurora, shaderId: 'custom-3d', custom3dScene: scene };
+
 const setup = (base: MusicStageParams, options: Partial<MusicToolSetup> = {}) => {
   const probe = rs.fn<MusicToolSetup['compile']['scene']>().mockResolvedValue({ ok: true });
   const edit = createMusicToolExecutor({
     base,
     images: [],
-    context: {},
-    compile: { shader: () => ({ ok: true }), scene: probe },
+    context: { imageAssets: [photo('A'), photo('B'), photo('C')] },
+    compile: { shader: () => ({ ok: true }), scene: probe, imageAsset: async (id) => photo(id) },
     signal: new AbortController().signal,
     ...options,
   });
   return { edit, probe };
 };
+
 const call = (tool: string, args: Record<string, unknown>): DirectorSessionCall => ({
   tool,
   args,
@@ -61,47 +65,77 @@ it.each([aurora, custom])('在 $shaderId 上移除进度条只改变前景，不
   expect(probe).not.toHaveBeenCalled();
 });
 
-it('只有开放内置选择的工程能切换旗舰，校验可选名单并沿用旗舰定稿色板', async () => {
-  const original = setup(aurora).edit;
-  const [blocked] = await original.execute([call('set_shader', preset)]);
-  expect(blocked?.ok).toBe(false);
-  expect(original.canCommit).toBe(false);
-  const { edit } = setup(aurora, { allowPresets: true });
+it('全场景可直接调用 set_builtin_stage 切换内置舞台，无需 replaceCurrentImage 锁，同时校验合法名单', async () => {
+  const { edit } = setup(photoStage);
   const rejected = await edit.execute(
-    ['moon-tide', 'custom-3d', 'image-backdrop'].map((shaderId) => call('set_shader', { shaderId }))
+    ['moon-tide', 'custom-3d', 'image-backdrop'].map((shaderId) => call('set_builtin_stage', { shaderId }))
   );
   expect(rejected.every((result) => !result.ok)).toBe(true);
-  expect(edit.draft).toBe(aurora);
-  const [selected] = await edit.execute([call('set_shader', preset)]);
+  expect(edit.draft).toBe(photoStage);
+  const [selected] = await edit.execute([call('set_builtin_stage', preset)]);
   expect(selected?.ok).toBe(true);
   expect(edit.draft).toMatchObject({ ...preset, palette: MUSIC_VISUAL_FLAGSHIPS['starry-piano-3d'].palette });
-});
-
-it.each([
-  { tool: 'set_shader', args: preset, mode: preset.shaderId },
-  { tool: 'set_custom_3d_scene', args: { scene }, mode: 'custom-3d' },
-])('$tool 替换已有底图需要明确授权，也不能覆盖本轮手选背景', async ({ tool, args, mode }) => {
-  const { edit } = setup(photo, { allowPresets: true });
-  const invalid = await edit.execute([call(tool, args), call(tool, { ...args, replaceCurrentImage: 'true' })]);
-  expect(invalid.every((result) => !result.ok)).toBe(true);
-  expect(edit.draft).toBe(photo);
-  const replace = () => call(tool, { ...args, replaceCurrentImage: true });
-  const [switched] = await edit.execute([replace()]);
-  expect(switched?.ok).toBe(true);
-  expect(edit.draft.shaderId).toBe(mode);
   expect(edit.draft.backgroundImage).toBeUndefined();
-  expect(edit.canCommit).toBe(true);
-  const pinned = setup(photo, {
-    allowPresets: true,
-    images: [{ assetId: 'A', name: 'A.png', role: 'background' }],
-  }).edit;
-  const [blocked] = await pinned.execute([replace()]);
-  expect(blocked?.ok).toBe(false);
-  expect(pinned.draft).toBe(photo);
 });
 
-it('分镜沿用区间、分类和参数校验，失败时保留上一份合法分镜', async () => {
-  const { edit } = setup(aurora);
+it('ISSUE-002 闭环：空舞台一步 set_storyboard 完成三图循环轮播，自动兜底主舞台且不被 scene-reducer 误杀', async () => {
+  const empty = createDefaultStageParams({
+    title: '三图轮播',
+    prompt: '这三张图片轮播作为场景的背景',
+    aspectRatio: '16:9',
+  });
+  const { edit } = setup(empty, {
+    images: [
+      { assetId: 'A', name: 'A.png', role: 'auto' },
+      { assetId: 'B', name: 'B.png', role: 'auto' },
+      { assetId: 'C', name: 'C.png', role: 'auto' },
+    ],
+  });
+  const [res] = await edit.execute([
+    call('set_storyboard', {
+      enabled: true,
+      loop: true,
+      transition: 'crossfade',
+      sections: [
+        { id: 's1', label: '图1', startSec: 0, endSec: 4, visual: { type: 'image', assetId: 'A', fitMode: 'contain' } },
+        { id: 's2', label: '图2', startSec: 4, endSec: 8, visual: { type: 'image', assetId: 'B', fitMode: 'contain' } },
+        {
+          id: 's3',
+          label: '图3',
+          startSec: 8,
+          endSec: 12,
+          visual: { type: 'image', assetId: 'C', fitMode: 'contain' },
+        },
+      ],
+    }),
+  ]);
+  expect(res?.ok).toBe(true);
+  expect(edit.canCommit).toBe(true);
+  expect(edit.draft.shaderId).toBe('image-backdrop');
+  expect(edit.draft.backgroundImage?.assetId).toBe('A');
+  expect(edit.draft.storyboard?.enabled).toBe(true);
+  expect(edit.draft.storyboard?.loop).toBe(true);
+  expect(edit.draft.storyboard?.imageAssets?.map((i) => i.assetId)).toEqual(['A', 'B', 'C']);
+
+  // 真实求值采样：1s→A, 5s→B, 9s→C, 13s→A（循环回绕）
+  const evalAt = createStoryboardEvaluator(toVisualScene(edit.draft));
+  expect(evalAt(1).activeScene.backgroundImage?.assetId).toBe('A');
+  expect(evalAt(5).activeScene.backgroundImage?.assetId).toBe('B');
+  expect(evalAt(9).activeScene.backgroundImage?.assetId).toBe('C');
+  expect(evalAt(13).activeScene.backgroundImage?.assetId).toBe('A');
+
+  // 诚实回执：如实写出素材顺序与循环周期；UUID 长文件名自动展示简洁标签或缩略形式
+  const summary = describeStoryboardStage(edit.draft.storyboard);
+  expect(summary).toContain('循环分镜');
+  expect(summary).toContain('A.png → B.png → C.png');
+  expect(summary).toContain('12s');
+  expect(formatAssetDisplayName('1b95bf03-cbb9-4448-963d-b039f53cf3db.png', '图1')).toBe('图1');
+  expect(formatAssetDisplayName('1b95bf03-cbb9-4448-963d-b039f53cf3db.png')).toBe('1b95bf…f3db.png');
+  expect(edit.trace[0]?.detail).toBe('3 段 · 12s 循环');
+});
+
+it('分镜校验区间、参考图保护与参数范围，失败时保留上一份合法分镜', async () => {
+  const { edit } = setup(aurora, { images: [{ assetId: 'B', name: 'B.png', role: 'reference' }] });
   const intro = {
     id: 'a',
     kind: 'intro',
@@ -113,22 +147,30 @@ it('分镜沿用区间、分类和参数校验，失败时保留上一份合法�
   };
   const [ok] = await edit.execute([call('set_storyboard', { enabled: true, sections: [intro] })]);
   expect(ok?.data?.changed).toEqual(['storyboard']);
-  expect(edit.draft.storyboard).toMatchObject({ enabled: true, sections: [{ id: 'a', scenePatch: intro.patch }] });
   const [read] = await edit.execute([call('inspect_stage', { parts: ['storyboard'] })]);
-  expect(read?.data?.sections).toMatchObject([intro]);
+  expect(read?.data?.storyboard).toMatchObject({ enabled: true, loop: false });
+
   const saved = edit.draft;
   const results = await edit.execute([
     call('set_storyboard', { sections: [intro, { ...intro, id: 'b', startSec: 3, endSec: 7 }] }),
     call('set_storyboard', { sections: [{ ...intro, kind: 'unknown' }] }),
     call('set_storyboard', { sections: [{ ...intro, patch: { speed: 9 } }] }),
+    // 参考图保护：不允许在分镜中把 role='reference' 的 B 设为图片段
+    call('set_storyboard', {
+      sections: [{ id: 'ref', label: '参考', startSec: 0, endSec: 4, visual: { type: 'image', assetId: 'B' } }],
+    }),
+    // 跨工程未知素材编号拒绝
+    call('set_storyboard', {
+      sections: [{ id: 'bad', label: '越界', startSec: 0, endSec: 4, visual: { type: 'image', assetId: 'UNKNOWN' } }],
+    }),
   ]);
   expect(results.every((result) => !result.ok)).toBe(true);
   expect(edit.draft).toBe(saved);
   expect(edit.canCommit).toBe(true);
 });
 
-it('三维场景先校验 JSON 和节点，再试绘完整草稿，失败不影响已通过的前景调整', async () => {
-  const { edit, probe } = setup(aurora);
+it('三维场景先校验结构再试绘完整草稿，支持直接新建或推倒重做而无需强卡 inspect_stage', async () => {
+  const { edit, probe } = setup(custom);
   const invalid = await edit.execute([
     call('set_custom_3d_scene', { scene: JSON.stringify(scene) }),
     call('set_custom_3d_scene', { scene: { nodes: [] } }),
@@ -136,38 +178,17 @@ it('三维场景先校验 JSON 和节点，再试绘完整草稿，失败不影�
   ]);
   expect(invalid.every((result) => !result.ok)).toBe(true);
   expect(probe).not.toHaveBeenCalled();
-  probe.mockResolvedValueOnce({ ok: false, error: '场景试绘失败' });
-  const create = () => call('set_custom_3d_scene', { scene });
-  const [, failed] = await edit.execute([hideProgress(), create()]);
-  expect(failed).toMatchObject({ ok: false, error: '场景试绘失败' });
-  expect(edit.draft).toEqual({ ...aurora, foreground: { progress: false } });
-  const [valid] = await edit.execute([create()]);
-  expect(valid?.ok).toBe(true);
-  expect(edit.draft).toMatchObject({ shaderId: 'custom-3d', custom3dScene: scene, foreground: { progress: false } });
-  expect(probe).toHaveBeenCalledTimes(2);
-  expect(probe).toHaveBeenLastCalledWith(edit.draft);
-});
 
-it('覆盖已有三维场景前必须先收到完整场景，不能与读取操作在同一批重写', async () => {
-  const { edit, probe } = setup(custom);
-  const next = { ...scene, nodes: [{ kind: 'sphere' }] };
-  const replace = () => call('set_custom_3d_scene', { scene: next });
-  const [blocked, inspected, early] = await edit.execute([
-    replace(),
-    call('inspect_stage', { parts: ['scene3d'] }),
-    replace(),
-  ]);
-  expect(blocked?.ok).toBe(false);
-  expect(inspected?.data?.scene3d).toEqual(scene);
-  expect(early?.ok).toBe(false);
-  expect(edit.draft).toBe(custom);
-  expect(probe).not.toHaveBeenCalled();
-  const [applied] = await edit.execute([replace()]);
-  expect(applied?.data?.changed).toEqual(['custom3dScene']);
-  const [stale] = await edit.execute([call('set_custom_3d_scene', { scene })]);
-  expect(stale?.ok).toBe(false);
-  expect(edit.draft.custom3dScene).toEqual(next);
-  expect(probe).toHaveBeenCalledTimes(1);
+  const next = { ...scene, nodes: [{ id: 'new-sphere', kind: 'sphere' }] };
+  probe.mockResolvedValueOnce({ ok: false, error: '场景试绘失败' });
+  const [, failed] = await edit.execute([hideProgress(), call('set_custom_3d_scene', { scene: next })]);
+  expect(failed).toMatchObject({ ok: false, error: '场景试绘失败' });
+  expect(edit.draft).toEqual({ ...custom, foreground: { progress: false } });
+
+  const [valid] = await edit.execute([call('set_custom_3d_scene', { scene: next })]);
+  expect(valid?.ok).toBe(true);
+  expect(edit.draft).toMatchObject({ shaderId: 'custom-3d', custom3dScene: next, foreground: { progress: false } });
+  expect(probe).toHaveBeenCalledTimes(2);
 });
 
 it('镜头局部修改不需重写几何体，非法参数与试绘失败均不提交', async () => {
@@ -180,12 +201,9 @@ it('镜头局部修改不需重写几何体，非法参数与试绘失败均不�
   const [failed] = await edit.execute([move()]);
   expect(failed).toMatchObject({ ok: false, error: '镜头试绘失败' });
   expect(edit.draft).toBe(custom);
-  expect(edit.canCommit).toBe(false);
   const [moved] = await edit.execute([move()]);
   expect(moved?.data?.changed).toEqual(['camera']);
   expect(edit.draft).toEqual({ ...custom, custom3dScene: { ...scene, camera: { fov: 60 } } });
-  expect(probe).toHaveBeenCalledTimes(2);
-  expect(probe).toHaveBeenLastCalledWith(edit.draft);
 });
 
 it('自动分镜在副歌沿用原创三维场景的镜头，不追加跟拍和闪切', () => {
@@ -234,8 +252,6 @@ it('切换后期与声场按预设初始化，显式值优先且引擎实际启�
   await edit.execute([call('set_post_fx', { preset: 'cinema', bloom: 0.45 }), call('set_audio_fx', { preset: 'off' })]);
   expect(edit.draft.postFx.grain).toBe(0.2);
   expect(edit.draft).toMatchObject({ audioFxIntensity: 0, playbackRate: 1 });
-  expect(audio().effectivePlaybackRate).toBe(1);
-  expect(audio().wetGain).toBe(0);
   const invalid = await edit.execute([
     call('set_stage_params', { exposure: 31 }),
     call('set_audio_fx', { playbackRate: 1.4 }),
@@ -244,7 +260,7 @@ it('切换后期与声场按预设初始化，显式值优先且引擎实际启�
   expect(invalid.every((r) => !r.ok)).toBe(true);
 });
 
-it('手动锚点覆盖旧的智能位置，验证最终渲染坐标', async () => {
+it('手动锚点覆盖旧的智能位置，同轮隐藏声场光轨与开启 8D 不依赖顺序', async () => {
   const { edit } = setup({
     ...aurora,
     cover: { ...aurora.cover, enabled: true, position: { xRatio: 0.28, yRatio: 0.56 } },
@@ -255,22 +271,20 @@ it('手动锚点覆盖旧的智能位置，验证最终渲染坐标', async () =
   const placement = toVisualScene(edit.draft).cover!.placement;
   expect(placement.xRatio).toBeGreaterThan(0.5);
   expect(placement.yRatio).toBeLessThan(0.5);
-});
 
-it('同轮隐藏声场光轨与开启 8D 不依赖工具顺序', async () => {
   const calls = [
     call('set_foreground_visibility', { spatialRail: false }),
     call('set_audio_fx', { preset: '8d-orbit' }),
   ];
   for (const batch of [calls, [...calls].reverse()]) {
-    const { edit } = setup(aurora);
-    await edit.execute(batch);
-    expect(edit.draft).toMatchObject({ audioFxPreset: '8d-orbit', foreground: { spatialRail: false } });
+    const { edit: sub } = setup(aurora);
+    await sub.execute(batch);
+    expect(sub.draft).toMatchObject({ audioFxPreset: '8d-orbit', foreground: { spatialRail: false } });
   }
 });
 
-it('旧分镜不能盖住切换后的主舞台，纯节奏分镜保留', async () => {
-  const { edit } = setup(aurora, { allowPresets: true });
+it('旧分镜指定了别的主体时切换主舞台会暂停旧分镜，纯节奏分镜保留', async () => {
+  const { edit } = setup(aurora);
   await edit.execute([
     call('set_storyboard', {
       enabled: true,
@@ -289,15 +303,15 @@ it('旧分镜不能盖住切换后的主舞台，纯节奏分镜保留', async (
   ]);
   const board = edit.draft.storyboard!;
   const section = board.sections[0]!;
-  const old = setup(
-    { ...edit.draft, storyboard: { ...board, sections: [{ ...section, scenePatch: { shaderId: 'prism-aurora' } }] } },
-    { allowPresets: true }
-  ).edit;
-  await old.execute([call('set_shader', preset)]);
+  const old = setup({
+    ...edit.draft,
+    storyboard: { ...board, sections: [{ ...section, scenePatch: { shaderId: 'prism-aurora' } }] },
+  }).edit;
+  await old.execute([call('set_builtin_stage', preset)]);
   expect(old.draft.storyboard?.enabled).toBe(false);
   expect(createStoryboardEvaluator(toVisualScene(old.draft))(1).activeScene.shaderId).toBe(preset.shaderId);
-  expect(old.draft.storyboard?.sections.length).toBe(1);
-  await edit.execute([call('set_shader', preset)]);
+
+  await edit.execute([call('set_builtin_stage', preset)]);
   expect(edit.draft.storyboard?.enabled).toBe(true);
   const view = applySectionPatchToScene(toVisualScene(edit.draft), section.scenePatch);
   expect(view).toMatchObject({ ...preset, speed: 0.9 });

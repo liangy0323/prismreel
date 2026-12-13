@@ -32,7 +32,7 @@
 
   &__item {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 7px;
     min-height: 20px;
     font-size: var(--font-size-md);
@@ -69,6 +69,7 @@
     justify-content: center;
     width: 15px;
     height: 15px;
+    margin-top: 2px;
     color: var(--text-muted);
     opacity: 0.85;
     flex-shrink: 0;
@@ -76,15 +77,42 @@
 
   &__label {
     flex-shrink: 0;
-    max-width: 45%;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+  }
+
+  &__diagnostic {
+    min-width: 0;
+    font-size: var(--font-size-sm);
+
+    summary {
+      cursor: pointer;
+      overflow-wrap: anywhere;
+    }
+    &[open] .director-trace__detail {
+      margin-top: 4px;
+      max-height: 140px;
+      overflow: auto;
+    }
+  }
+
+  &__item:has(&__diagnostic[open]) {
+    align-items: flex-start;
   }
 
   &__detail {
+    flex: 1;
     font-size: var(--font-size-sm);
     color: var(--text-secondary);
     min-width: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    &--multiline {
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+      overflow-wrap: anywhere;
+    }
   }
 }

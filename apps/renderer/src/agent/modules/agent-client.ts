@@ -2,24 +2,30 @@ import { IPC_CHANNELS, PORT_BRIDGE_TAG } from '@prismreel/shared';
 import type {
   AgentClientMessage,
   AgentServerMessage,
+  DirectorErrorCode,
   ExecuteDirectorTools,
   PortBridgeWindowMessage,
-  StudioReflectRequest,
-  StudioTaskRequest,
   StudioTurnRequest,
-  StudioTaskResult,
   StudioTurnResult,
 } from '@prismreel/shared';
 
-import { getElectronApi, toIpcPayload } from '@/utils';
 import type { AgentStreamEvent } from '@/types';
+import { getElectronApi, toIpcPayload } from '@/utils';
 
 let connecting: Promise<MessagePort> | undefined;
 
 /**
- * 只有网关确认尚未执行且不支持工具的请求才能回到原协议。
+ * 导演跨进程错误，携带结构化错误码供制作台区分“模型不支持工具”、“达到上限”与网络异常。
  */
-export class UnsupportedToolsError extends Error {}
+export class DirectorClientError extends Error {
+  public constructor(
+    message: string,
+    public readonly code: DirectorErrorCode
+  ) {
+    super(message);
+    this.name = 'DirectorClientError';
+  }
+}
 
 /**
  * 离开工程时释放工作进程内的模型会话，不为清理动作另建连接。
@@ -79,14 +85,14 @@ const connect = (): Promise<MessagePort> => {
 };
 
 /**
- * 按请求编号转交流事件，并在取消、断开、完成或超时时统一释放监听。
+ * 执行单轨原生工具会话回合：经 MessagePort 双向转发工具请求与流式进度/思考事件。
  */
-const request = async (
-  input: StudioTurnRequest | StudioReflectRequest | StudioTaskRequest,
+export const requestTurn = async (
+  input: StudioTurnRequest,
   signal: AbortSignal,
   onEvent: (event: AgentStreamEvent) => void,
-  execute?: ExecuteDirectorTools
-): Promise<StudioTurnResult | StudioTaskResult> => {
+  execute: ExecuteDirectorTools
+): Promise<StudioTurnResult> => {
   const pending = connect();
   const port = await pending;
   const discard = () => {
@@ -97,7 +103,6 @@ const request = async (
   return new Promise((resolve, reject) => {
     let settled = false;
     let executing = false;
-    let dispatched = false;
     const cleanup = () => {
       settled = true;
       clearTimeout(timer);
@@ -123,20 +128,19 @@ const request = async (
     };
     const onClose = () => {
       discard();
-      fail(new Error('AI 导演连接中断，请重试。'));
+      fail(new DirectorClientError('AI 导演连接中断，请重试。', 'NETWORK_ERROR'));
     };
     const onMessage = ({ data }: MessageEvent<AgentServerMessage>) => {
       if (!data || typeof data !== 'object' || !('requestId' in data) || data.requestId !== input.requestId) return;
       switch (data.type) {
         case 'tool-call-request': {
           const { calls, requestId } = data;
-          if (!execute || executing || !Array.isArray(calls) || !calls.length) {
+          if (executing || !Array.isArray(calls) || !calls.length) {
             cancel();
-            fail(new Error('导演返回了重复或意外的工具调用。'));
+            fail(new DirectorClientError('导演返回了重复或意外的工具调用。', 'INVALID_REQUEST'));
             return;
           }
           executing = true;
-          dispatched = true;
           void Promise.resolve()
             .then(() => execute(calls))
             .then((results) => {
@@ -157,21 +161,22 @@ const request = async (
           break;
         }
         case 'turn-result':
-        case 'task-result':
           cleanup();
           resolve(data);
           break;
         case 'error':
-          fail(
-            data.code === 'TOOLS_UNSUPPORTED' && !dispatched
-              ? new UnsupportedToolsError(data.message)
-              : new Error(data.message)
-          );
+          fail(new DirectorClientError(data.message, data.code));
           break;
         case 'done':
-          fail(new Error(data.aborted ? '本轮已取消。' : '模型未返回回合结果。'));
+          fail(
+            new DirectorClientError(
+              data.aborted ? '本轮已取消。' : '模型未返回回合结果。',
+              data.aborted ? 'ABORTED' : 'NETWORK_ERROR'
+            )
+          );
           break;
         case 'status':
+        case 'tool-trace':
         case 'reasoning-delta':
         case 'text-delta':
           onEvent(data);
@@ -180,7 +185,7 @@ const request = async (
     };
     const timer = window.setTimeout(() => {
       cancel();
-      fail(new Error('模型请求超时。'));
+      fail(new DirectorClientError('模型请求超时。', 'TIMEOUT'));
     }, 240_000);
     port.addEventListener('message', onMessage);
     port.addEventListener('close', onClose);
@@ -193,32 +198,4 @@ const request = async (
       fail(error);
     }
   });
-};
-
-/**
- * 执行单轮对话或已授权的定点反思。
- */
-export const requestTurn = async (
-  input: StudioTurnRequest | StudioReflectRequest,
-  signal: AbortSignal,
-  onEvent: (event: AgentStreamEvent) => void,
-  execute?: ExecuteDirectorTools
-): Promise<StudioTurnResult> => {
-  const result = await request(input, signal, onEvent, execute);
-  if (result.type !== 'turn-result') throw new Error('收到意外的导演消息。');
-  return result;
-};
-
-/**
- * 复用导演端口执行独立的结构化任务。调用方按工坊契约校验返回载荷。
- */
-export const requestTask = async (
-  input: StudioTaskRequest,
-  signal: AbortSignal,
-  onEvent: (event: AgentStreamEvent) => void
-): Promise<StudioTaskResult> => {
-  const result = await request(input, signal, onEvent);
-  if (result.type !== 'task-result' || result.taskType !== input.taskType || result.studioId !== input.studioId)
-    throw new Error('收到意外的导演任务结果。');
-  return result;
 };

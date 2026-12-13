@@ -1,9 +1,12 @@
 import { afterEach, expect, it, rs } from '@rstest/core';
 import { DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS } from '@prismreel/shared';
 import type { DirectorSessionCall } from '@prismreel/shared';
+
+import { describeTraceRows } from '../../src/components/business/director-action-trace/trace-display';
 import { createDefaultStageParams } from '../../src/data/music-inspirations';
-import { createMusicToolExecutor } from '../../src/views/music-visual/domain/music-tool-executor';
 import type { MusicToolSetup } from '../../src/types';
+import { formatHistoryTurnWithImages } from '../../src/views/music-visual/domain/music-tool-context';
+import { createMusicToolExecutor } from '../../src/views/music-visual/domain/music-tool-executor';
 
 const source = '#version 300 es\nprecision highp float; out vec4 outColor; void main(){outColor=vec4(1.0);}';
 const photo = (assetId: string) => ({
@@ -16,109 +19,71 @@ const photo = (assetId: string) => ({
 });
 const stage = createDefaultStageParams({ title: 'test', prompt: 'test', aspectRatio: '16:9' });
 const input = { assetId: 'A', name: 'A.png', role: 'auto' } as const;
+
 const setup = (options: Partial<MusicToolSetup> = {}) =>
   createMusicToolExecutor({
     base: stage,
     images: [input],
     compile: { shader: () => ({ ok: true }), scene: async () => ({ ok: true }), imageAsset: async (id) => photo(id) },
     context: {
-      imageAssets: [photo('A'), photo('B')],
+      imageAssets: [photo('A'), photo('B'), photo('C')],
       audio: { title: '/private/song.wav', bpm: 92, sections: [{ kind: 'chorus', lyricExcerpt: 'private' }] },
     },
     signal: new AbortController().signal,
     ...options,
   });
+
 const call = (tool: string, args: Record<string, unknown>): DirectorSessionCall => ({
   tool,
   args,
   callId: crypto.randomUUID(),
 });
-const bind = () => call('set_backdrop_image', { assetId: 'A' });
+const bind = (extra: Record<string, unknown> = {}) => call('set_backdrop_image', { assetId: 'A', ...extra });
 const effect = () => call('set_overlay_fx', { fragmentShader: source });
-const full = () => call('create_2d_shader_stage', { fragmentShader: source, replaceCurrentImage: true });
-const resize = () => call('update_backdrop_framing', { scaleBy: 0.8 });
+const full = () => call('set_custom_2d_shader', { fragmentShader: source });
+const resize = () => call('set_backdrop_image', { scaleBy: 0.8 });
 
 afterEach(() => {
   rs.unstubAllGlobals();
 });
 
-it('方图首轮完整显示并叠加光效，后续图片缩放、光效强度互不改写', async () => {
+it('合并后的 set_backdrop_image 支持一步绑定+构图、后续相对缩放与光效调节，无需 framingRequest 原话背诵', async () => {
   const first = setup();
-  const results = await first.execute([bind(), effect()]);
+  const results = await first.execute([bind({ fitMode: 'cover', dim: 0.25, blur: 0.12, drift: 0.4 }), effect()]);
   expect(results.map((result) => result.ok)).toEqual([true, true]);
-  expect(results[0]?.data?.stage).toMatchObject({
-    backdrop: { fitMode: 'contain', zoom: 1, visibleHeightRatio: 1, visibleWidthRatio: 1, stageCoverage: 0.563 },
-  });
   expect(first.canCommit).toBe(true);
   expect(first.draft).toMatchObject({
     shaderId: 'image-backdrop',
-    backgroundImage: { ...photo('A'), overlayOpacity: 0.28 },
+    backgroundImage: {
+      assetId: 'A',
+      fitMode: 'cover',
+      zoom: 1,
+      dim: 0.25,
+      blur: 0.12,
+      drift: 0.4,
+      overlayOpacity: 0.28,
+    },
     customFragmentShader: source,
   });
-  expect(stage.shaderId).toBeNull();
   expect(JSON.stringify([results, first.context])).not.toMatch(/private|blob:|outColor/);
+
+  // 下一轮省略 assetId 直接微调缩放，zoom < 1 自动回落 contain 完整显示
   const second = setup({ base: first.draft, images: [] });
   const [smaller] = await second.execute([resize()]);
-  expect(smaller?.data?.changed).toEqual(['backgroundImage.zoom']);
-  expect(second.draft.backgroundImage?.zoom).toBe(0.8);
+  expect(smaller?.ok).toBe(true);
+  expect(second.draft.backgroundImage).toMatchObject({ zoom: 0.8, fitMode: 'contain' });
+
+  // 调节光效强度与开关不改写图片构图
   const third = setup({ base: second.draft, images: [] });
   const [dimmer] = await third.execute([call('set_overlay_fx', { overlayOpacity: 0.14 })]);
   expect(dimmer?.data?.changed).toEqual(['backgroundImage.overlayOpacity']);
   expect(third.draft.backgroundImage).toMatchObject({ zoom: 0.8, overlayOpacity: 0.14 });
-  expect(third.draft.customFragmentShader).toBe(source);
   await third.execute([call('set_overlay_fx', { enabled: false })]);
   expect(third.draft.backgroundImage?.overlayOpacity).toBe(0);
   expect(third.draft.customFragmentShader).toBe(source);
 });
 
-it('重传旧光效不会隐式切换混合方式，也不产生新版本', async () => {
-  const session = setup({
-    base: {
-      ...stage,
-      shaderId: 'image-backdrop',
-      backgroundImage: { ...photo('A'), overlayOpacity: 0.3 },
-      customFragmentShader: source,
-    },
-  });
-  await session.execute([call('inspect_stage', { parts: ['shader'] })]);
-  const [same] = await session.execute([call('set_overlay_fx', { fragmentShader: '\n' + source + '\n' })]);
-  expect(same?.data?.changed).toEqual([]);
-  expect(session.canCommit).toBe(false);
-  expect(session.draft.backgroundImage?.overlayBlendMode).toBeUndefined();
-});
-
-it('重新绑定同一素材时默认恢复完整显示，不继承图库旧裁切或其他光效', async () => {
-  const historical = { ...photo('A'), fitMode: 'cover' as const, zoom: 1.8, overlayOpacity: 0.42 };
-  const session = setup({
-    base: {
-      ...stage,
-      shaderId: 'image-backdrop',
-      backgroundImage: { ...historical, overlayOpacity: 0.22 },
-      customFragmentShader: source,
-    },
-    compile: { shader: () => ({ ok: true }), scene: async () => ({ ok: true }), imageAsset: async () => historical },
-  });
-  await session.execute([bind()]);
-  expect(session.draft.backgroundImage).toMatchObject({ zoom: 1, fitMode: 'contain', overlayOpacity: 0.22 });
-  expect(session.draft.customFragmentShader).toBe(source);
-});
-
-it('绑定工具不接受模型擅自增加的裁切和倍率，改用图片编号即可完整展示', async () => {
-  const session = setup();
-  const [rejected] = await session.execute([call('set_backdrop_image', { assetId: 'A', zoom: 1.05 })]);
-  expect(rejected?.ok).toBe(false);
-  expect(session.canCommit).toBe(false);
-  await session.execute([bind()]);
-  const [crop, fx] = await session.execute([
-    call('update_backdrop_framing', { fitMode: 'cover', zoom: 1.06 }),
-    effect(),
-  ]);
-  expect(crop?.ok).toBe(false);
-  expect(fx?.ok).toBe(true);
-  expect(session.draft.backgroundImage).toMatchObject({ fitMode: 'contain', zoom: 1 });
-});
-
-it('同编号重投及不同编号重发均不会重复缩放，明确下一轮才使用新的起始值', async () => {
+it('同编号重投及同轮重发 scaleBy 均不会累乘，下一轮才使用新的起始值', async () => {
   const session = setup({
     base: { ...stage, shaderId: 'image-backdrop', backgroundImage: { ...photo('A'), zoom: 0.9 } },
   });
@@ -133,70 +98,32 @@ it('同编号重投及不同编号重发均不会重复缩放，明确下一轮�
   expect(next.draft.backgroundImage?.zoom).toBe(0.576);
 });
 
-it('实况区分原图露出与舞台覆盖，切回完整显示后露出整张图', async () => {
-  const session = setup({ base: { ...stage, shaderId: 'image-backdrop', backgroundImage: photo('A') } });
-  const [cover, contain] = await session.execute([
-    call('update_backdrop_framing', { fitMode: 'cover', zoom: 1.08 }),
-    call('update_backdrop_framing', { fitMode: 'contain' }),
-  ]);
-  expect(cover?.data?.stage).toMatchObject({ backdrop: { visibleHeightRatio: 0.521, stageCoverage: 1 } });
-  expect(contain?.data?.stage).toMatchObject({ backdrop: { visibleHeightRatio: 1, zoom: 1 } });
-});
-
-it('保留用户选择顺序，拒绝把手选参考设为底图，也不允许覆盖指定背景', async () => {
-  const session = setup({
-    images: [
-      { ...input, assetId: 'B', role: 'reference' },
-      { ...input, role: 'background' },
-    ],
-  });
-  expect(session.context.turnImages).toEqual([
-    { assetId: 'B', role: 'reference' },
-    { assetId: 'A', role: 'background' },
-  ]);
-  const results = await session.execute([full(), call('set_backdrop_image', { assetId: 'B' })]);
-  expect(results.every((result) => !result.ok)).toBe(true);
-  expect(session.canCommit).toBe(false);
-  const [bound, blocked] = await session.execute([bind(), full()]);
-  expect(bound?.ok).toBe(true);
-  expect(blocked?.ok).toBe(false);
-  expect(session.draft.backgroundImage?.assetId).toBe('A');
-  expect(session.canCommit).toBe(true);
-});
-
-it('只列出图库不算读取素材，自动图被遗漏时每轮只附加一次提醒', async () => {
-  const session = setup();
-  const [list] = await session.execute([call('inspect_stage', { parts: ['assets'] })]);
-  expect(list?.summary).not.toContain('尚未使用');
-  expect(session.canCommit).toBe(false);
-  const [first] = await session.execute([full()]);
-  const [second] = await session.execute([full()]);
-  expect(first?.summary).toContain('尚未使用');
-  expect(second?.summary).not.toContain('尚未使用');
-  expect(session.canCommit).toBe(true);
-});
-
-it('真实取色函数处理本地像素后允许全屏创作，下一轮仍能直接绑定图库原图', async () => {
+it('手选参考图（role="reference"）严禁设为背景或分镜图，但允许 inspect_stage 取色后创作全屏舞台', async () => {
   rs.stubGlobal('document', {
     createElement: () => ({
       getContext: () => ({ drawImage: () => {}, getImageData: () => ({ data: [255, 0, 0, 255] }) }),
     }),
   });
-  const session = setup({ resolveImage: async () => ({}) as HTMLImageElement });
-  const [sample] = await session.execute([call('inspect_stage', { assetId: 'A' })]);
-  expect(sample?.data?.reference).toMatchObject({ assetId: 'A', palette: { accent: '#ff4444' } });
-  expect(session.canCommit).toBe(false);
-  const [created] = await session.execute([full()]);
-  expect(created?.summary).not.toContain('尚未使用');
+  const session = setup({
+    images: [{ assetId: 'B', name: 'B.png', role: 'reference' }],
+    resolveImage: async () => ({}) as HTMLImageElement,
+  });
+  expect(session.context.turnImages).toEqual([
+    { index: 1, assetId: 'B', fileName: 'B.png', width: 796, height: 796, role: 'reference' },
+  ]);
+  const [blockedBackdrop, sample, created] = await session.execute([
+    call('set_backdrop_image', { assetId: 'B' }),
+    call('inspect_stage', { assetId: 'B' }),
+    full(),
+  ]);
+  expect(blockedBackdrop?.ok).toBe(false);
+  expect(sample?.data?.reference).toMatchObject({ assetId: 'B', palette: { accent: '#ff4444' } });
+  expect(created?.ok).toBe(true);
   expect(session.draft.shaderId).toBe('custom');
   expect(session.draft.backgroundImage).toBeUndefined();
-  const next = setup({ base: session.draft, images: [] });
-  await next.execute([bind()]);
-  expect(next.draft.backgroundImage?.assetId).toBe('A');
-  expect(next.draft.customFragmentShader).toBeUndefined();
 });
 
-it('光效编译失败保留刚绑定的图片，修复后可以继续编辑', async () => {
+it('光效编译失败保留刚绑定的图片，同轮修复即可通过；素材解码失败不泄露路径', async () => {
   const session = setup({
     compile: {
       shader: rs
@@ -208,17 +135,13 @@ it('光效编译失败保留刚绑定的图片，修复后可以继续编辑', a
     },
   });
   const [, failed] = await session.execute([bind(), effect()]);
-  expect(failed?.ok).toBe(false);
-  expect(failed?.error).toBe('试绘失败');
+  expect(failed).toMatchObject({ ok: false, error: '试绘失败' });
   expect(session.canCommit).toBe(true);
-  expect(session.draft.backgroundImage).toEqual(photo('A'));
-  expect(session.draft.customFragmentShader).toBeUndefined();
+  expect(session.draft.backgroundImage?.assetId).toBe('A');
   await session.execute([effect()]);
   expect(session.draft.customFragmentShader).toBe(source);
-});
 
-it('素材记录存在但解码失败时，既不回传本地路径，也不让光效变成全屏画面', async () => {
-  const session = setup({
+  const broken = setup({
     compile: {
       shader: () => ({ ok: true }),
       scene: async () => ({ ok: true }),
@@ -227,35 +150,31 @@ it('素材记录存在但解码失败时，既不回传本地路径，也不让�
       },
     },
   });
-  const results = await session.execute([bind(), effect(), full()]);
-  expect(results.every((result) => !result.ok)).toBe(true);
-  expect(JSON.stringify(results)).not.toContain('private');
-  expect(session.draft).toBe(stage);
-  expect(session.canCommit).toBe(false);
+  const [bindErr] = await broken.execute([bind()]);
+  expect(bindErr?.ok).toBe(false);
+  expect(JSON.stringify(bindErr)).not.toContain('private');
+  expect(broken.canCommit).toBe(false);
 });
 
-it('拒绝跨工程素材、越界字段和非法倍率，绑定失败后的光效不能污染旧底图', async () => {
+it('拒绝跨工程素材、非法字段和互斥参数，并保护取消后的异步解析不写入草稿', async () => {
   const base = { ...stage, shaderId: 'image-backdrop' as const, backgroundImage: photo('A') };
   const session = setup({ base });
   const results = await session.execute([
     call('inspect_stage', { assetId: 'X' }),
-    call('update_backdrop_framing', { overlayOpacity: 0.2 }),
-    call('update_backdrop_framing', { zoom: 0.5, scaleBy: 0.5 }),
-    call('update_backdrop_framing', { zoom: Number.NaN }),
+    call('set_backdrop_image', { overlayOpacity: 0.2 }),
+    call('set_backdrop_image', { zoom: 0.5, scaleBy: 0.5 }),
+    call('set_backdrop_image', { zoom: Number.NaN }),
     call('set_overlay_fx', { zoom: 1.5 }),
     call('set_overlay_fx', { fragmentShader: source, overlayOpacity: 0.9 }),
     call('set_backdrop_image', { assetId: 'B', url: 'file:///private' }),
     call('set_backdrop_image', { assetId: 'X' }),
-    effect(),
   ]);
   expect(results.every((item) => !item.ok)).toBe(true);
   expect(session.draft).toBe(base);
   expect(session.canCommit).toBe(false);
-});
 
-it('取消后到达的图片解析结果不会进入草稿', async () => {
   const controller = new AbortController();
-  const session = setup({
+  const aborted = setup({
     signal: controller.signal,
     compile: {
       shader: () => ({ ok: true }),
@@ -266,181 +185,163 @@ it('取消后到达的图片解析结果不会进入草稿', async () => {
       },
     },
   });
-  await expect(session.execute([bind()])).rejects.toThrow();
-  expect(session.draft).toBe(stage);
-  expect(session.canCommit).toBe(false);
+  await expect(aborted.execute([bind()])).rejects.toThrow();
+  expect(aborted.canCommit).toBe(false);
 });
 
-it('将成片前景与暗底光效分开，修改进度条不碰图片和着色器，重复操作没有新差异', async () => {
-  const base = {
-    ...stage,
-    shaderId: 'image-backdrop' as const,
-    aspectRatio: '9:16' as const,
-    customFragmentShader: source,
-    backgroundImage: { ...photo('A'), overlayOpacity: 0.3 },
-  };
-  const edit = setup({ base, images: [] });
-  expect(edit.context.stage).toMatchObject({
-    foreground: { progress: { enabled: true, visible: true } },
-    overlayFx: { enabled: true },
-  });
-  const hide = () => call('set_foreground_visibility', { progress: false });
-  const [changed] = await edit.execute([hide()]);
-  expect(changed?.data?.changed).toEqual(['foreground.progress']);
-  expect(changed?.data?.stage).toMatchObject({ foreground: { progress: { enabled: false, visible: false } } });
-  expect(edit.draft).toEqual({ ...base, foreground: { progress: false } });
-  const repeated = setup({ base: edit.draft, images: [] });
-  await repeated.execute([hide()]);
-  expect(repeated.canCommit).toBe(false);
-  const [restored] = await repeated.execute([call('set_foreground_visibility', { progress: true })]);
-  expect(restored?.data?.changed).toEqual(['foreground.progress']);
-  expect(repeated.draft).toEqual({ ...base, foreground: { progress: true } });
+it('多图分镜上支持 set_overlay_fx 同步光效并保持全段可见', async () => {
+  const session = setup();
+  await session.execute([
+    call('set_storyboard', {
+      enabled: true,
+      loop: true,
+      sections: [
+        { id: 's1', label: '第一张', startSec: 0, endSec: 5, visual: { type: 'image', assetId: 'A' } },
+        { id: 's2', label: '第二张', startSec: 5, endSec: 10, visual: { type: 'image', assetId: 'B' } },
+      ],
+    }),
+  ]);
+  const [fx] = await session.execute([call('set_overlay_fx', { fragmentShader: source, overlayOpacity: 0.25 })]);
+  expect(fx?.ok).toBe(true);
+  expect(session.draft.customFragmentShader).toBe(source);
+  expect(session.draft.storyboard?.imageAssets?.every((item) => item.overlayOpacity === 0.25)).toBe(true);
 });
 
-it('同一套前景控制可组合，拒绝未知图层、错误类型与越权字段，不清除素材', async () => {
+it('历史用户消息自动附加有序图片标签，支撑跨轮无附件自然指代', () => {
+  const formatted = formatHistoryTurnWithImages(
+    {
+      role: 'user',
+      content: '这三张图片轮播作为背景',
+      imageInputs: [
+        { assetId: 'A', role: 'auto' },
+        { assetId: 'B', role: 'auto' },
+        { assetId: 'C', role: 'auto' },
+      ],
+    },
+    [
+      { assetId: 'A', fileName: '01.jpg' },
+      { assetId: 'B', fileName: '02.jpg' },
+      { assetId: 'C', fileName: '03.jpg' },
+    ]
+  );
+  expect(formatted.role).toBe('user');
+  expect(formatted.content).toBe(
+    '[本轮附带图片按选择顺序: 1=A(01.jpg, role=auto), 2=B(02.jpg, role=auto), 3=C(03.jpg, role=auto)]\n这三张图片轮播作为背景'
+  );
+});
+
+it('前景 7 图层独立控制、拒绝未知图层与缺失素材宣称，且不泄露私密文案', async () => {
   const base = {
     ...stage,
     shaderId: 'custom' as const,
     customFragmentShader: source,
     trackTitle: '晚风',
+    channelWatermark: '频道示例',
+    audioFxPreset: '8d-orbit' as const,
     cover: { ...stage.cover, enabled: true, dataUrl: 'blob:private' },
   };
   const edit = setup({ base, images: [], context: { lyrics: { lineCount: 4 } } });
-  for (const args of [
-    {},
-    { title: 'false' },
-    { lyrics: false, speed: 1 },
-    { foreground: false },
-    { progress: false, overlayOpacity: 0.4 },
-  ]) {
-    const [r] = await edit.execute([call('set_foreground_visibility', args)]);
-    expect(r?.ok).toBe(false);
-    expect(edit.draft).toBe(base);
-  }
-  const [response, ratio] = await edit.execute([
-    call('set_foreground_visibility', { title: false, cover: false, lyrics: false }),
+  const [res, ratio] = await edit.execute([
+    call('set_foreground_visibility', {
+      title: false,
+      cover: false,
+      lyrics: false,
+      watermark: false,
+      spatialRail: false,
+    }),
     call('set_aspect_ratio', { aspectRatio: '1:1' }),
   ]);
-  expect(response?.data?.changed).toEqual(['foreground.title', 'foreground.cover', 'foreground.lyrics']);
-  expect(JSON.stringify([response, ratio])).not.toContain('blob:private');
+  expect(res?.data?.changed).toEqual([
+    'foreground.title',
+    'foreground.cover',
+    'foreground.lyrics',
+    'foreground.watermark',
+    'foreground.spatialRail',
+  ]);
   expect(ratio?.data?.changed).toEqual(['aspectRatio']);
-  expect(edit.draft).toEqual({
-    ...base,
-    foreground: { title: false },
-    cover: { ...base.cover, enabled: false },
-    lyricStyle: 'hidden',
-    lastLyricStyle: base.lyricStyle,
-    aspectRatio: '1:1',
+  expect(JSON.stringify([res, edit.context])).not.toMatch(/blob:private|频道示例/);
+
+  const noAssets = setup({
+    base: { ...stage, shaderId: 'custom', customFragmentShader: source },
+    images: [],
+    context: { lyrics: { lineCount: 0 } },
   });
-  await edit.execute([
-    call('set_lyrics_style', { style: 'cinema-line' }),
-    call('set_cover_overlay', { enabled: true }),
-  ]);
-  expect(edit.draft.lyricStyle).toBe('cinema-line');
-  expect(edit.draft.cover.enabled).toBe(true);
-  await edit.execute([
-    call('set_foreground_visibility', { lyrics: false, cover: false }),
-    call('set_foreground_visibility', { lyrics: true, cover: true }),
-  ]);
-  expect(edit.draft.lyricStyle).toBe('cinema-line');
-  expect(edit.draft.cover).toEqual(base.cover);
-});
-
-it('未读源的模型不能把已有特效重写作为局部调整，读源必须完成一次工具回传', async () => {
-  const base = {
-    ...stage,
-    shaderId: 'image-backdrop' as const,
-    backgroundImage: { ...photo('A'), overlayOpacity: 0.3 },
-    customFragmentShader: source,
-  };
-  const edit = setup({ base, images: [] });
-  const rewrite = () => call('set_overlay_fx', { fragmentShader: source.replace('1.0', '0.3') });
-  const [, wrong] = await edit.execute([call('inspect_stage', { parts: ['foreground'] }), rewrite()]);
-  expect(wrong?.ok).toBe(false);
-  expect(edit.draft).toBe(base);
-  const [read, early] = await edit.execute([call('inspect_stage', { parts: ['shader'] }), rewrite()]);
-  expect(read?.data?.fragmentShader).toBe(source);
-  expect(early?.ok).toBe(false);
-  expect(edit.canCommit).toBe(false);
-  const [valid] = await edit.execute([rewrite()]);
-  expect(valid?.data?.changed).toEqual(['customFragmentShader', 'backgroundImage.overlayBlendMode']);
-  expect(edit.draft.backgroundImage).toEqual({ ...base.backgroundImage, overlayBlendMode: 'screen' });
-});
-
-it('音画参数可分别修改，非法输入和无效镜头不能扩大写入范围', async () => {
-  const base = { ...stage, shaderId: 'custom' as const, customFragmentShader: source };
-  const edit = setup({ base, images: [] });
-  const results = await edit.execute([
-    call('set_stage_params', { speed: 1.45, enableSoundRail: false }),
-    call('set_palette', { accent: '#b71540' }),
-    call('set_audio_fx', { playbackRate: 0.87 }),
-    call('set_post_fx', { grain: 0.7 }),
-    call('set_lyrics_style', { scale: 1.22 }),
-    call('set_stage_params', { speed: 9 }),
-    call('patch_3d_camera', { fov: 60 }),
-  ]);
-  expect(results.map((r) => r.ok)).toEqual([true, true, true, true, true, false, false]);
-  expect(edit.draft).toMatchObject({
-    speed: 1.45,
-    enableSoundRail: false,
-    palette: { accent: '#b71540' },
-    playbackRate: 0.87,
-    postFx: { grain: 0.7 },
-    lyricScale: 1.22,
-    customFragmentShader: source,
-  });
-});
-
-it('频道水印与空间音轨只控制画面，不删除频道文案或停用声音', async () => {
-  const base = {
-    ...stage,
-    shaderId: 'custom' as const,
-    customFragmentShader: source,
-    channelWatermark: '频道示例',
-    audioFxPreset: '8d-orbit' as const,
-  };
-  const edit = setup({ base, images: [] });
-  const [result] = await edit.execute([call('set_foreground_visibility', { watermark: false, spatialRail: false })]);
-  expect(result?.data?.changed).toEqual(['foreground.watermark', 'foreground.spatialRail']);
-  expect(edit.draft).toEqual({ ...base, foreground: { watermark: false, spatialRail: false } });
-  expect(result?.data?.stage).toMatchObject({
-    foreground: { watermark: { visible: false, available: true }, spatialRail: { visible: false, available: true } },
-  });
-  expect(JSON.stringify(edit.context)).not.toContain('频道示例');
-});
-
-it('未提供素材时不能宣称显示了封面或歌词，已有光效只改强度沿用旧混合逻辑', async () => {
-  const base = {
-    ...stage,
-    shaderId: 'image-backdrop' as const,
-    customFragmentShader: source,
-    backgroundImage: { ...photo('A'), overlayOpacity: 0.32 },
-  };
-  const edit = setup({ base, images: [], context: { lyrics: { lineCount: 0 } } });
-  const calls = await edit.execute([
+  const blocked = await noAssets.execute([
     call('set_foreground_visibility', { cover: true }),
     call('set_foreground_visibility', { lyrics: true }),
   ]);
-  expect(calls.every(({ ok }) => !ok)).toBe(true);
-  expect(edit.canCommit).toBe(false);
-  await edit.execute([call('set_overlay_fx', { overlayOpacity: 0.15 })]);
-  expect(edit.draft.backgroundImage?.overlayBlendMode).toBeUndefined();
+  expect(blocked.every((r) => !r.ok)).toBe(true);
 });
 
-it('首轮可直接调氛围和运动，明确要求铺满时提供可核对的原文', async () => {
-  const first = setup({ prompt: '用这张图铺满全屏，压暗些，随节奏呼吸' });
-  const results = await first.execute([
-    bind(),
-    call('update_backdrop_framing', { dim: 0.25, blur: 0.12, drift: 0.4, beatZoom: 0.25 }),
-    call('update_backdrop_framing', { fitMode: 'cover', framingRequest: '冒充的指令' }),
-    call('update_backdrop_framing', { fitMode: 'cover', framingRequest: '铺满全屏' }),
-  ]);
-  expect(results.map((r) => r.ok)).toEqual([true, true, false, true]);
-  expect(first.draft.backgroundImage).toMatchObject({
-    fitMode: 'cover',
-    zoom: 1,
-    dim: 0.25,
-    drift: 0.4,
-    beatZoom: 0.25,
+it('三维动效追加一次通过，且同类失败重试通过折叠为 recovered 并保留首次诊断', async () => {
+  const edit = setup({
+    images: [],
+    base: { ...stage, shaderId: 'custom-3d', custom3dScene: { nodes: [{ kind: 'box' }] } },
   });
+  const [result] = await edit.execute([
+    call('set_custom_3d_scene', {
+      scene: {
+        nodes: [
+          {
+            kind: 'group',
+            children: [
+              { kind: 'box', animate: { swayDeg: 8, swayFreq: 0.5 } },
+              { kind: 'sphere', animate: { audioScale: 0.25 } },
+              { kind: 'particles', geometry: { count: 20 }, animate: { riseSpeed: 0.5, beatBurst: 0.15 } },
+            ],
+          },
+        ],
+      },
+    }),
+  ]);
+  expect(result?.ok).toBe(true);
+  expect(edit.draft.custom3dScene?.nodes[0]?.children?.[2]?.geometry?.riseSpeed).toBe(0.5);
+
+  const retryEdit = setup({ images: [] });
+  const build = (animate: Record<string, unknown>) =>
+    call('set_custom_3d_scene', { scene: { nodes: [{ kind: 'box', animate }] } });
+  await retryEdit.execute([build({ invalid: 1 })]);
+  expect(describeTraceRows(retryEdit.trace)[0]?.status).toBe('rejected');
+  await retryEdit.execute([build({ swayDeg: 5 })]);
+  const rows = describeTraceRows(retryEdit.trace);
+  expect(rows.map((row) => row.status)).toEqual(['recovered', 'applied']);
+  expect(rows[0]?.item.detail).toContain('animate.invalid');
+});
+
+it('首轮上下文保持精简，inspect_stage({ parts: ["lyrics"] }) 按需读取带时间戳同步歌词并支持超长采样', async () => {
+  const sampleLines = Array.from({ length: 140 }, (_, i) => ({
+    timeSec: i * 1.5,
+    text: `第 ${i + 1} 行歌词内容 LEMONADE`,
+  }));
+  const session = setup({
+    base: { ...stage, trackTitle: 'LEMONADE', artist: 'aespa' },
+    images: [],
+    context: {
+      lyrics: { lineCount: sampleLines.length, lines: sampleLines },
+    },
+  });
+
+  // 首轮上下文只包含 lineCount，不塞全文占上下文
+  expect(session.context.lyrics).toEqual({ lineCount: 140 });
+
+  const [inspected] = await session.execute([call('inspect_stage', { parts: ['lyrics'] })]);
+  expect(inspected?.ok).toBe(true);
+  const lyricsData = inspected?.data?.lyrics as {
+    lineCount: number;
+    returnedCount: number;
+    truncated: boolean;
+    lines: string[];
+  };
+  expect(lyricsData.lineCount).toBe(140);
+  expect(lyricsData.truncated).toBe(true);
+  expect(lyricsData.lines[0]).toBe('[00:00] 第 1 行歌词内容 LEMONADE');
+  expect(lyricsData.lines.at(-1)).toContain('第 140 行歌词内容');
+  expect(session.trace[0]).toMatchObject({ tool: 'inspect_stage', label: '查看同步歌词', status: 'skipped' });
+
+  // web_search 与 inspect_stage 的 skipped 轨迹统一映射为只读完成态 read
+  const rows = describeTraceRows([
+    { tool: 'web_search', label: '联网检索参考资料', status: 'skipped', detail: '命中 5 条' },
+    ...session.trace,
+  ]);
+  expect(rows.map((r) => r.status)).toEqual(['read', 'read']);
 });

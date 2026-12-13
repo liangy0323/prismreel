@@ -12,7 +12,7 @@ import type {
 } from '@/types';
 
 import { isPlainRecord } from './director-values';
-import { buildLlmRequest, createChatCallReader, normalizeModelEvent } from './llm-provider';
+import { buildLlmRequest, createProtocolCallReader, normalizeModelEvent } from './llm-provider';
 import { readModelFrames } from './llm-response';
 import { createThinkSplitter } from './think-splitter';
 
@@ -35,14 +35,22 @@ const abortError = (): LlmStreamError => new LlmStreamError('已取消本次生�
 const retryableStatuses = new Set([500, 502, 503, 504]);
 
 /**
- * 仅用于端点明确拒绝原生工具的情况。鉴权失败、参数校验失败或超时均走普通错误路径。
+ * 仅用于端点明确拒绝原生工具调用的情况。鉴权失败、限流或超时走普通错误路径。
  */
 export class ToolUnsupportedError extends LlmStreamError {
   public constructor() {
-    super('当前模型不支持原生工具调用。', 'NETWORK_ERROR');
+    super(
+      '当前模型不支持工具调用，请在设置中切换到支持函数调用的模型（如 DeepSeek、GPT、Claude、Gemini、Qwen 等）。',
+      'TOOLS_UNSUPPORTED'
+    );
     this.name = 'ToolUnsupportedError';
   }
 }
+
+const matchesUnsupportedToolsText = (message: string): boolean =>
+  /\b(?:tools|tool calling|function calling)['"]?\s+(?:is |are )?(?:not supported|unsupported)\b|\b(?:does not support|doesn't support|unsupported parameter:?|unknown parameter:?)\s+['"]?(?:tools|tool calling|function calling)\b(?!\[|\.\w)/i.test(
+    message
+  );
 
 /**
  * 仅读取有限长度的协议错误信息用于判别能力，不向上层暴露可能含有请求内容的响应正文。
@@ -60,17 +68,15 @@ const rejectedTools = async (response: Response): Promise<boolean> => {
       text += decoder.decode(value, { stream: true });
     }
     const payload: unknown = JSON.parse(text + decoder.decode());
-    if (!isPlainRecord(payload) || !isPlainRecord(payload.error)) return false;
+    if (!isPlainRecord(payload)) return false;
+    // Ollama 原生错误格式：{ "error": "registry.ollama.ai/... does not support tools" }
+    if (typeof payload.error === 'string') return matchesUnsupportedToolsText(payload.error);
+    if (!isPlainRecord(payload.error)) return false;
     const { code, param, message } = payload.error;
     if (code === 'tools_not_supported' || code === 'unsupported_tools') return true;
     if (param && param !== 'tools') return false;
     if (param === 'tools' && (code === 'unsupported_parameter' || code === 'unknown_parameter')) return true;
-    return (
-      typeof message === 'string' &&
-      /\b(?:tools|tool calling|function calling)['"]?\s+(?:is |are )?(?:not supported|unsupported)\b|\b(?:does not support|doesn't support|unsupported parameter:?|unknown parameter:?)\s+['"]?(?:tools|tool calling|function calling)\b(?!\[|\.\w)/i.test(
-        message
-      )
-    );
+    return typeof message === 'string' && matchesUnsupportedToolsText(message);
   } catch {
     return false;
   } finally {
@@ -167,7 +173,7 @@ const readCompletion = async (
   nativeTools: boolean
 ): Promise<ChatStreamResult> => {
   if (!response.body) throw new LlmStreamError('模型响应体为空。', 'NETWORK_ERROR', true);
-  const reader = nativeTools ? createChatCallReader() : undefined;
+  const reader = nativeTools ? createProtocolCallReader(protocol) : undefined;
   let text = '';
   let reasoning = '';
   let finishReason: LlmFinishReason = 'unknown';
@@ -229,7 +235,7 @@ const readCompletion = async (
 };
 
 /**
- * 用原生 fetch 读取模型流。仅在尚未发出正文或思考分片时对瞬时失败退避重试。
+ * 用原生 fetch 读取模型流（全协议均原生支持 Tool Calling）。仅在尚未发出正文或思考分片时对瞬时失败退避重试。
  */
 export const streamLlmCompletion = async (
   credentials: ResolvedModelCredentials,
@@ -248,7 +254,6 @@ export const streamLlmCompletion = async (
   }
 
   const nativeTools = Boolean(options.tools?.length);
-  if (nativeTools && request.protocol !== 'openai') throw new ToolUnsupportedError();
   const maxRetries = options.maxRetries === undefined || options.maxRetries >= 1 ? 1 : 0;
   let emitted = false;
   const forward: LlmStreamCallbacks = {

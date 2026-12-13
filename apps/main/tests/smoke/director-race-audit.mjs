@@ -1,34 +1,52 @@
 import assert from 'node:assert/strict';
 
 const outcomes = new WeakMap();
+let raceCallSeq = 0;
 
-/** 本机测试服务仅接管指定的四个提示词，先写出真实 SSE 片段，再异步返回可提交的舞台动作。 */
-export function serveRace(req, res, user) {
-  const mode = /^桌面并发验收（(停止|切换|手调|删除)）/.exec(user)?.[1];
+/** 本机测试服务仅接管指定的四个提示词，走单轨原生 Tool Calling：先推流式思考，再异步发起工具调用或完结。 */
+export function serveRace(req, res, messages) {
+  const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+  const mode = /^桌面并发验收（(停止|切换|手调|删除)）/.exec(lastUser)?.[1];
   if (!mode) return false;
+
+  const chunk = (delta, finish_reason = null) =>
+    'data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] }) + '\n\n';
+
+  // 工具执行后的第二跳：立刻完结回复
+  if (messages.at(-1)?.role === 'tool') {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+    res.end(chunk({ content: '已完成舞台强度与速度的并发合并验收。' }) + chunk({}, 'stop') + 'data: [DONE]\n\n');
+    return true;
+  }
+
   const server = req.socket.server;
   const records = outcomes.get(server) ?? [];
   outcomes.set(server, records);
   const row = { mode, finished: false, closed: false };
   records.push(row);
-  const chunk = (delta, finish_reason = null) =>
-    'data: ' + JSON.stringify({ choices: [{ delta, finish_reason }] }) + '\n\n';
+
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
   res.write(chunk({ reasoning_content: '已收到持续流 ' + mode }));
-  res.write(chunk({ content: '正在核对舞台参数。\n' }));
   const timer = setTimeout(
     () => {
-      const actions = [{ tool: 'set_stage_params', args: { intensity: 0.6, speed: 1.35 } }];
-      const fence = String.fromCharCode(96).repeat(3);
-      const body =
-        fence +
-        'director-actions\n' +
-        JSON.stringify({ actions, versionSummary: '并发合并验收' }) +
-        '\n' +
-        fence +
-        '\n';
       row.finished = true;
-      res.end(chunk({ content: body }) + chunk({}, 'stop') + 'data: [DONE]\n\n');
+      res.end(
+        chunk({
+          tool_calls: [
+            {
+              index: 0,
+              id: 'race-call-' + ++raceCallSeq,
+              type: 'function',
+              function: {
+                name: 'set_stage_params',
+                arguments: JSON.stringify({ intensity: 0.6, speed: 1.35 }),
+              },
+            },
+          ],
+        }) +
+          chunk({}, 'tool_calls') +
+          'data: [DONE]\n\n'
+      );
     },
     mode === '手调' ? 3500 : 15000
   );

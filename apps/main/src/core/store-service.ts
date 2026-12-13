@@ -1,7 +1,7 @@
 import Store from 'electron-store';
 import type { ThemeAccent, ThemeMode, UpdatePreferences } from '@prismreel/shared';
 
-import type { PersistentStore } from '@/types';
+import type { PersistentStore, StoredWebSearchConfig } from '@/types';
 
 /**
  * electron-store 单例，非敏感用户偏好保存在应用 userData 下的 config.json。
@@ -40,6 +40,11 @@ const EXPORT_DIR_STORE_KEY = 'exportDirectory';
  * 应用本地更新偏好配置键名（仅保存非敏感布尔开关、镜像前缀与冷却时间戳）
  */
 const UPDATE_PREFS_STORE_KEY = 'updatePreferences';
+
+/**
+ * AI 导演联网搜索配置键名（API Key 仅保存 safeStorage 加密后的密文与脱敏掩码）
+ */
+const WEB_SEARCH_CONFIG_STORE_KEY = 'webSearchConfig';
 
 /**
  * 读取主题偏好原值，交由主题服务判断缺失或旧数据是否可用。
@@ -95,4 +100,16 @@ export const readUpdatePreferences = (): unknown => store.get(UPDATE_PREFS_STORE
  */
 export const persistUpdatePreferences = (preferences: UpdatePreferences): void => {
   store.set(UPDATE_PREFS_STORE_KEY, preferences);
+};
+
+/**
+ * 读取已持久化的联网搜索配置原值，由联网搜索服务负责字段校验与密钥安全解密
+ */
+export const readWebSearchConfig = (): unknown => store.get(WEB_SEARCH_CONFIG_STORE_KEY);
+
+/**
+ * 持久化规范化后的联网搜索配置（敏感密钥须先由主进程 safeStorage 加密）
+ */
+export const persistWebSearchConfig = (config: StoredWebSearchConfig): void => {
+  store.set(WEB_SEARCH_CONFIG_STORE_KEY, config);
 };

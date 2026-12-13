@@ -1,5 +1,13 @@
 # PrismReel — 开发与架构指南
 
+## 必读 · 产品与架构核心思想
+
+**开始开发、修复或评审前，先读 [PrismReel 核心思想](./docs/core-principles.md)。这份原则适用于所有工坊和后续扩展。**
+
+在通用 Agent 上叠加专业能力。让模型理解意图、决定如何组合工具，让工坊提供真实状态和可执行的操作，让宿主守住安全与数据完整性。验收时看用户最终得到的作品。
+
+遇到新需求或失败样例，先检查上下文、工具表达能力、执行反馈和实际结果。禁止按测试提示词写特例、用关键词强制套模板或用固定意图表单替代模型决策。评审时要问 **用户提出一个开发者从未预设过的组合需求，现有能力能否支持它？**
+
 ## 1. 技术栈基线
 
 | 领域       | 选型                                                                  | 备注                             |
@@ -103,4 +111,4 @@ node apps/main/tests/smoke/packaged-app.mjs
 
 ## 6. 维护文档
 
-[技术栈与进程拓扑](./docs/tech-stack.md) · [视觉与交互](./docs/design.md) · [导演协议](./docs/director.md) · [持久化与模型配置](./docs/storage-and-models.md) · [FFmpeg 分发](./docs/ffmpeg.md) · [发布流程](./docs/publish.md)
+[核心思想](./docs/core-principles.md) · [技术栈与进程拓扑](./docs/tech-stack.md) · [视觉与交互](./docs/design.md) · [导演协议](./docs/director.md) · [持久化与模型配置](./docs/storage-and-models.md) · [FFmpeg 分发](./docs/ffmpeg.md) · [发布流程](./docs/publish.md)

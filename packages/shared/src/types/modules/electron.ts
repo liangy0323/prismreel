@@ -4,6 +4,7 @@ import type { MusicAssetsAPI } from './music-assets';
 import type { IPC_CHANNELS } from '../../constants/modules/ipc';
 import type { ThemeAccent, ThemeMode } from './theme';
 import type { UpdateAPI } from './update';
+import type { WebSearchAPI } from './web-search';
 
 /**
  * 窗口 IPC 通道。get-state 读取状态，minimize 最小化，maximize 切换最大化，toggle-always-on-top 切换置顶，
@@ -74,6 +75,11 @@ export type UpdateChannel =
   | 'update:verify-local-file';
 
 /**
+ * AI 导演联网搜索配置与连通测试 IPC 通道。
+ */
+export type WebSearchChannel = 'web-search:get-settings' | 'web-search:save-settings' | 'web-search:test';
+
+/**
  * 全量 IPC 通信通道联合类型
  */
 export type IpcChannel =
@@ -84,6 +90,7 @@ export type IpcChannel =
   | AgentChannel
   | ModelChannel
   | UpdateChannel
+  | WebSearchChannel
   | Extract<(typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS], `music:${string}` | `music-visual:${string}`>;
 
 /**
@@ -654,4 +661,9 @@ export interface IpcBridge {
    * 本地受控应用更新控制与状态订阅接口
    */
   update: UpdateAPI;
+
+  /**
+   * AI 导演联网搜索配置与连通性测试接口
+   */
+  webSearch: WebSearchAPI;
 }

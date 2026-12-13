@@ -4,7 +4,7 @@
     <div v-if="props.showStoryboard" class="stage-timeline__ribbon" role="region" aria-label="整曲情绪分镜条">
       <span class="stage-timeline__ribbon-tag">
         <base-icon icon="Clapperboard" :size="12" aria-hidden="true" />
-        <span>情绪分镜</span>
+        <span>{{ props.storyboardLoop ? '循环分镜' : '情绪分镜' }}</span>
       </span>
 
       <div class="stage-timeline__ribbon-track">
@@ -170,6 +170,11 @@ interface Props {
   showStoryboard: boolean;
 
   /**
+   * 分镜序列是否开启周期循环
+   */
+  storyboardLoop?: boolean;
+
+  /**
    * 整曲分镜段落列表
    */
   storyboardSections: readonly MusicStoryboardSection[];
@@ -223,8 +228,19 @@ const trimEndPct = computed(() => Math.min(100, Math.max(0, (props.trim.endSec /
 
 const isTrimmed = computed(() => props.trim.startSec > 0.15 || props.trim.endSec < safeDuration.value - 0.15);
 
-const ribbonPct = computed(() =>
-  Math.min(
+const ribbonPct = computed(() => {
+  const sections = props.storyboardSections;
+  if (props.storyboardLoop && sections.length) {
+    const start = sections[0]!.startSec;
+    const end = sections[sections.length - 1]!.endSec;
+    const span = end - start;
+    if (span > 0.05) {
+      const offset = Math.max(0, props.currentTimeSec - start);
+      const local = offset % span;
+      return Math.min(100, Math.max(0, (local / span) * 100));
+    }
+  }
+  return Math.min(
     100,
     Math.max(
       0,
@@ -232,8 +248,8 @@ const ribbonPct = computed(() =>
         Math.max(0.001, (props.trim.endSec || safeDuration.value) - props.trim.startSec)) *
         100
     )
-  )
-);
+  );
+});
 const trimBadgeLabel = computed(() => {
   const len = Math.max(1, Math.round(clipDuration.value));
   return isTrimmed.value

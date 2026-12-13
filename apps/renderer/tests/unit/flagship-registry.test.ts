@@ -1,7 +1,8 @@
 import { expect, it } from '@rstest/core';
 import { MUSIC_VISUAL_FLAGSHIPS, MUSIC_VISUAL_FLAGSHIP_SHADER_IDS } from '@prismreel/shared';
+
 import { createInspirationStage } from '../../src/data/music-inspirations';
-import { reviewStageActions } from '../../src/views/music-visual/domain/action-executor';
+import { createMusicToolExecutor } from '../../src/views/music-visual/domain/music-tool-executor';
 import { toVisualScene } from '../../src/views/music-visual/domain/scene-reducer';
 
 it('每席灵感的卡片、色板和导演工具选择映射到同一个旗舰', async () => {
@@ -12,31 +13,41 @@ it('每席灵感的卡片、色板和导演工具选择映射到同一个旗舰'
     expect(toVisualScene(stage).shaderId).toBe(shaderId);
     expect(stage.palette).toEqual(info.palette);
     expect(Object.values(stage.palette).every((hex) => /^#[a-f\d]{6}$/i.test(hex))).toBe(true);
-    const result = await reviewStageActions(
-      { replyText: '', actions: [{ tool: 'set_shader', args: { shaderId } }] },
-      initial,
-      { shader: () => ({ ok: true }), scene: async () => ({ ok: true }) }
-    );
-    expect(result.diagnostics).toEqual([]);
-    expect(result.draft.shaderId).toBe(stage.shaderId);
-    expect(result.draft.palette).toEqual(stage.palette);
+    const executor = createMusicToolExecutor({
+      base: initial,
+      images: [],
+      context: {},
+      compile: { shader: () => ({ ok: true }), scene: async () => ({ ok: true }) },
+      signal: new AbortController().signal,
+    });
+    const [result] = await executor.execute([
+      { callId: crypto.randomUUID(), tool: 'set_builtin_stage', args: { shaderId } },
+    ]);
+    expect(result?.ok).toBe(true);
+    expect(executor.draft.shaderId).toBe(stage.shaderId);
+    expect(executor.draft.palette).toEqual(stage.palette);
   }
   expect(() => createInspirationStage('missing', '未知')).toThrow();
 });
 
-it('星夜钢琴和夏日列车取代旧灵感，已保存的舞台仍可按原编号渲染', async () => {
+it('星夜钢琴和夏日列车取代旧灵感，已保存的存量舞台仍可按原编号渲染且不向导演开放废弃编号', async () => {
   const stage = createInspirationStage('demo-starry-piano', '3D 星夜钢琴');
   expect(stage.shaderId).toBe('starry-piano-3d');
   expect(createInspirationStage('demo-summer-train', '夏日列车').shaderId).toBe('summer-train');
   for (const shaderId of ['prism-wave-3d', 'moon-tide'] as const) {
     expect(() => createInspirationStage(MUSIC_VISUAL_FLAGSHIPS[shaderId].demoId, '旧场景')).toThrow();
     expect(toVisualScene({ ...stage, shaderId }).shaderId).toBe(shaderId);
-    const result = await reviewStageActions(
-      { replyText: '', actions: [{ tool: 'set_shader', args: { shaderId } }] },
-      stage,
-      { shader: () => ({ ok: true }), scene: async () => ({ ok: true }) }
-    );
-    expect(result.diagnostics).toHaveLength(1);
-    expect(result.draft.shaderId).toBe(stage.shaderId);
+    const executor = createMusicToolExecutor({
+      base: stage,
+      images: [],
+      context: {},
+      compile: { shader: () => ({ ok: true }), scene: async () => ({ ok: true }) },
+      signal: new AbortController().signal,
+    });
+    const [result] = await executor.execute([
+      { callId: crypto.randomUUID(), tool: 'set_builtin_stage', args: { shaderId } },
+    ]);
+    expect(result?.ok).toBe(false);
+    expect(executor.draft.shaderId).toBe(stage.shaderId);
   }
 });

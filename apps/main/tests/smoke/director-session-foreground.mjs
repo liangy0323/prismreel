@@ -11,7 +11,6 @@ export async function verifyForeground({
   image,
   audio,
   inspiration,
-  legacy,
   renderBackdrop,
   blackSource,
 }) {
@@ -220,7 +219,7 @@ export async function verifyForeground({
       });
     }
     // 不复用固定说法，验证同一条指令涉及多个对象、后续省略主语和只读问答的情况。
-    if (inspiration || legacy) return rows;
+    if (inspiration) return rows;
     const followups = [
       '把歌名和底下那排计时都藏起来，保留原图和光效。',
       '把歌名加回来，底下那排还是别显示。顺便把叠加光效强度调到 15%。',

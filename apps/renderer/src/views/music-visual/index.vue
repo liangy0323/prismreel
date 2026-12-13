@@ -253,6 +253,7 @@
         :waveform-peaks="waveformPeaks"
         :waveform-status="waveformStatus"
         :show-storyboard="showStoryboard"
+        :storyboard-loop="Boolean(stageParams.storyboard?.loop)"
         :storyboard-sections="storyboardSections"
         :active-section-id="activeSection?.id ?? null"
         @toggle-play="handleTogglePlay"
@@ -281,7 +282,7 @@ import { resolveEffectivePlaybackRate, resolveExportedClipDurationSec } from '@/
 import { useExportTasksStore } from '@/stores';
 import { createSilentAudioFrame } from '@/engine/audio/silent-frame';
 import { resolveEffectiveClipBounds } from '@/engine/audio/clip-bounds';
-import { buildRuleBasedStoryboard } from '@/engine/storyboard/storyboard-engine';
+import { buildRuleBasedStoryboard, resolveStoryboardTiming } from '@/engine/storyboard/storyboard-engine';
 import { detectAudioSections } from '@/engine/audio/song-segmenter';
 import ExportDialog from '@/components/business/export-dialog/index.vue';
 import { getElectronApi } from '@/utils';
@@ -297,6 +298,7 @@ import TrimPopover from './components/trim-popover.vue';
 import { useMusicEngine } from './composables/use-music-engine';
 import { useMusicCover } from './composables/use-music-cover';
 import { useMusicDirector } from './composables/use-music-director';
+import { builtinStageLabel, formatAssetDisplayName } from './domain/music-stage-controls';
 import { changeAudioFx, changePostFx, reduceStage, toVisualScene } from './domain/scene-reducer';
 import { findLyricIndex } from './data/lyrics';
 import { AUDIO_FX_PRESETS, formatTimecode, resolveDefaultPalette } from './data/preview';
@@ -386,13 +388,29 @@ const { player, trim, isPlaying, isMuted, currentTimeSec, handleSeek, handleTogg
 const showStoryboard = computed(() => Boolean(stageParams.value.storyboard?.enabled));
 const storyboardSections = computed<MusicStoryboardSection[]>(() => {
   const { storyboard, palette } = stageParams.value;
-  return (storyboard?.sections ?? []).map((section) => ({
-    ...section,
-    kind: section.kind === 'pre-chorus' ? 'verse' : section.kind,
-    shortLabel: section.label,
-    visualStyle: section.scenePatch.shaderId ?? '延续当前舞台',
-    color: section.scenePatch.palette?.accent ?? palette.accent,
-  }));
+  const imageAssets = storyboard?.imageAssets ?? [];
+  return (storyboard?.sections ?? []).map((section) => {
+    const imgId = section.scenePatch.backgroundImagePatch?.assetId;
+    const imgName = imgId
+      ? formatAssetDisplayName(
+          imageAssets.find((item) => item.assetId === imgId)?.fileName ||
+            assetSummaries.value.find((item) => item.assetId === imgId)?.fileName,
+          section.label || imgId
+        )
+      : undefined;
+    const visualStyle = imgName
+      ? '图片 · ' + imgName
+      : section.scenePatch.shaderId && section.scenePatch.shaderId !== 'image-backdrop'
+        ? builtinStageLabel(section.scenePatch.shaderId)
+        : '延续当前舞台';
+    return {
+      ...section,
+      kind: section.kind === 'pre-chorus' ? 'verse' : section.kind,
+      shortLabel: section.label,
+      visualStyle,
+      color: section.scenePatch.palette?.accent ?? palette.accent,
+    };
+  });
 });
 
 /* ==================== 高清 MP4 导出状态机 ==================== */
@@ -412,12 +430,10 @@ const safeAreaOptions: readonly SegmentedOption<MusicSafeAreaPreset>[] = [
 ];
 
 const activeSection = computed<MusicStoryboardSection | null>(() => {
-  const t = currentTimeSec.value;
-  return (
-    storyboardSections.value.find((sec) => t >= sec.startSec && t < sec.endSec) ??
-    storyboardSections.value.at(-1) ??
-    null
-  );
+  const list = storyboardSections.value;
+  if (!list.length) return null;
+  const { activeIndex } = resolveStoryboardTiming(stageParams.value.storyboard, currentTimeSec.value);
+  return activeIndex >= 0 ? (list[activeIndex] ?? null) : null;
 });
 
 const activeLyricIndex = computed(() =>
@@ -663,7 +679,6 @@ const {
 );
 const director = useMusicDirector({
   projectId: props.session.id,
-  original: Boolean(props.session.prompt.trim()),
   flushEdits,
   prepareContext: prepareDirectorContext,
   resolveImage,
@@ -671,7 +686,9 @@ const director = useMusicDirector({
   compile: { ...engine.compile, imageAsset: resolveBackgroundAsset },
   context: () => {
     const track = player.track;
+    const clipEnd = trim.value.endSec || track?.durationSec || audioDurationSec.value;
     return {
+      trimRange: [trim.value.startSec, clipEnd],
       audio: hasLocalAudio.value
         ? {
             title: audioName.value,
@@ -680,7 +697,7 @@ const director = useMusicDirector({
             sections: track ? detectAudioSections(track, trim.value, lyrics.value) : [],
           }
         : null,
-      lyrics: { lineCount: lyrics.value.length },
+      lyrics: { lineCount: lyrics.value.length, lines: lyrics.value },
       imageAssets: assetSummaries.value.map(({ assetId, fileName, width, height }) => ({
         assetId,
         fileName,

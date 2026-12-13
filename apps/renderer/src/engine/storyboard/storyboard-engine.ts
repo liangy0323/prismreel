@@ -23,6 +23,7 @@ export const resolveStoryboardConfig = (raw?: Partial<MusicVisualStoryboard> | n
 
   return {
     enabled: raw.enabled === true && raw.sections.length > 0,
+    ...(raw.loop === true ? { loop: true } : {}),
     ...(raw.summary ? { summary: raw.summary } : {}),
     ...(raw.mode ? { mode: raw.mode } : {}),
     ...(raw.customShaders ? { customShaders: { ...raw.customShaders } } : {}),
@@ -45,8 +46,8 @@ export const resolveStoryboardConfig = (raw?: Partial<MusicVisualStoryboard> | n
 /**
  * 将单个分镜段落的增量补丁安全合并到基础舞台场景上（保留用户画幅、安全区、水印、智能封面与歌词偏移）
  *
- * @param baseScene 项目基准场景配置
- * @param patch 目标分镜段落的增量视觉覆写
+ * 段落显式声明 `shaderId`（非 image-backdrop）时优先切换至该舞台；
+ * 段落显式声明 `backgroundImagePatch.assetId` 时严格绑定该受控图片，支持图片段与内置舞台自由混编。
  */
 export const applySectionPatchToScene = (
   baseScene: MusicVisualScene,
@@ -55,17 +56,40 @@ export const applySectionPatchToScene = (
 ): MusicVisualScene => {
   const baseImage = baseScene.backgroundImage;
   const camera = patch.backgroundImagePatch;
-  const image = storyboard?.imageAssets?.find((item) => item.assetId === camera?.assetId) ?? baseImage;
-  const keepImage = (baseScene.shaderId === 'image-backdrop' || storyboard?.mode === 'image-cinema') && Boolean(image);
+  const explicitImageId = camera?.assetId;
+  const explicitNonImageShader = patch.shaderId && patch.shaderId !== 'image-backdrop' ? patch.shaderId : undefined;
+
+  const resolvedImage = explicitImageId
+    ? (storyboard?.imageAssets?.find((item) => item.assetId === explicitImageId) ??
+      (baseImage?.assetId === explicitImageId ? baseImage : undefined))
+    : baseImage;
+
+  const wantsImage =
+    !explicitNonImageShader &&
+    (Boolean(explicitImageId) ||
+      patch.shaderId === 'image-backdrop' ||
+      baseScene.shaderId === 'image-backdrop' ||
+      storyboard?.mode === 'image-cinema') &&
+    Boolean(resolvedImage);
+
   const customSource =
     (patch.customShaderKey && storyboard?.customShaders?.[patch.customShaderKey]) ||
     (baseScene.shaderId === 'custom' ? baseScene.customFragmentShader : undefined);
-  const overlay = keepImage && image?.overlayOpacity ? baseScene.customFragmentShader : undefined;
-  const requestedShader: MusicVisualShaderId = keepImage ? 'image-backdrop' : (patch.shaderId ?? baseScene.shaderId);
+
+  const mergedImage =
+    wantsImage && resolvedImage
+      ? camera
+        ? { ...resolvedImage, ...camera, assetId: resolvedImage.assetId }
+        : resolvedImage
+      : undefined;
+
+  const overlayOpacity = mergedImage?.overlayOpacity ?? baseImage?.overlayOpacity ?? 0;
+  const overlay = wantsImage && overlayOpacity > 0 ? baseScene.customFragmentShader : undefined;
+  const requestedShader: MusicVisualShaderId = wantsImage ? 'image-backdrop' : (patch.shaderId ?? baseScene.shaderId);
   const threeScene = storyboard?.custom3dScene ?? baseScene.custom3dScene;
   const nextShaderId =
     (requestedShader === 'custom' && !customSource) ||
-    (requestedShader === 'image-backdrop' && !image) ||
+    (requestedShader === 'image-backdrop' && !mergedImage) ||
     (requestedShader === 'custom-3d' && !threeScene)
       ? 'prism-aurora'
       : requestedShader;
@@ -101,9 +125,13 @@ export const applySectionPatchToScene = (
     delete merged.custom3dScene;
     delete merged.camera3dPatch;
   }
-  if (nextShaderId === 'image-backdrop' && image) {
-    // 单图舞台的构图由用户控制，多图分镜仍可分别设置镜头。
-    merged.backgroundImage = camera?.assetId ? { ...image, ...camera, assetId: image.assetId } : image;
+  if (nextShaderId === 'image-backdrop' && mergedImage) {
+    merged.backgroundImage =
+      overlay && mergedImage.overlayOpacity === undefined
+        ? { ...mergedImage, overlayOpacity, overlayBlendMode: baseImage?.overlayBlendMode ?? 'screen' }
+        : mergedImage;
+  } else {
+    delete merged.backgroundImage;
   }
 
   return merged;
@@ -111,9 +139,6 @@ export const applySectionPatchToScene = (
 
 /**
  * 离线能量节拍导演：在未配置本地大模型或离线状态下，根据歌曲自动切分段落一键编排富有电影起承转合的整曲 MV 分镜剧本
- *
- * @param baseScene 项目当前基础场景
- * @param detectedSections 由离线分析器切分出的歌曲情绪结构段
  */
 export const buildRuleBasedStoryboard = (
   baseScene: MusicVisualScene,
@@ -151,7 +176,6 @@ export const buildRuleBasedStoryboard = (
           shaderId: baseBuiltin,
           palette: { ...baseScene.palette },
           foregroundMode: baseScene.foregroundMode,
-
           intensity: 0.78,
           speed: 0.78,
           postFxPreset: 'cinema',
@@ -163,7 +187,6 @@ export const buildRuleBasedStoryboard = (
           shaderId: preChorusShader,
           palette: pickPalette(),
           foregroundMode: 'sound-rail',
-
           intensity: 1.18,
           speed: 1.12,
           postFxPreset: 'cinema',
@@ -175,7 +198,6 @@ export const buildRuleBasedStoryboard = (
           shaderId: chorusShader,
           palette: pickPalette(),
           foregroundMode: 'minimal-cinema',
-
           intensity: 1.45,
           speed: 1.28,
           postFxPreset: 'live-punch',
@@ -187,7 +209,6 @@ export const buildRuleBasedStoryboard = (
           shaderId: bridgeShader,
           palette: pickPalette(),
           foregroundMode: 'vinyl-disc',
-
           intensity: 0.88,
           speed: 0.84,
           postFxPreset: 'cinema',
@@ -199,7 +220,6 @@ export const buildRuleBasedStoryboard = (
           shaderId: baseBuiltin,
           palette: { ...baseScene.palette },
           foregroundMode: baseScene.foregroundMode,
-
           intensity: 0.72,
           speed: 0.72,
           postFxPreset: 'cinema',
@@ -211,7 +231,6 @@ export const buildRuleBasedStoryboard = (
           shaderId: verseShader,
           palette: pickPalette(),
           foregroundMode: baseScene.foregroundMode,
-
           intensity: 1.02,
           speed: 0.96,
           postFxPreset: 'cinema',
@@ -255,13 +274,47 @@ export const buildRuleBasedStoryboard = (
 };
 
 /**
- * 确定性分镜时间轴求值器：给定任意曲目时刻 `timeSec`，零帧间状态推导当前段落场景与跨段双着色器转场参数
+ * 确定性时间轴定位辅助：支持单次播放（超出末段停在末段）与周期循环（按周期取模并保留循环圈次）。
+ * 供实时预览、时间轴分段条高亮、拖拽 Seek 与离线导出共用同一套坐标规则。
+ */
+export const resolveStoryboardTiming = (
+  storyboard: Pick<MusicVisualStoryboard, 'enabled' | 'loop' | 'sections'> | null | undefined,
+  timeSec: number
+): { activeIndex: number; localTime: number; cycleIndex: number } => {
+  if (!storyboard?.enabled || storyboard.sections.length === 0) {
+    return { activeIndex: -1, localTime: 0, cycleIndex: 0 };
+  }
+  const sections = storyboard.sections;
+  const safeTime = Number.isFinite(timeSec) ? timeSec : 0;
+  const baseStart = sections[0]!.startSec;
+  const cycleEnd = sections[sections.length - 1]!.endSec;
+  const cycleDuration = cycleEnd - baseStart;
+
+  let cycleIndex = 0;
+  let localTime = safeTime;
+  if (storyboard.loop === true && cycleDuration > 0.05 && safeTime >= baseStart) {
+    const offset = safeTime - baseStart;
+    cycleIndex = Math.floor(offset / cycleDuration);
+    localTime = baseStart + (offset - cycleIndex * cycleDuration);
+  }
+
+  let activeIndex = 0;
+  for (let i = 0; i < sections.length; i += 1) {
+    if (localTime >= sections[i]!.startSec - 0.0001) {
+      activeIndex = i;
+    } else {
+      break;
+    }
+  }
+  return { activeIndex, localTime, cycleIndex };
+};
+
+/**
+ * 确定性分镜时间轴求值器：给定任意曲目时刻 `timeSec`，零帧间状态推导当前段落场景与跨段双着色器转场参数。
  *
- * 严格遵循 `renderAt(t)` 确定性原则：在相同 `(timeSec, audioFrame, baseScene)` 输入下，实时预览、任意拖动跳转与离线导出得到一致的段落场景与转场权重
- * （注：实时播放态为提升微动态响应会按 55% 权重融合实时 `AnalyserNode` 频谱，离线导出则使用确定性离线 PCM 分析频谱）。
- *
- * @param baseScene 项目基准场景配置（含可选 `storyboard`）
- * @param timeSec 当前曲目时刻（秒）
+ * 当 `storyboard.loop === true` 时：
+ * - 首圈首段直接显示，不触发入场转场；
+ * - 后续周期的首段自动执行由末段到首段的平滑转场，形成无缝循环。
  */
 export const evaluateStoryboardAtTime = (
   baseScene: MusicVisualScene,
@@ -279,30 +332,24 @@ export const evaluateStoryboardAtTime = (
   }
 
   const sections = storyboard.sections;
-  const safeTime = Number.isFinite(timeSec) ? timeSec : 0;
-
-  // 定位当前时刻命中的分镜段（边界外安全夹紧到首段或末段）
-  let activeIndex = 0;
-  for (let i = 0; i < sections.length; i += 1) {
-    if (safeTime >= sections[i]!.startSec - 0.0001) {
-      activeIndex = i;
-    } else {
-      break;
-    }
-  }
-
+  const { activeIndex, localTime, cycleIndex } = resolveStoryboardTiming(storyboard, timeSec);
   const activeSection = sections[activeIndex]!;
   const activeScene = preparedSections?.[activeIndex] ?? applySectionPatchToScene(baseScene, activeSection.scenePatch);
 
-  // 当处于新段落入段转场窗口内，驱动 2-Pass FBO 双着色器平滑溶解 / 强拍闪切 / 推拉穿梭转场
-  if (activeIndex > 0) {
-    const elapsedInSection = safeTime - activeSection.startSec;
+  const prevIndex =
+    activeIndex > 0
+      ? activeIndex - 1
+      : storyboard.loop === true && cycleIndex > 0 && sections.length > 1
+        ? sections.length - 1
+        : -1;
+
+  if (prevIndex >= 0) {
+    const elapsedInSection = localTime - activeSection.startSec;
     const sectionSpan = Math.max(0.5, activeSection.endSec - activeSection.startSec);
     const effectiveTransSec = Math.min(activeSection.transitionSec, sectionSpan * 0.45);
     if (elapsedInSection >= 0 && elapsedInSection < effectiveTransSec && effectiveTransSec > 0.05) {
-      const prevSection = sections[activeIndex - 1]!;
-      const fromScene =
-        preparedSections?.[activeIndex - 1] ?? applySectionPatchToScene(baseScene, prevSection.scenePatch);
+      const prevSection = sections[prevIndex]!;
+      const fromScene = preparedSections?.[prevIndex] ?? applySectionPatchToScene(baseScene, prevSection.scenePatch);
       const progress = Math.min(1, Math.max(0, elapsedInSection / effectiveTransSec));
       return {
         activeScene,

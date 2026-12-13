@@ -1,10 +1,11 @@
 import type { DirectorActionTraceItem, DirectorSessionCall, DirectorToolResult } from '@prismreel/shared';
+
 import type { DirectorSetup, MusicImageBinding, StageCompile } from './director';
 import type { EditorDirectorMessage, MusicStageParams } from './editor';
 import type { ResolveImage } from './studio';
 
 /**
- * 模型结束后的候选结果。仅在工程写入队列中合并并确定是否生成版本。
+ * 模型完整结束后的候选结果。仅在工程写入队列中合并并确定是否生成版本。
  */
 export interface MusicToolRound {
   /**
@@ -26,14 +27,6 @@ export interface MusicToolRound {
  */
 export interface MusicToolSetup {
   /**
-   * 只有灵感工程可选用内置舞台，原创工程始终关闭。
-   */
-  allowPresets?: boolean;
-  /**
-   * 仅用于核对首次构图引用的用户原话。
-   */
-  prompt?: string;
-  /**
    * 本轮开始时的舞台，重试时继续使用同一构图基线。
    */
   base: MusicStageParams;
@@ -46,7 +39,7 @@ export interface MusicToolSetup {
    */
   context: ReturnType<DirectorSetup['context']>;
   /**
-   * 宿主提供的图片绑定与着色器编译接口。
+   * 宿主提供的图片绑定与着色器/三维试绘接口。
    */
   compile: StageCompile;
   /**
@@ -60,11 +53,11 @@ export interface MusicToolSetup {
 }
 
 /**
- * 一轮会话共享的草稿与执行轨迹，提交仍由工程写入队列负责。
+ * 一轮会话共享的草稿与执行轨迹，提交由工程写入队列负责。
  */
 export interface MusicToolExecutor {
   /**
-   * 发往模型的精简实况，不包含工程路径和运行期图片地址。
+   * 发往模型的脱敏实况，不包含工程路径和运行期图片地址。
    */
   readonly context: Record<string, unknown>;
   /**
@@ -76,11 +69,11 @@ export interface MusicToolExecutor {
    */
   readonly trace: DirectorActionTraceItem[];
   /**
-   * 草稿有可交付修改，且未违反用户本轮手选的素材用途。
+   * 草稿存在可交付修改且符合全部客观安全底线。
    */
   readonly canCommit: boolean;
   /**
-   * 同一组按模型声明顺序执行，逐项返回结果。
+   * 同一组调用按序执行，单项报错不连坐跳过后续调用。
    */
   execute: (calls: readonly DirectorSessionCall[]) => Promise<DirectorToolResult[]>;
 }

@@ -1,5 +1,4 @@
 import type { DirectorActionTraceItem } from './director';
-import type { MusicImageInput } from './music-edit';
 import type { AspectRatio, Custom3DCameraPatch, Custom3DSceneSpec } from './scene';
 import type {
   AudioTrimRange,
@@ -9,6 +8,7 @@ import type {
   MusicCoverStyle,
   MusicCoverAnchor,
   MusicForegroundVisibility,
+  MusicImageInput,
   MusicPostFxConfig,
   MusicVisualBackgroundImage,
   MusicVisualShaderId,
@@ -253,11 +253,6 @@ export interface MusicStageParams {
    */
   cover: MusicStageCover;
 }
-
-/**
- * 区分提示词原创、原创续改和灵感作品编辑。
- */
-export type MusicVisualIntent = 'create' | 'edit-original' | 'edit-inspiration';
 
 /**
  * 新建工程时由起手页或灵感卡提供的元数据。

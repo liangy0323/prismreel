@@ -12,8 +12,160 @@ import type {
   WireProtocol,
 } from '@/types';
 
+const MAX_CALL_CHARS = 512_000;
+const MAX_BATCH_CALLS = 24;
+
+const record = (value: unknown): Record<string, unknown> => (isPlainRecord(value) ? value : {});
+const string = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
+const tokens = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+
+const parseToolArgumentsObject = (raw: string): Record<string, unknown> => {
+  try {
+    const parsed: unknown = JSON.parse(raw.trim() || '{}');
+    return isPlainRecord(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
+const toOpenAiMessages = (messages: readonly ChatWireMessage[]): Record<string, unknown>[] =>
+  messages.map((message) => {
+    if (message.role === 'tool') {
+      return { role: 'tool', tool_call_id: message.tool_call_id, content: message.content };
+    }
+    if (message.role === 'assistant') {
+      const payload: Record<string, unknown> = { role: 'assistant', content: message.content };
+      if ('reasoning_content' in message && message.reasoning_content !== undefined) {
+        payload.reasoning_content = message.reasoning_content;
+      }
+      if ('tool_calls' in message && message.tool_calls?.length) {
+        payload.tool_calls = message.tool_calls;
+      }
+      return payload;
+    }
+    return { role: message.role, content: message.content };
+  });
+
+const toAnthropicPayload = (
+  messages: readonly ChatWireMessage[]
+): { system?: string; messages: Record<string, unknown>[] } => {
+  const systemParts: string[] = [];
+  const encoded: Record<string, unknown>[] = [];
+  for (const message of messages) {
+    if (message.role === 'system') {
+      if (message.content) systemParts.push(message.content);
+      continue;
+    }
+    if (message.role === 'tool') {
+      const block: Record<string, unknown> = {
+        type: 'tool_result',
+        tool_use_id: message.tool_call_id,
+        content: message.content,
+        ...(message.isError ? { is_error: true } : {}),
+      };
+      const prev = encoded.at(-1);
+      if (prev && prev.role === 'user' && Array.isArray(prev.content)) {
+        (prev.content as Record<string, unknown>[]).push(block);
+      } else {
+        encoded.push({ role: 'user', content: [block] });
+      }
+      continue;
+    }
+    if (message.role === 'assistant' && 'tool_calls' in message && message.tool_calls?.length) {
+      const content: Record<string, unknown>[] = [];
+      if (message.content) content.push({ type: 'text', text: message.content });
+      for (const call of message.tool_calls) {
+        content.push({
+          type: 'tool_use',
+          id: call.id,
+          name: call.function.name,
+          input: parseToolArgumentsObject(call.function.arguments),
+        });
+      }
+      encoded.push({ role: 'assistant', content });
+      continue;
+    }
+    if (message.role === 'user') {
+      const prev = encoded.at(-1);
+      if (prev && prev.role === 'user' && Array.isArray(prev.content)) {
+        (prev.content as Record<string, unknown>[]).push({ type: 'text', text: message.content });
+      } else {
+        encoded.push({ role: 'user', content: message.content });
+      }
+      continue;
+    }
+    encoded.push({ role: 'assistant', content: message.content ?? '' });
+  }
+  const system = systemParts.join('\n\n');
+  return { ...(system ? { system } : {}), messages: encoded };
+};
+
+const toResponsesPayload = (
+  messages: readonly ChatWireMessage[]
+): { instructions?: string; input: Record<string, unknown>[] } => {
+  const instructionsParts: string[] = [];
+  const input: Record<string, unknown>[] = [];
+  for (const message of messages) {
+    if (message.role === 'system') {
+      if (message.content) instructionsParts.push(message.content);
+      continue;
+    }
+    if (message.role === 'tool') {
+      input.push({
+        type: 'function_call_output',
+        call_id: message.tool_call_id,
+        output: message.content,
+      });
+      continue;
+    }
+    if (message.role === 'assistant') {
+      if (message.content) input.push({ role: 'assistant', content: message.content });
+      if ('tool_calls' in message && message.tool_calls?.length) {
+        for (const call of message.tool_calls) {
+          input.push({
+            type: 'function_call',
+            call_id: call.id,
+            name: call.function.name,
+            arguments: call.function.arguments,
+          });
+        }
+      }
+      continue;
+    }
+    input.push({ role: 'user', content: message.content });
+  }
+  const instructions = instructionsParts.join('\n\n');
+  return { ...(instructions ? { instructions } : {}), input };
+};
+
+const toOllamaMessages = (messages: readonly ChatWireMessage[]): Record<string, unknown>[] =>
+  messages.map((message) => {
+    if (message.role === 'tool') {
+      return {
+        role: 'tool',
+        content: message.content,
+        ...(message.name ? { tool_name: message.name } : {}),
+      };
+    }
+    if (message.role === 'assistant') {
+      const payload: Record<string, unknown> = { role: 'assistant', content: message.content ?? '' };
+      if ('tool_calls' in message && message.tool_calls?.length) {
+        payload.tool_calls = message.tool_calls.map((call) => ({
+          function: {
+            name: call.function.name,
+            arguments: parseToolArgumentsObject(call.function.arguments),
+          },
+        }));
+      }
+      return payload;
+    }
+    return { role: message.role, content: message.content };
+  });
+
 /**
- * 以模型配置选取请求格式。Ollama 根地址和 /api 路径使用原生协议，v1 端点使用兼容协议。
+ * 以模型配置选取请求格式。四种协议均支持标准流式 Tool Calling。
+ * Ollama 根地址和 /api 路径使用原生协议，v1 端点使用 OpenAI 兼容协议。
  */
 export const buildLlmRequest = (
   credentials: ResolvedModelCredentials,
@@ -35,6 +187,7 @@ export const buildLlmRequest = (
       Accept: 'text/event-stream, application/json',
     };
     if (credentials.apiKey) headers.Authorization = 'Bearer ' + credentials.apiKey;
+    const { instructions, input } = toResponsesPayload(messages);
     return {
       protocol: 'responses',
       endpoint,
@@ -43,13 +196,24 @@ export const buildLlmRequest = (
         model: credentials.modelId,
         stream: true,
         store: false,
-        input: messages,
+        ...(instructions ? { instructions } : {}),
+        input,
+        ...(options.tools?.length
+          ? {
+              tools: options.tools.map(({ name, description, parameters }) => ({
+                type: 'function',
+                name,
+                description,
+                parameters,
+              })),
+            }
+          : {}),
         ...(options.maxTokens === undefined ? {} : { max_output_tokens: options.maxTokens }),
         ...(options.temperature === undefined ? {} : { temperature: options.temperature }),
       },
     };
   }
-  const protocol =
+  const protocol: WireProtocol =
     credentials.provider === 'anthropic'
       ? 'anthropic'
       : credentials.provider === 'ollama' && (!basePath || /\/api(?:\/chat)?$/.test(basePath))
@@ -63,49 +227,62 @@ export const buildLlmRequest = (
     'Content-Type': 'application/json',
     Accept: protocol === 'ollama' ? 'application/x-ndjson, application/json' : 'text/event-stream, application/json',
   };
-  const body: Record<string, unknown> = { model: credentials.modelId, stream: true, messages };
+  const body: Record<string, unknown> = { model: credentials.modelId, stream: true };
   if (protocol === 'anthropic') {
     headers['x-api-key'] = credentials.apiKey;
     headers['anthropic-version'] = '2023-06-01';
-    const system = messages
-      .filter(({ role }) => role === 'system')
-      .map(({ content }) => content)
-      .join('\n\n');
+    const { system, messages: encoded } = toAnthropicPayload(messages);
     if (system) body.system = system;
-    body.messages = messages.filter(({ role }) => role !== 'system');
+    body.messages = encoded;
+    if (options.tools?.length) {
+      body.tools = options.tools.map(({ name, description, parameters }) => ({
+        name,
+        description,
+        input_schema: parameters,
+      }));
+    }
     body.max_tokens = options.maxTokens ?? 4096;
     if (options.temperature !== undefined) body.temperature = options.temperature;
+  } else if (protocol === 'ollama') {
+    if (credentials.apiKey) headers.Authorization = 'Bearer ' + credentials.apiKey;
+    body.messages = toOllamaMessages(messages);
+    if (options.tools?.length) {
+      body.tools = options.tools.map((definition) => ({ type: 'function', function: definition }));
+    }
+    if (options.temperature !== undefined || options.maxTokens !== undefined) {
+      body.options = { temperature: options.temperature, num_predict: options.maxTokens };
+    }
   } else {
     if (credentials.apiKey) headers.Authorization = 'Bearer ' + credentials.apiKey;
-    if (protocol === 'ollama') {
-      if (options.temperature !== undefined || options.maxTokens !== undefined) {
-        body.options = { temperature: options.temperature, num_predict: options.maxTokens };
-      }
-    } else {
-      if (options.tools?.length) {
-        body.tools = options.tools.map((definition) => ({ type: 'function', function: definition }));
-      }
-      const isOfficialOpenAi = credentials.provider === 'openai' && endpoint.origin === 'https://api.openai.com';
-      if (options.temperature !== undefined) body.temperature = options.temperature;
-      if (options.maxTokens !== undefined) {
-        body[isOfficialOpenAi ? 'max_completion_tokens' : 'max_tokens'] = options.maxTokens;
-      }
-      if (isOfficialOpenAi) {
-        body.stream_options = { include_usage: true };
-      }
+    body.messages = toOpenAiMessages(messages);
+    if (options.tools?.length) {
+      body.tools = options.tools.map((definition) => ({ type: 'function', function: definition }));
+    }
+    const isOfficialOpenAi = credentials.provider === 'openai' && endpoint.origin === 'https://api.openai.com';
+    if (options.temperature !== undefined) body.temperature = options.temperature;
+    if (options.maxTokens !== undefined) {
+      body[isOfficialOpenAi ? 'max_completion_tokens' : 'max_tokens'] = options.maxTokens;
+    }
+    if (isOfficialOpenAi) {
+      body.stream_options = { include_usage: true };
     }
   }
   return { protocol, endpoint, headers, body };
 };
 
-const record = (value: unknown): Record<string, unknown> => (isPlainRecord(value) ? value : {});
-const string = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
-const tokens = (value: unknown): number | undefined =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+const validateOrderedCalls = (ordered: ChatFunctionCall[]): ChatFunctionCall[] => {
+  const ids = new Set<string>();
+  for (const call of ordered) {
+    if (!call.id.trim() || ids.has(call.id) || call.id.length > 256 || !call.function.name.trim()) {
+      throw new SyntaxError('工具编号或名称无效。');
+    }
+    ids.add(call.id);
+  }
+  return ordered;
+};
 
 /**
- * 按工具索引收集交错的 Chat 分片。只请求一个候选，拒绝混入别的候选和无编号的调用。
- * 在完成帧之前不解析 JSON 参数或触发宿主操作。
+ * 按工具索引收集 OpenAI Chat Completions 分片。在完成帧之前不解析 JSON 参数或触发宿主操作。
  */
 export const createChatCallReader = (): ChatCallReader => {
   const calls = new Map<number, ChatFunctionCall>();
@@ -116,7 +293,7 @@ export const createChatCallReader = (): ChatCallReader => {
     if (value === undefined || value === null) return '';
     if (typeof value !== 'string') throw new SyntaxError('工具分片必须是文本。');
     size += value.length;
-    if (size > 256_000) throw new SyntaxError('工具响应超限。');
+    if (size > MAX_CALL_CHARS) throw new SyntaxError('工具响应超限。');
     return value;
   };
   return {
@@ -135,7 +312,7 @@ export const createChatCallReader = (): ChatCallReader => {
       for (const [position, part] of parts.entries()) {
         const fragment = record(part);
         const index = tokens(fragment.index ?? position);
-        if (index === undefined || index >= 12 || (fragment.type && fragment.type !== 'function')) {
+        if (index === undefined || index >= MAX_BATCH_CALLS || (fragment.type && fragment.type !== 'function')) {
           throw new SyntaxError('工具调用类型或索引无效。');
         }
         const fn = record(fragment.function);
@@ -144,11 +321,10 @@ export const createChatCallReader = (): ChatCallReader => {
           type: 'function',
           function: { name: '', arguments: '' },
         };
-        // 某些兼容网关在参数增量上重复携带完整编号与名称，参数本身始终按原样追加。
         const id = append(fragment.id);
         const name = append(fn.name);
-        if (id !== call.id) call.id += id;
-        if (name !== call.function.name) call.function.name += name;
+        if (id && id !== call.id) call.id += id;
+        if (name && name !== call.function.name) call.function.name += name;
         call.function.arguments += append(fn.arguments);
         calls.set(index, call);
       }
@@ -160,18 +336,212 @@ export const createChatCallReader = (): ChatCallReader => {
     },
     finish() {
       const ordered: ChatFunctionCall[] = [];
-      const ids = new Set<string>();
-      for (let index = 0; index < calls.size; index++) {
+      for (const index of [...calls.keys()].sort((a, b) => a - b)) {
         const call = calls.get(index);
-        if (!call?.id.trim() || ids.has(call.id) || call.id.length > 256 || !call.function.name.trim()) {
-          throw new SyntaxError('工具编号或名称无效。');
-        }
-        ordered.push(call);
-        ids.add(call.id);
+        if (call) ordered.push(call);
       }
-      return { calls: ordered, reasoningContent };
+      return { calls: validateOrderedCalls(ordered), reasoningContent };
     },
   };
+};
+
+const createAnthropicCallReader = (): ChatCallReader => {
+  const blocks = new Map<number, { call: ChatFunctionCall; initialInput?: Record<string, unknown> }>();
+  let size = 0;
+  let seq = 0;
+  const track = (text: string): string => {
+    size += text.length;
+    if (size > MAX_CALL_CHARS) throw new SyntaxError('工具响应超限。');
+    return text;
+  };
+  return {
+    push(raw: unknown): boolean {
+      const event = record(raw);
+      if (event.type === 'content_block_start') {
+        const block = record(event.content_block);
+        if (block.type !== 'tool_use') return false;
+        const index = tokens(event.index ?? seq++) ?? seq;
+        if (blocks.size >= MAX_BATCH_CALLS) throw new SyntaxError('单步工具调用数量超限。');
+        const id = string(block.id) ?? '';
+        const name = string(block.name) ?? '';
+        track(id + name);
+        blocks.set(index, {
+          call: { id, type: 'function', function: { name, arguments: '' } },
+          initialInput: isPlainRecord(block.input) && Object.keys(block.input).length ? block.input : undefined,
+        });
+        return true;
+      }
+      if (event.type === 'content_block_delta') {
+        const delta = record(event.delta);
+        if (delta.type !== 'input_json_delta') return false;
+        const index = tokens(event.index);
+        const entry = index !== undefined ? blocks.get(index) : undefined;
+        if (!entry) throw new SyntaxError('收到未知工具块的参数分片。');
+        if (typeof delta.partial_json === 'string') {
+          entry.call.function.arguments += track(delta.partial_json);
+        }
+        return true;
+      }
+      // 非流式单包 JSON 响应
+      if (Array.isArray(event.content)) {
+        let found = false;
+        for (const item of event.content) {
+          const block = record(item);
+          if (block.type !== 'tool_use') continue;
+          if (blocks.size >= MAX_BATCH_CALLS) throw new SyntaxError('单步工具调用数量超限。');
+          const id = string(block.id) ?? '';
+          const name = string(block.name) ?? '';
+          const args = JSON.stringify(isPlainRecord(block.input) ? block.input : {});
+          track(id + name + args);
+          blocks.set(seq++, {
+            call: { id, type: 'function', function: { name, arguments: args } },
+          });
+          found = true;
+        }
+        return found;
+      }
+      return false;
+    },
+    finish() {
+      const ordered: ChatFunctionCall[] = [];
+      for (const index of [...blocks.keys()].sort((a, b) => a - b)) {
+        const entry = blocks.get(index);
+        if (!entry) continue;
+        if (!entry.call.function.arguments) {
+          entry.call.function.arguments = JSON.stringify(entry.initialInput ?? {});
+        }
+        ordered.push(entry.call);
+      }
+      return { calls: validateOrderedCalls(ordered) };
+    },
+  };
+};
+
+const createResponsesCallReader = (): ChatCallReader => {
+  const order: string[] = [];
+  const calls = new Map<string, ChatFunctionCall>();
+  const indexToKey = new Map<number, string>();
+  let size = 0;
+  let seq = 0;
+  const track = (text: string): string => {
+    size += text.length;
+    if (size > MAX_CALL_CHARS) throw new SyntaxError('工具响应超限。');
+    return text;
+  };
+  const ensure = (key: string, outputIndex?: number): ChatFunctionCall => {
+    let call = calls.get(key);
+    if (!call) {
+      if (calls.size >= MAX_BATCH_CALLS) throw new SyntaxError('单步工具调用数量超限。');
+      call = { id: '', type: 'function', function: { name: '', arguments: '' } };
+      calls.set(key, call);
+      order.push(key);
+    }
+    if (outputIndex !== undefined) indexToKey.set(outputIndex, key);
+    return call;
+  };
+  const ingestItem = (item: Record<string, unknown>, outputIndex?: number, overwriteArgs = false): boolean => {
+    if (item.type !== 'function_call') return false;
+    const key =
+      string(item.id) ??
+      string(item.call_id) ??
+      (outputIndex !== undefined ? (indexToKey.get(outputIndex) ?? 'idx-' + outputIndex) : 'seq-' + ++seq);
+    const call = ensure(key, outputIndex);
+    const callId = string(item.call_id) ?? string(item.id);
+    if (callId) call.id = callId;
+    const name = string(item.name);
+    if (name) call.function.name = name;
+    if (typeof item.arguments === 'string' && (overwriteArgs || !call.function.arguments)) {
+      call.function.arguments = track(item.arguments);
+    }
+    return true;
+  };
+  return {
+    push(raw: unknown): boolean {
+      const event = record(raw);
+      const outputIndex = tokens(event.output_index);
+      if (event.type === 'response.output_item.added') {
+        return ingestItem(record(event.item), outputIndex, false);
+      }
+      if (event.type === 'response.function_call_arguments.delta') {
+        const key = string(event.item_id) ?? (outputIndex !== undefined ? indexToKey.get(outputIndex) : undefined);
+        if (!key) throw new SyntaxError('收到未关联的函数参数增量。');
+        const call = ensure(key, outputIndex);
+        if (typeof event.delta === 'string') call.function.arguments += track(event.delta);
+        return true;
+      }
+      if (event.type === 'response.function_call_arguments.done') {
+        const key = string(event.item_id) ?? (outputIndex !== undefined ? indexToKey.get(outputIndex) : undefined);
+        if (!key) return false;
+        const call = ensure(key, outputIndex);
+        if (typeof event.arguments === 'string') call.function.arguments = track(event.arguments);
+        return true;
+      }
+      if (event.type === 'response.output_item.done') {
+        return ingestItem(record(event.item), outputIndex, true);
+      }
+      if (event.object === 'response' && Array.isArray(event.output)) {
+        let found = false;
+        for (const [idx, row] of event.output.entries()) {
+          if (ingestItem(record(row), idx, true)) found = true;
+        }
+        return found;
+      }
+      return false;
+    },
+    finish() {
+      const ordered = order.map((key) => calls.get(key)!).filter(Boolean);
+      return { calls: validateOrderedCalls(ordered) };
+    },
+  };
+};
+
+const createOllamaCallReader = (): ChatCallReader => {
+  const ordered: ChatFunctionCall[] = [];
+  let size = 0;
+  let seq = 0;
+  const track = (text: string): string => {
+    size += text.length;
+    if (size > MAX_CALL_CHARS) throw new SyntaxError('工具响应超限。');
+    return text;
+  };
+  return {
+    push(raw: unknown): boolean {
+      const message = record(record(raw).message);
+      const list = message.tool_calls;
+      if (!Array.isArray(list) || !list.length) return false;
+      for (const item of list) {
+        if (ordered.length >= MAX_BATCH_CALLS) throw new SyntaxError('单步工具调用数量超限。');
+        const fragment = record(item);
+        const fn = record(fragment.function);
+        const name = string(fn.name) ?? '';
+        const rawArgs = fn.arguments;
+        const args = typeof rawArgs === 'string' ? rawArgs : isPlainRecord(rawArgs) ? JSON.stringify(rawArgs) : '{}';
+        const id = string(fragment.id) ?? 'ollama-call-' + ++seq;
+        track(id + name + args);
+        ordered.push({ id, type: 'function', function: { name, arguments: args } });
+      }
+      return true;
+    },
+    finish() {
+      return { calls: validateOrderedCalls(ordered) };
+    },
+  };
+};
+
+/**
+ * 按协议创建对应的原生工具调用流式读取器。
+ */
+export const createProtocolCallReader = (protocol: WireProtocol): ChatCallReader => {
+  switch (protocol) {
+    case 'anthropic':
+      return createAnthropicCallReader();
+    case 'responses':
+      return createResponsesCallReader();
+    case 'ollama':
+      return createOllamaCallReader();
+    default:
+      return createChatCallReader();
+  }
 };
 
 const usage = (prompt: unknown, completion: unknown, total?: unknown): LlmTokenUsage | undefined => {
@@ -282,7 +652,6 @@ export const normalizeModelEvent = (protocol: WireProtocol, raw: unknown): Model
       return { errorStatus: errorStatus(response.error) };
     const reported = record(response.usage);
     const reason = record(response.incomplete_details).reason;
-    // 流的完成帧会重复全文，仅在一次性 JSON 回复中提取全文。
     const parts =
       single && Array.isArray(response.output)
         ? response.output.map(record).flatMap((item) => (Array.isArray(item.content) ? item.content.map(record) : []))
@@ -308,12 +677,13 @@ export const normalizeModelEvent = (protocol: WireProtocol, raw: unknown): Model
 
   if (protocol === 'ollama') {
     const message = record(raw.message);
+    const done = raw.done === true;
     return {
       text: string(message.content),
       reasoning: string(message.thinking),
       usage: usage(raw.prompt_eval_count, raw.eval_count),
-      finishReason: normalizeFinish(raw.done_reason),
-      terminal: raw.done === true,
+      finishReason: normalizeFinish(raw.done_reason) ?? (done ? 'stop' : undefined),
+      terminal: done,
     };
   }
 

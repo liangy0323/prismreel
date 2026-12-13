@@ -92,6 +92,25 @@ export const sanitizeCustom3DScene = (raw: unknown): Custom3DSceneValidation => 
       source.animate = source.motion;
       delete source.motion;
     }
+    // 部分模型将粒子运动写到 animate。仅在几何参数未指定该字段时迁移，冲突仍报错。
+    if (
+      kind === 'particles' &&
+      source.animate &&
+      typeof source.animate === 'object' &&
+      !Array.isArray(source.animate) &&
+      (geometry || source.geometry === undefined)
+    ) {
+      const animate = { ...(source.animate as Record<string, unknown>) };
+      const parameters = { ...(source.geometry as Record<string, unknown> | undefined) };
+      for (const key of ['riseSpeed', 'beatBurst', 'drift']) {
+        if (!Object.hasOwn(animate, key) || Object.hasOwn(parameters, key)) continue;
+        parameters[key] = animate[key];
+        delete animate[key];
+      }
+      source.geometry = parameters;
+      if (Object.keys(animate).length) source.animate = animate;
+      else delete source.animate;
+    }
     if (source.id === undefined && (name !== undefined || (!declaredKind && rawKind !== undefined))) {
       source.id = name ?? rawKind;
     }
@@ -122,6 +141,7 @@ export const sanitizeCustom3DScene = (raw: unknown): Custom3DSceneValidation => 
           color,
           drift: number(0, 8),
           beatBurst: number(0, 8),
+          riseSpeed: number(-8, 8),
           layout: choice(['line', 'arc', 'circle'] as const),
           spacing: small,
           barWidth: small,
@@ -160,6 +180,10 @@ export const sanitizeCustom3DScene = (raw: unknown): Custom3DSceneValidation => 
       animate: (motion, key) =>
         object(motion, key, {
           rotateSpeed: vector(3, -20, 20),
+          swayDeg: number(-180, 180),
+          swayFreq: number(0, 8),
+          swayAxis: axis,
+          swayPhase: number(-20, 20),
           bob: (part, name) => {
             const value = object<{ axis?: 'x' | 'y' | 'z'; amp?: number; freq?: number; phase?: number }>(part, name, {
               axis,
@@ -183,6 +207,11 @@ export const sanitizeCustom3DScene = (raw: unknown): Custom3DSceneValidation => 
             ['audioScale', 'audioRotate', 'audioOffset', 'audioEmissive'].map((name) => [
               name,
               (part: unknown, keyPath: string) => {
+                // 单个缩放系数约定为跟随强拍的等比缩放。其他输入必须遵循对象契约。
+                if (name === 'audioScale' && typeof part === 'number')
+                  part = { axis: 'all', source: 'beat', amount: part };
+                if (name === 'audioScale' && (!part || typeof part !== 'object' || Array.isArray(part)))
+                  return report(keyPath, '需要缩放对象，例如 {"axis":"all","source":"beat","amount":0.12}');
                 const value = object<Record<string, unknown>>(part, keyPath, {
                   ...(name === 'audioEmissive'
                     ? {}
@@ -202,6 +231,15 @@ export const sanitizeCustom3DScene = (raw: unknown): Custom3DSceneValidation => 
       children: array(120, (child, name) => readNode(child, name, depth + 1)),
     });
     if (!node) return undefined;
+    if (
+      node.animate &&
+      node.animate.swayDeg === undefined &&
+      (node.animate.swayFreq !== undefined ||
+        node.animate.swayAxis !== undefined ||
+        node.animate.swayPhase !== undefined)
+    ) {
+      report(path + '.animate.swayDeg', '摇摆需要提供角度，例如 swayDeg: 6');
+    }
     if (kind === 'tube' && (!node.geometry?.points || node.geometry.points.length < 2)) {
       return report(path + '.geometry.points', '曲线至少需要两个有效点');
     }

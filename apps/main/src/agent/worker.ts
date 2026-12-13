@@ -1,11 +1,14 @@
+import type { WebSearchScope } from '@prismreel/shared';
+
 import { AGENT_VERSION } from '@/constants';
 import type {
   AgentMessagePort,
   AgentStudioContext,
+  AgentWebSearchReply,
   AgentWorkerProcess,
   ResolvedModelCredentials,
   StudioAgentHandler,
-  StudioDirectorDefinition,
+  ToolStudio,
 } from '@/types';
 
 import { isNonBlankString, isPlainRecord } from './modules/director-values';
@@ -13,21 +16,26 @@ import { studioRegistry } from './modules/studio-registry';
 import { createToolChannel } from './modules/tool-channel';
 import { createToolSession } from './modules/tool-session';
 import { createTurnOrchestrator } from './modules/turn-orchestrator';
-import { musicVisualDirector } from './studios/music-visual';
 import { musicToolStudio } from './studios/music-visual/tool-studio';
 
 /**
  * 私有父端口负责工作进程启动与内存中的模型凭据中转。
  */
 const parentPort = (process as unknown as AgentWorkerProcess).parentPort;
-const toolChannel = createToolChannel(musicVisualDirector.studioId, () => createToolSession(musicToolStudio));
+const toolChannel = createToolChannel((studioId) => {
+  const studio = studioRegistry.getStudio(studioId);
+  return studio ? createToolSession(studio) : undefined;
+});
 const orchestrator = createTurnOrchestrator({ registry: studioRegistry, toolChannel });
 const studioHandlers = new Map<string, StudioAgentHandler>();
 const activeAbortControllers = new Map<string, AbortController>();
 const pendingCredentialLookups = new Map<string, (credentials: ResolvedModelCredentials | null) => void>();
+const pendingWebSearchLookups = new Map<string, (reply: AgentWebSearchReply) => void>();
 
 let activePort: AgentMessagePort | null = null;
 let credentialSeq = 0;
+let webSearchSeq = 0;
+let latestWebSearchEnabled = false;
 
 /**
  * 通过父端口索取模型凭据。在取消、超时或工作进程重连时立即清除待处理查询。
@@ -58,8 +66,51 @@ const requestModelCredentials = (
   });
 };
 
+/**
+ * 通过父端口委托主进程执行只读联网检索（继承主进程系统代理与证书），取消或超时立即通知主进程中止。
+ */
+const requestWebSearch = (query: string, scope: WebSearchScope, signal?: AbortSignal): Promise<AgentWebSearchReply> => {
+  const parent = parentPort;
+  if (!parent || signal?.aborted) {
+    return Promise.resolve({ ok: false, summary: '联网检索已取消。', error: '联网检索已取消。' });
+  }
+  const lookupId = 'search-' + ++webSearchSeq;
+  return new Promise((resolve) => {
+    const notifyAbort = () => {
+      try {
+        parent.postMessage({ type: 'web-search-abort', lookupId });
+      } catch {
+        // 忽略父端口已断开异常。
+      }
+    };
+    const onAbort = () => {
+      notifyAbort();
+      finish({ ok: false, summary: '联网检索已取消。', error: '联网检索已取消。' });
+    };
+    const finish = (reply: AgentWebSearchReply) => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      pendingWebSearchLookups.delete(lookupId);
+      resolve(reply);
+    };
+    const timer = setTimeout(() => {
+      notifyAbort();
+      finish({ ok: false, summary: '联网检索超时。', error: '联网检索超时，请检查网络或代理设置。' });
+    }, 15_000);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    pendingWebSearchLookups.set(lookupId, finish);
+    try {
+      parent.postMessage({ type: 'web-search', lookupId, query, scope });
+    } catch {
+      finish({ ok: false, summary: '无法连接主进程执行联网检索。', error: '无法连接主进程执行联网检索。' });
+    }
+  });
+};
+
 const studioContext: AgentStudioContext = {
   requestModelCredentials,
+  isWebSearchEnabled: () => latestWebSearchEnabled,
+  requestWebSearch,
   startRequest: (requestId) => {
     const previous = activeAbortControllers.get(requestId);
     const controller = new AbortController();
@@ -74,13 +125,13 @@ const studioContext: AgentStudioContext = {
 };
 
 /**
- * 向默认目录登记工坊的导演定义，须在工作进程内调用。
+ * 向默认目录登记工坊的原生工具导演定义，须在工作进程内调用。
  */
-export const registerStudioDirector = (definition: StudioDirectorDefinition): void => {
-  studioRegistry.registerStudio(definition);
+export const registerStudioDirector = (studio: ToolStudio): void => {
+  studioRegistry.registerStudio(studio);
 };
 
-registerStudioDirector(musicVisualDirector);
+registerStudioDirector(musicToolStudio);
 
 /**
  * 登记低级扩展处理器，只处理公共导演协议之外的消息。
@@ -91,7 +142,7 @@ export const registerStudioAgentHandler = (id: string, handle: StudioAgentHandle
 };
 
 /**
- * 按心跳、取消、公共导演协议和低级扩展的顺序分发消息。
+ * 按心跳、取消、单轨导演协议和低级扩展的顺序分发消息。
  */
 const handleClientMessage = async (port: AgentMessagePort, message: unknown): Promise<void> => {
   if (!isPlainRecord(message)) return;
@@ -115,10 +166,6 @@ const handleClientMessage = async (port: AgentMessagePort, message: unknown): Pr
       return;
     case 'studio-turn':
       return orchestrator.handleStudioTurn(port, message, studioContext);
-    case 'studio-reflect':
-      return orchestrator.handleStudioReflect(port, message, studioContext);
-    case 'studio-task':
-      return orchestrator.handleStudioTask(port, message, studioContext);
     default:
       for (const handle of studioHandlers.values()) {
         if (handle(port, message, studioContext)) return;
@@ -137,6 +184,9 @@ const disconnect = (): void => {
   for (const controller of controllers) controller.abort();
   toolChannel.close();
   for (const finish of [...pendingCredentialLookups.values()]) finish(null);
+  for (const finish of [...pendingWebSearchLookups.values()]) {
+    finish({ ok: false, summary: '连接已断开。', error: '连接已断开。' });
+  }
   try {
     previous?.close?.();
   } catch {
@@ -147,7 +197,14 @@ const disconnect = (): void => {
 parentPort?.on('message', (event) => {
   const data = event.data;
   if (data?.type === 'credentials-resolved') {
+    if (typeof data.webSearchEnabled === 'boolean') {
+      latestWebSearchEnabled = data.webSearchEnabled;
+    }
     pendingCredentialLookups.get(data.lookupId)?.(data.credentials);
+    return;
+  }
+  if (data?.type === 'web-search-resolved') {
+    pendingWebSearchLookups.get(data.lookupId)?.(data.result);
     return;
   }
 

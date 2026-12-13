@@ -5,22 +5,15 @@ export type DirectorActionStatus = 'running' | 'applied' | 'skipped' | 'rejected
 
 /**
  * 工坊宿主与导演工作进程共享的阶段标识。
- *
- * - ingesting-assets 导入素材，analyzing-vision 分析画面，thinking 构思回复。
- * - streaming-prose 生成正文，planning-actions 编排工具动作，authoring-artifact 生成产物。
- * - validating 校验输出，reflecting 定点反思修复，committing 提交结果，running-task 执行专职任务。
  */
 export type DirectorProgressStage =
   | 'ingesting-assets'
   | 'analyzing-vision'
   | 'thinking'
   | 'streaming-prose'
-  | 'planning-actions'
-  | 'authoring-artifact'
+  | 'executing'
   | 'validating'
-  | 'reflecting'
-  | 'committing'
-  | 'running-task';
+  | 'committing';
 
 /**
  * 界面可展示的阶段进度。
@@ -45,7 +38,7 @@ export interface DirectorProgressStepItem {
 }
 
 /**
- * 模型提出的单次工具请求，执行权限由宿主逐项核对。
+ * 模型提出的单次工具请求，执行权限与安全边界由宿主核对。
  */
 export interface DirectorToolCall {
   /**
@@ -53,27 +46,23 @@ export interface DirectorToolCall {
    */
   tool: string;
   /**
-   * 由领域校验器解释的参数。
+   * 由领域执行器校验并解释的参数对象。
    */
   args: Record<string, unknown>;
-  /**
-   * 反思时对应宿主诊断清单中从 1 开始的编号。
-   */
-  repairIndex?: number;
 }
 
 /**
  * 原生工具调用编号仅关联一次请求与回包，不能当作素材编号。
  */
-export interface DirectorSessionCall extends Pick<DirectorToolCall, 'tool' | 'args'> {
+export interface DirectorSessionCall extends DirectorToolCall {
   /**
-   * 由供应商或适配器分配的调用编号。
+   * 由供应商或协议适配器分配的调用编号。
    */
   callId: string;
 }
 
 /**
- * 仅回传本次执行的事实和可修正错误，不传工程快照或本地文件地址。
+ * 仅回传本次执行的事实和可修正诊断，不传工程路径或敏感凭据。
  */
 export interface DirectorToolResult {
   /**
@@ -89,11 +78,11 @@ export interface DirectorToolResult {
    */
   summary: string;
   /**
-   * 可供下一次调用使用的观测值。
+   * 可供下一步观察或续改使用的脱敏数据。
    */
   data?: Record<string, unknown>;
   /**
-   * 本次错误或修正建议。
+   * 本次错误或客观修正提示。
    */
   error?: string;
 }
@@ -120,75 +109,19 @@ export interface DirectorActionTraceItem {
    */
   label: string;
   /**
-   * 跳过、拒绝或失败的原因。
+   * 跳过、拒绝、失败或摘要详情。
    */
   detail?: string;
 }
 
 /**
- * 不可执行的协议项及其修复线索。
- */
-export interface DirectorActionDiagnostic extends DirectorActionTraceItem {
-  /**
-   * 关联的宿主诊断编号。
-   */
-  repairIndex?: number;
-  /**
-   * 关联的产物在本轮输出中的键。
-   */
-  artifactKey?: string;
-}
-
-/**
- * 由工坊声明的源码或结构化产物块。
- */
-export interface DirectorArtifactBlock {
-  /**
-   * Markdown 围栏信息串中的语言名。
-   */
-  fence: string;
-  /**
-   * 语言名之后的原始信息串。
-   */
-  meta: string;
-  /**
-   * 围栏内原文，保留空白以供校验及修复。
-   */
-  content: string;
-  /**
-   * 是否收到了匹配的闭合围栏。
-   */
-  closed: boolean;
-}
-
-/**
- * 不依赖模型供应商的回合输出。动作由工坊宿主决定是否执行。
+ * 不依赖模型供应商的回合最终输出正文。
  */
 export interface DirectorModelOutput {
   /**
-   * 可展示的 Markdown 正文。
+   * 可展示的 Markdown 导演说明正文。
    */
   replyText: string;
-  /**
-   * 宿主确认变更后可使用的版本标题。
-   */
-  versionSummary?: string;
-  /**
-   * 按模型输出顺序排列的合法动作请求。
-   */
-  actions: DirectorToolCall[];
-  /**
-   * 按键索引的围栏产物，宿主应结合校验诊断检查可用性。
-   */
-  artifacts?: Record<string, DirectorArtifactBlock>;
-  /**
-   * 被拒绝的协议项，供宿主展示或发起反思。
-   */
-  rejectedActions?: DirectorActionDiagnostic[];
-  /**
-   * 输出达到模型长度限制，或至少一个协议块未闭合。
-   */
-  truncated?: boolean;
 }
 
 /**
@@ -215,19 +148,14 @@ export interface LlmTokenUsage {
 export type LlmFinishReason = 'stop' | 'length' | 'content-filter' | 'aborted' | 'unknown';
 
 /**
- * 导演跨进程错误码，覆盖请求校验、模型配置、远端调用和取消。
- *
- * - NO_MODEL 缺少可用模型，UNKNOWN_STUDIO 工坊未注册，UNKNOWN_TASK 任务未注册。
- * - INVALID_REQUEST 请求参数无效，AUTH_ERROR 模型鉴权失败，RATE_LIMIT 供应商限流。
- * - TIMEOUT 等待模型超时，NETWORK_ERROR 模型连接或响应异常。
- * - ABORTED 请求取消，UNKNOWN 未分类异常。
+ * 导演跨进程错误码，覆盖请求校验、模型配置、远端调用与取消。
  */
 export type DirectorErrorCode =
   | 'NO_MODEL'
   | 'UNKNOWN_STUDIO'
-  | 'UNKNOWN_TASK'
   | 'INVALID_REQUEST'
   | 'TOOLS_UNSUPPORTED'
+  | 'BUDGET_EXCEEDED'
   | 'AUTH_ERROR'
   | 'RATE_LIMIT'
   | 'TIMEOUT'
@@ -236,77 +164,7 @@ export type DirectorErrorCode =
   | 'UNKNOWN';
 
 /**
- * 宿主提交的一项待修复诊断。
- */
-export interface DirectorReflectDiagnostic {
-  /**
-   * 原诊断编号，从 1 开始。
-   */
-  index: number;
-  /**
-   * 动作校验、产物编译或约束冲突。
-   */
-  kind: 'action-validation' | 'artifact-compile' | 'constraint-violation';
-  /**
-   * 被拒绝动作的工具名称。
-   */
-  tool?: string;
-  /**
-   * 待替换产物的键。
-   */
-  artifactKey?: string;
-  /**
-   * 宿主指出的具体失败原因。
-   */
-  message: string;
-  /**
-   * 可供定点修复的原始产物内容。
-   */
-  repairSource?: string;
-}
-
-/**
- * 编入提示词的纯数据参数说明，实际领域约束由宿主校验。
- */
-export interface DirectorToolParamSpec {
-  /**
-   * 参数语义、单位或范围。
-   */
-  description: string;
-  /**
-   * 参数的类型说明，例如 number 或 string。
-   */
-  type?: string;
-  /**
-   * 是否必填。
-   */
-  required?: boolean;
-}
-
-/**
- * 注册表按工具名索引的声明。
- */
-export interface DirectorToolDescriptor {
-  /**
-   * 工具用途。
-   */
-  description: string;
-  /**
-   * 按参数名索引的说明。
-   */
-  params?: Readonly<Record<string, DirectorToolParamSpec>>;
-  /**
-   * 动作依赖的产物围栏名。
-   */
-  artifactFence?: string;
-  /**
-   * 该工具是否可在反思回合中重新提议，默认允许。
-   */
-  allowReflection?: boolean;
-}
-
-/**
- * 调用方可为单次导演请求覆盖的默认值。
+ * 调用方可为单次导演请求覆盖的采样与语言选项。
  */
 export interface DirectorTurnOptions {
   /**
@@ -314,13 +172,9 @@ export interface DirectorTurnOptions {
    */
   temperature?: number;
   /**
-   * 生成 Token 上限。
+   * 单步生成 Token 上限。
    */
   maxTokens?: number;
-  /**
-   * 是否发送正文增量。反思回合默认只返回完整结果。
-   */
-  streamProse?: boolean;
   /**
    * 面向创作者的回复语言。
    */

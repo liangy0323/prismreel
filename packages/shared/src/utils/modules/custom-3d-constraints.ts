@@ -98,7 +98,7 @@ export const geometryKeys: Record<Custom3DGeometryKind, readonly string[]> = {
   icosahedron: ['radius'],
   octahedron: ['radius'],
   tube: ['points', 'radius', 'radialSegments', 'tubularSegments'],
-  particles: ['count', 'spread', 'size', 'color', 'drift', 'beatBurst'],
+  particles: ['count', 'spread', 'size', 'color', 'drift', 'beatBurst', 'riseSpeed'],
   'audio-bars': ['count', 'layout', 'radius', 'spacing', 'barWidth', 'maxHeight'],
 };
 

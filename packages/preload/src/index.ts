@@ -159,6 +159,15 @@ const bridge: IpcBridge = {
     revealDownloaded: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_REVEAL_DOWNLOADED),
     verifyLocalFile: (input) => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_VERIFY_LOCAL_FILE, input),
   },
+
+  /**
+   * AI 导演联网搜索配置与连通测试
+   */
+  webSearch: {
+    getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.WEB_SEARCH_GET_SETTINGS),
+    saveSettings: (input) => ipcRenderer.invoke(IPC_CHANNELS.WEB_SEARCH_SAVE_SETTINGS, input),
+    test: (input) => ipcRenderer.invoke(IPC_CHANNELS.WEB_SEARCH_TEST, input),
+  },
 };
 
 contextBridge.exposeInMainWorld('electronAPI', bridge);

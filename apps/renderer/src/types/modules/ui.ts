@@ -203,7 +203,7 @@ export interface ConfirmDialogOptions {
 /**
  * 设置弹窗左侧导航分区标识
  */
-export type SettingsSectionId = 'appearance' | 'models' | 'export' | 'about';
+export type SettingsSectionId = 'appearance' | 'models' | 'web-search' | 'export' | 'about';
 
 /**
  * 设置弹窗左侧单条导航定义

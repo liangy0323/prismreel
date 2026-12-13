@@ -1,10 +1,12 @@
-import type { MusicVisualBackgroundImage, ThemePalette } from '@prismreel/shared';
+import type { AgentChatHistoryTurn, MusicVisualBackgroundImage, ThemePalette } from '@prismreel/shared';
+
 import { extractCoverPaletteFromImage } from '@/engine/cover/cover-palette';
-import type { MusicStageParams, MusicToolSetup, ResolveImage } from '@/types';
+import type { EditorDirectorMessage, MusicStageParams, MusicToolSetup, ResolveImage } from '@/types';
+
 import { describeForeground, stageControls } from './music-stage-controls';
 
 /**
- * 两种协议都只在本地提取参考色。取消请求后不再读取像素或把结果交给模型。
+ * 仅在本机按受控素材编号提取参考色板，取消请求后停止读取像素。
  */
 export const readReferencePalette = async (
   resolveImage: ResolveImage,
@@ -20,14 +22,13 @@ export const readReferencePalette = async (
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 const finite = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
-const name = (value: unknown) =>
+const safeName = (value: unknown) =>
   typeof value === 'string' && !/^(?:blob|data|file):/i.test(value)
     ? value.split(/[\\/]/).pop()?.slice(0, 120)
     : undefined;
 
 /**
- * 以静态镜头计算原图露出与舞台覆盖，排除氛围填充区域。
- * 分支和焦点偏移与图片着色器一致，不将动态节拍推近误报为固定裁切。
+ * 以静态镜头计算原图露出比例与舞台覆盖率，排除氛围填充区域。
  */
 const framing = (image: MusicVisualBackgroundImage, aspect: MusicStageParams['aspectRatio']) => {
   const { width, height, zoom, fitMode, focalX, focalY } = image;
@@ -53,24 +54,64 @@ const framing = (image: MusicVisualBackgroundImage, aspect: MusicStageParams['as
 };
 
 /**
- * 从当前草稿投影生效图层，逐项选取参数，避免把整张图片或源码默认带入每次回传。
+ * 将当前分镜投影为紧凑、诚实的段落列表，每段明确标出实际绑定的素材编号或内置舞台。
+ */
+export const describeStoryboardSummary = (storyboard: MusicStageParams['storyboard']): Record<string, unknown> => {
+  if (!storyboard || !storyboard.sections.length) {
+    return { enabled: false, loop: false, sections: [] };
+  }
+  const assets = storyboard.imageAssets ?? [];
+  const firstStart = storyboard.sections[0]!.startSec;
+  const lastEnd = storyboard.sections[storyboard.sections.length - 1]!.endSec;
+  return {
+    enabled: storyboard.enabled,
+    loop: storyboard.loop === true,
+    cycleDurationSec: Math.round((lastEnd - firstStart) * 100) / 100,
+    sections: storyboard.sections.map((section) => {
+      const imgPatch = section.scenePatch.backgroundImagePatch;
+      const imgAsset = imgPatch?.assetId ? assets.find((item) => item.assetId === imgPatch.assetId) : undefined;
+      const source = imgPatch?.assetId
+        ? 'image:' + imgPatch.assetId + (imgAsset?.fileName ? ' (' + safeName(imgAsset.fileName) + ')' : '')
+        : section.scenePatch.shaderId && section.scenePatch.shaderId !== 'image-backdrop'
+          ? 'builtin:' + section.scenePatch.shaderId
+          : 'inherit';
+      return {
+        id: section.id,
+        kind: section.kind,
+        label: section.label,
+        startSec: section.startSec,
+        endSec: section.endSec,
+        transition: section.transition,
+        source,
+        ...(imgPatch?.fitMode ? { fitMode: imgPatch.fitMode } : {}),
+        ...(imgPatch?.zoom !== undefined ? { zoom: imgPatch.zoom } : {}),
+        ...(section.scenePatch.intensity !== undefined ? { intensity: section.scenePatch.intensity } : {}),
+        ...(section.scenePatch.speed !== undefined ? { speed: section.scenePatch.speed } : {}),
+      };
+    }),
+  };
+};
+
+/**
+ * 从当前草稿投影脱敏的完整舞台实况（主舞台、分镜时间轴、前景 7 图层与 4 控制面板），不包含源码或本地路径。
  */
 export const describeToolStage = (stage: MusicStageParams, lines?: number): Record<string, unknown> => {
   const image = stage.shaderId === 'image-backdrop' ? stage.backgroundImage : undefined;
   const opacity = image?.overlayOpacity ?? 0;
-  const hasCustomShader = Boolean(image && stage.customFragmentShader);
+  const hasOverlayShader = Boolean(stage.customFragmentShader && (image || stage.storyboard?.imageAssets?.length));
   return {
     mode: stage.shaderId,
-    storyboard: {
-      enabled: !!stage.storyboard?.enabled,
-      sections: stage.storyboard?.sections.length ?? 0,
-      mode: stage.storyboard?.mode,
-    },
-    scene3d: stage.shaderId === 'custom-3d' ? { nodes: stage.custom3dScene?.nodes.length } : undefined,
+    hasCustom2dShader: stage.shaderId === 'custom' && Boolean(stage.customFragmentShader),
+    storyboard: describeStoryboardSummary(stage.storyboard),
+    scene3d:
+      stage.shaderId === 'custom-3d'
+        ? { nodes: stage.custom3dScene?.nodes.length ?? 0, camera: stage.custom3dScene?.camera }
+        : undefined,
     foreground: describeForeground(stage, lines),
     controls: stageControls(stage),
     backdrop: image && {
       assetId: image.assetId,
+      fileName: safeName(image.fileName),
       width: image.width,
       height: image.height,
       fitMode: image.fitMode,
@@ -85,55 +126,161 @@ export const describeToolStage = (stage: MusicStageParams, lines?: number): Reco
       ...framing(image, stage.aspectRatio),
     },
     overlayFx: {
-      enabled: hasCustomShader && opacity > 0,
+      enabled: hasOverlayShader && opacity > 0,
       opacity,
-      hasCustomShader,
-      blendMode: image?.overlayBlendMode ?? 'normal',
+      hasCustomShader: hasOverlayShader,
+      blendMode: image?.overlayBlendMode ?? 'screen',
     },
     palette: { ...stage.palette },
   };
 };
 
 /**
- * 本轮附件沿用用户顺序，图库单列。只传音频分析数值，不透传歌词片段或文件路径。
+ * 为持久化历史对话恢复跨轮图片指代能力：若历史用户发言曾附带图片，在消息开头保留有序 assetId 标签。
  */
-export const createMusicToolContext = ({
-  base,
-  images,
-  context,
-  allowPresets,
-}: MusicToolSetup): Record<string, unknown> => {
-  const { audio, lyrics } = context;
+export const formatHistoryTurnWithImages = (
+  message: Pick<EditorDirectorMessage, 'role' | 'content' | 'imageInputs'>,
+  imageAssets?: ReadonlyArray<{ assetId: string; fileName?: string }>
+): AgentChatHistoryTurn => {
+  const role = message.role === 'user' ? 'user' : 'assistant';
+  if (role !== 'user' || !message.imageInputs?.length) {
+    return { role, content: message.content };
+  }
+  const tags = message.imageInputs.map((item, idx) => {
+    const fileName = safeName(imageAssets?.find((asset) => asset.assetId === item.assetId)?.fileName);
+    const meta = [fileName, 'role=' + item.role].filter(Boolean).join(', ');
+    return `${idx + 1}=${item.assetId}(${meta})`;
+  });
+  return {
+    role: 'user',
+    content: `[本轮附带图片按选择顺序: ${tags.join(', ')}]\n${message.content}`,
+  };
+};
+
+/**
+ * 将时间秒数格式化为紧凑的 [mm:ss] 歌词时间戳。
+ */
+const formatLyricStamp = (sec: number): string => {
+  const safe = Math.max(0, Math.floor(sec));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+};
+
+/**
+ * 将工程内已同步的 LRC 歌词提取为带时间码的紧凑文本清单，供导演按需通过 inspect_stage 读取。
+ * 超长歌词按前段 + 中段 + 尾段均匀采样，兼顾完整结构与上下文预算。
+ */
+export const formatLyricsForDirector = (
+  rawLyrics: unknown
+): { lineCount: number; returnedCount: number; truncated: boolean; lines: string[] } => {
+  if (!record(rawLyrics) || !Array.isArray(rawLyrics.lines)) {
+    const fallbackCount = record(rawLyrics) ? (finite(rawLyrics.lineCount) ?? 0) : 0;
+    return { lineCount: fallbackCount, returnedCount: 0, truncated: false, lines: [] };
+  }
+
+  const parsed: string[] = [];
+  for (const row of rawLyrics.lines) {
+    if (!record(row)) continue;
+    const text = typeof row.text === 'string' ? row.text.replace(/\s+/g, ' ').trim().slice(0, 160) : '';
+    if (!text) continue;
+    const timeSec = finite(row.timeSec);
+    parsed.push(timeSec !== undefined ? `[${formatLyricStamp(timeSec)}] ${text}` : text);
+  }
+
+  const total = parsed.length;
+  const maxLines = 120;
+  const maxChars = 6_000;
+  let selected = parsed;
+  let truncated = false;
+
+  if (parsed.length > maxLines) {
+    truncated = true;
+    const head = parsed.slice(0, 45);
+    const midStart = Math.max(45, Math.floor((parsed.length - 45) / 2));
+    const mid = parsed.slice(midStart, midStart + 45);
+    const tail = parsed.slice(-30);
+    selected = [...head, '…（已省略部分重复段落）…', ...mid, '…（已省略部分段落）…', ...tail];
+  }
+
+  const bounded: string[] = [];
+  let chars = 0;
+  for (const line of selected) {
+    if (chars + line.length + 1 > maxChars && bounded.length > 0) {
+      truncated = true;
+      break;
+    }
+    bounded.push(line);
+    chars += line.length + 1;
+  }
+
+  return {
+    lineCount: total,
+    returnedCount: bounded.filter((line) => !line.startsWith('…（')).length,
+    truncated,
+    lines: bounded,
+  };
+};
+
+/**
+ * 组装发往模型的完整脱敏舞台实况快照（含曲目、4 层舞台状态、本轮有序图片与工程图库使用情况）。
+ */
+export const createMusicToolContext = ({ base, images, context }: MusicToolSetup): Record<string, unknown> => {
+  const { audio, lyrics, trimRange } = context;
+  const lineCount = record(lyrics) ? finite(lyrics.lineCount) : undefined;
+  const usedIn = (assetId: string): string[] => {
+    const refs: string[] = [];
+    if (base.shaderId === 'image-backdrop' && base.backgroundImage?.assetId === assetId) refs.push('backdrop');
+    if (base.storyboard?.enabled) {
+      for (const section of base.storyboard.sections) {
+        if (section.scenePatch.backgroundImagePatch?.assetId === assetId) refs.push('storyboard:' + section.id);
+      }
+    }
+    return refs;
+  };
   return {
     aspectRatio: base.aspectRatio,
-    allowPresets: allowPresets === true,
-    stage: describeToolStage(base, record(lyrics) ? finite(lyrics.lineCount) : undefined),
-    turnImages: images.map(({ assetId, role }) => ({ assetId, role })),
+    track: {
+      title: safeName(base.trackTitle) || (record(audio) ? safeName(audio.title) : undefined),
+      artist: safeName(base.artist),
+      durationSec: record(audio) ? finite(audio.durationSec) : undefined,
+      trimRange: Array.isArray(trimRange) ? trimRange : undefined,
+      bpm: record(audio) ? finite(audio.bpm) : undefined,
+      hasLyrics: (lineCount ?? 0) > 0,
+      hasCover: Boolean(base.cover.dataUrl),
+      sections:
+        record(audio) && Array.isArray(audio.sections)
+          ? audio.sections
+              .slice(0, 16)
+              .filter(record)
+              .map((section) => ({
+                kind: safeName(section.kind),
+                startSec: finite(section.startSec),
+                endSec: finite(section.endSec),
+                avgEnergy: finite(section.avgEnergy),
+                peakBass: finite(section.peakBass),
+              }))
+          : undefined,
+    },
+    stage: describeToolStage(base, lineCount),
+    turnImages: images.map(({ assetId, role, name }, idx) => {
+      const asset = context.imageAssets?.find((item) => item.assetId === assetId);
+      return {
+        index: idx + 1,
+        assetId,
+        fileName: safeName(name || asset?.fileName),
+        width: asset && 'width' in asset ? finite(asset.width) : undefined,
+        height: asset && 'height' in asset ? finite(asset.height) : undefined,
+        role,
+      };
+    }),
     projectImages: (context.imageAssets ?? []).map((asset) => ({
       assetId: asset.assetId,
-      fileName: name(asset.fileName),
+      fileName: safeName(asset.fileName),
       width: 'width' in asset ? finite(asset.width) : undefined,
       height: 'height' in asset ? finite(asset.height) : undefined,
+      usedIn: usedIn(asset.assetId),
     })),
-    lyrics: record(lyrics) ? { lineCount: finite(lyrics.lineCount) } : undefined,
-    audio: record(audio)
-      ? {
-          title: name(audio.title),
-          durationSec: finite(audio.durationSec),
-          bpm: finite(audio.bpm),
-          sections: Array.isArray(audio.sections)
-            ? audio.sections
-                .slice(0, 16)
-                .filter(record)
-                .map((section) => ({
-                  kind: name(section.kind),
-                  startSec: finite(section.startSec),
-                  endSec: finite(section.endSec),
-                  avgEnergy: finite(section.avgEnergy),
-                  peakBass: finite(section.peakBass),
-                }))
-            : undefined,
-        }
-      : null,
+    lyrics: record(lyrics) ? { lineCount } : undefined,
   };
 };

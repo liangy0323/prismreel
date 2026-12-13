@@ -1,6 +1,7 @@
-import type { AgentServerMessage, LlmFinishReason, LlmTokenUsage } from '@prismreel/shared';
+import type { AgentServerMessage, LlmFinishReason, LlmTokenUsage, WebSearchScope } from '@prismreel/shared';
 
 import type { ResolvedModelCredentials } from './database';
+import type { AgentWebSearchReply } from './web-search';
 
 /**
  * 主进程发往 AI 导演 UtilityProcess 的父端口控制消息
@@ -25,25 +26,72 @@ export type AgentMainToWorkerMessage =
        * 临时解密的模型凭据。未找到配置或无法解密时为空。
        */
       credentials: ResolvedModelCredentials | null;
+      /**
+       * 当前主进程联网搜索总开关状态，随凭据查询实时同步。
+       */
+      webSearchEnabled?: boolean;
+    }
+  | {
+      /**
+       * 返回主进程代理执行的只读联网检索结果。
+       */
+      type: 'web-search-resolved';
+      /**
+       * 原检索请求编号。
+       */
+      lookupId: string;
+      /**
+       * 清洗并脱敏后的检索结果。
+       */
+      result: AgentWebSearchReply;
     };
 
 /**
  * AI 导演 UtilityProcess 发回主进程的父端口内部请求消息（仅内存传递，严禁回传渲染端）
  */
-export interface AgentWorkerToMainMessage {
-  /**
-   * 请求主进程从本地配置解析模型凭据。
-   */
-  type: 'resolve-credentials';
-  /**
-   * 凭据查询编号，与主进程的应答配对。
-   */
-  lookupId: string;
-  /**
-   * 指定模型配置编号。为空时解析默认模型。
-   */
-  modelId: string | null;
-}
+export type AgentWorkerToMainMessage =
+  | {
+      /**
+       * 请求主进程从本地配置解析模型凭据。
+       */
+      type: 'resolve-credentials';
+      /**
+       * 凭据查询编号，与主进程的应答配对。
+       */
+      lookupId: string;
+      /**
+       * 指定模型配置编号。为空时解析默认模型。
+       */
+      modelId: string | null;
+    }
+  | {
+      /**
+       * 请求主进程经系统网络栈执行只读联网检索。
+       */
+      type: 'web-search';
+      /**
+       * 检索请求编号，与主进程应答配对。
+       */
+      lookupId: string;
+      /**
+       * 检索关键词。
+       */
+      query: string;
+      /**
+       * 检索主题范围（通用或音乐资料聚合）。
+       */
+      scope: WebSearchScope;
+    }
+  | {
+      /**
+       * 取消主进程中仍在途的联网检索请求。
+       */
+      type: 'web-search-abort';
+      /**
+       * 要中止的原检索请求编号。
+       */
+      lookupId: string;
+    };
 
 /**
  * Electron 启动 UtilityProcess 时注入的进程对象，普通 Node 进程不提供父端口。
@@ -95,12 +143,12 @@ export interface AgentMessagePort {
   start(): void;
 
   /**
-   * 将导演响应发送至渲染端，包括流式文本和结束状态。
+   * 将导演响应发送至渲染端，包括流式文本、思考增量与工具调用请求。
    */
   postMessage(message: AgentServerMessage): void;
 
   /**
-   * 订阅渲染端请求，接收心跳、取消和工坊请求。
+   * 订阅渲染端请求，接收心跳、取消、工具结果和工坊回合请求。
    */
   on(event: 'message', listener: (message: AgentMessageEvent) => void): void;
 
@@ -116,7 +164,7 @@ export interface AgentMessagePort {
 }
 
 /**
- * 直连端口收到的消息事件。工坊校验自己的请求载荷。
+ * 直连端口收到的消息事件。
  */
 export interface AgentMessageEvent {
   /**
@@ -124,6 +172,7 @@ export interface AgentMessageEvent {
    */
   data: unknown;
 }
+
 /**
  * 导演工作进程向场景处理器提供的凭据与取消能力。
  */
@@ -132,6 +181,14 @@ export interface AgentStudioContext {
    * 通过私有父端口获取凭据。不存在或等待超时时返回空值。
    */
   requestModelCredentials: (modelId: string | null, signal?: AbortSignal) => Promise<ResolvedModelCredentials | null>;
+  /**
+   * 读取最近同步的联网搜索总开关状态，未提供时视为关闭。
+   */
+  isWebSearchEnabled?: () => boolean;
+  /**
+   * 通过私有父端口委托主进程执行只读联网检索。
+   */
+  requestWebSearch?: (query: string, scope: WebSearchScope, signal?: AbortSignal) => Promise<AgentWebSearchReply>;
   /**
    * 为当前请求分配取消控制器，供通用消息分发取消请求。
    */
@@ -152,11 +209,11 @@ export interface AgentStudioContext {
 export type StudioAgentHandler = (port: AgentMessagePort, message: unknown, context: AgentStudioContext) => boolean;
 
 /**
- * 原生 SSE 客户端发送给模型的一条上下文消息。
+ * 原生 SSE 客户端发送给模型的文本上下文消息。
  */
 export interface LlmChatMessage {
   /**
-   * 系统约束、用户输入或历史助手回复。
+   * 系统指令、用户输入或助手回复。
    */
   role: 'system' | 'user' | 'assistant';
   /**
@@ -206,7 +263,7 @@ export interface LlmStreamCallbacks {
 }
 
 /**
- * 一次完整的供应商调用结果。
+ * 一次完整的供应商调用基础结果。
  */
 export interface LlmStreamResult {
   /**
@@ -227,21 +284,10 @@ export interface LlmStreamResult {
   usage?: LlmTokenUsage;
 }
 
-/**
- * 任务处理器可通过同一网关执行模型调用，由编排器绑定凭据与取消信号。
- */
-export type StreamLlm = (
-  credentials: ResolvedModelCredentials,
-  messages: readonly LlmChatMessage[],
-  callbacks: LlmStreamCallbacks,
-  signal: AbortSignal,
-  options?: LlmStreamOptions
-) => Promise<LlmStreamResult>;
-
 export type * from './studio-director';
 
 /**
- * 服务端请求格式，分别对应 OpenAI 聊天、Responses、Anthropic 消息及 Ollama 原生接口。
+ * 服务端请求格式，分别对应 OpenAI Chat、Responses、Anthropic Messages 及 Ollama 原生接口。
  */
 export type WireProtocol = 'openai' | 'responses' | 'anthropic' | 'ollama';
 
@@ -262,7 +308,7 @@ export interface ModelRequest {
    */
   headers: Record<string, string>;
   /**
-   * 已映射为目标协议的对话及采样参数
+   * 已映射为目标协议的对话、工具声明与采样参数
    */
   body: Record<string, unknown>;
 }
@@ -307,19 +353,11 @@ export type StudioRequestHandler = (
 ) => Promise<void>;
 
 /**
- * 导演进程按工坊请求种类分发的处理入口
+ * 单轨导演进程处理入口
  */
 export interface TurnOrchestrator {
   /**
-   * 处理常规对话轮次
+   * 处理工坊对话回合
    */
   handleStudioTurn: StudioRequestHandler;
-  /**
-   * 处理作品复核请求
-   */
-  handleStudioReflect: StudioRequestHandler;
-  /**
-   * 执行工坊声明的专项任务
-   */
-  handleStudioTask: StudioRequestHandler;
 }

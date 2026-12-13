@@ -4,6 +4,7 @@ import { registerExportHandlers } from './modules/export';
 import { registerModelHandlers } from './modules/models';
 import { registerThemeHandlers } from './modules/theme';
 import { registerUpdateHandlers } from './modules/update';
+import { registerWebSearchHandlers } from './modules/web-search';
 import { registerWindowHandlers } from './modules/window';
 
 const studioRegistrars = new Map<string, () => void>();
@@ -31,5 +32,6 @@ export const registerIpcHandlers = (): void => {
   registerExportHandlers();
   registerModelHandlers();
   registerUpdateHandlers();
+  registerWebSearchHandlers();
   for (const register of studioRegistrars.values()) register();
 };

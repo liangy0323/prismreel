@@ -38,6 +38,7 @@
           <div class="settings-dialog__panel">
             <appearance-panel v-if="activeSection === 'appearance'" />
             <models-panel v-else-if="activeSection === 'models'" />
+            <web-search-panel v-else-if="activeSection === 'web-search'" />
             <export-panel v-else-if="activeSection === 'export'" />
             <about-panel v-else-if="activeSection === 'about'" />
           </div>
@@ -55,10 +56,12 @@ import AboutPanel from './components/about-panel.vue';
 import AppearancePanel from './components/appearance-panel.vue';
 import ExportPanel from './components/export-panel.vue';
 import ModelsPanel from './components/models-panel.vue';
+import WebSearchPanel from './components/web-search-panel.vue';
 
 const navItems: readonly SettingsNavItem[] = [
   { id: 'appearance', label: '外观与主题', icon: 'Palette' },
   { id: 'models', label: '模型与密钥', icon: 'Cpu' },
+  { id: 'web-search', label: '联网搜索', icon: 'Globe' },
   { id: 'export', label: '导出与存储', icon: 'FolderOpen' },
   { id: 'about', label: '关于与更新', icon: 'ShieldCheck' },
 ];

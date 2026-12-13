@@ -1,94 +1,53 @@
-# AI 导演如何修改舞台
+# AI 导演如何修改舞台（Agent v2 单轨架构）
 
-在音乐制作台提交「把镜头拉远，保留当前竖屏」后，导演会收到本轮提示词、对话历史和当前舞台摘要。模型可以选择已注册的动作或创作新的画面。只有通过本机校验并改变舞台状态的回合，才会出现可恢复的版本卡。
+PrismReel AI 导演采用**全协议统一的单轨原生 Tool Calling 闭环**：信任大模型原生的自然语言理解能力，向其提供清晰的 4 层舞台模型、脱敏实时 `StageSnapshot`、跨轮有序素材标签，以及与制作台图层和 4 大精调面板 1:1 正交对齐的原子工具集。
 
-从音乐工坊发送提示词后，导演根据本轮目标选择现有场景或创作新画面。快捷指令只填写文字。首轮等待时预览区显示加载动效，失败后可重新生成或手动选择舞台。占位图仅用于界面提示，不写入工程或参与导出。音频和歌词可继续准备。选景时导演可读取曲名和音频分析，直接在工程中应用已注册的场景。重新生成创作请求会再次调用模型，验证成功前保留已有画面。首轮、追问和修复使用相同的计划授权。选景计划开放内置舞台，原创计划只接受自定义画面。无图片时，返回的计划格式不合法会自动重试一次。
+不再维护文本围栏解析器、前置意图路由器（`edit-planner`）或跨进程二次反思协议；一切校验诊断与自愈均在同一 Tool Session Loop 内自然完成。
 
-点击灵感卡片会预览对应的内置舞台，选择「去创作」后才创建工程。灵感工程自带的开场白属于模板内容，后续对话才会调用所选模型。两种工程都支持在「手动调整」中选择舞台。
+## 工坊与进程拓扑
 
-## 工坊与进程
+`StudioDirectorRegistry` 以 `studioId` 为键注册工坊的 `ToolStudio` 定义（含极简场景说明书与 JSON Schema 工具表）。新增工坊（卡点宣发 / 数据动态 / 录屏成片）只需注册自身的工具目录与渲染端执行器，完全复用底层 `UtilityProcess` 隔离与 4 协议流式传输底座。[注册表](../apps/main/src/agent/modules/studio-registry.ts) · [工坊工具契约](../apps/main/src/types/modules/tool-session.ts)
 
-`StudioDirectorRegistry` 以工坊 ID 为键注册插件。每个定义提供 `studioId` 和 `displayName`，可另行声明角色、指令、工具字典、产物围栏、上下文格式化器、产物校验器和专职任务。注册时检查 ID 和围栏是否重名，以及工具引用的围栏是否存在。新增工坊可沿用公共传输与回合协议，单独定义创作者能调整什么。[注册表](../apps/main/src/agent/modules/studio-registry.ts) · [插件契约](../apps/main/src/types/modules/studio-director.ts)
+主进程按需启动 Electron `UtilityProcess`，把一对 `MessagePort` 分别交给渲染端与导演工作进程。工作进程以纯 Node 执行多步工具会话与远端请求，按模型 ID 向主进程 `safeStorage` 临时索取解密凭据；渲染端与模型上下文永远不接触明文密钥、本地磁盘绝对路径或运行时 `blob:`/`data:` 地址。[进程桥接](../apps/main/src/agent/modules/bridge.ts) · [工作入口](../apps/main/src/agent/worker.ts)
 
-主进程按需启动 Electron `UtilityProcess`，把一对 `MessagePort` 分别交给渲染端和导演工作进程。工作进程以纯 Node 执行工坊编排与模型请求，按模型配置向主进程获取所需凭据。渲染端只选择模型配置 ID。音乐工坊提供舞台、音频分析、歌词、封面可用性与受控图片清单作为上下文，过滤本地路径、图片数据地址与凭据字段。[进程桥接](../apps/main/src/agent/modules/bridge.ts) · [工作入口](../apps/main/src/agent/worker.ts) · [音乐上下文](../apps/main/src/agent/studios/music-visual/context-formatter.ts)
+## 四协议全量原生 Tool Calling
 
-## 模型连接与流式输出
+| 入口                    | 实际使用的协议与 Tool Calling 机制                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------------- |
+| OpenAI 及默认兼容供应商 | Chat Completions（`/chat/completions`）：SSE 流式增量 `tool_calls` 与 `role: "tool"` 回传。       |
+| OpenAI Responses        | 端点以 `/responses` 结尾：`instructions` + `input` + `function_call` / `function_call_output`。   |
+| Anthropic               | Messages（`/v1/messages`）：`tools` + 流式 `tool_use` / `input_json_delta` + 合并 `tool_result`。 |
+| Ollama                  | 根地址或 `/api` 走 `/api/chat` 原生 NDJSON `tools` / `tool_calls`；`/v1` 地址走 OpenAI 兼容协议。 |
 
-| 入口                    | 实际使用的协议                                                                            |
-| ----------------------- | ----------------------------------------------------------------------------------------- |
-| OpenAI 及默认兼容供应商 | Chat Completions，读取 SSE 事件。                                                         |
-| OpenAI Responses        | OpenAI 或自定义兼容配置的端点以 `/responses` 结尾时，使用 Responses 请求和事件格式。      |
-| Anthropic               | Messages 接口，系统提示独立传递，使用 Anthropic 的事件格式。                              |
-| Google Gemini           | 预置地址走 Google 的 OpenAI 兼容入口，使用 Chat Completions。                             |
-| 自定义兼容中转          | 使用所配置的 HTTP(S) 网关和模型 ID，按端点选择 Chat Completions 或 Responses。            |
-| Ollama                  | 根地址或原生 API 地址走 `/api/chat`，逐行读取 NDJSON。使用预置的 `/v1` 地址时走兼容协议。 |
+当远端端点明确返回不支持工具调用（HTTP 400/422 且错误指向 `tools` 不支持）时，协议层返回 `TOOLS_UNSUPPORTED` 并清晰提示用户切换支持函数调用的模型，不再维护第二套兼容大脑。[协议适配器](../apps/main/src/agent/modules/llm-provider.ts) · [流式网关](../apps/main/src/agent/modules/llm-stream.ts)
 
-传输层把供应商事件转换为正文、推理增量、结束原因和可选用量。遇到模型在正文里返回的 `<think>` 标签，拆分器会跨网络分片识别起止位置，也能处理嵌套标签。模型返回的思考片段进入独立显示区，正文继续交给 Markdown 渲染。阶段提示另由实际执行事件触发，例如检测到产物围栏才进入编写产物阶段。[协议路由](../apps/main/src/agent/modules/llm-provider.ts) · [思考分流](../apps/main/src/agent/modules/think-splitter.ts) · [回合编排](../apps/main/src/agent/modules/turn-orchestrator.ts)
+## 场景理解与跨轮指代
 
-## 按舞台对象连续编辑
+1. **极简场景理解提示词**（[音乐工坊工具目录](../apps/main/src/agent/studios/music-visual/tool-studio.ts)）：说明舞台的 4 层结构（主舞台层 / 时间轴分镜层 / 前景 7 图层 / 声场·封面·歌词·画面 4 个精调面板）、素材事实原则与节拍默契。用户只咨询、对比方案或要求别改画面时，模型直接文字回复，不调用修改工具。
+2. **脱敏实时 `StageSnapshot`**（[上下文快照](../apps/renderer/src/views/music-visual/domain/music-tool-context.ts)）：每轮随请求附带曲目时长/裁剪区间/BPM/音频段落、当前 4 层舞台状态（含分镜每段真实绑定的素材与循环状态）、本轮有序图片 `turnImages` 与工程图库 `projectImages`（标出各素材在底图与分镜的使用情况）。
+3. **跨轮自然指代**：历史用户发言若附带过图片，序列化为历史上下文时自动前置 `[本轮附带图片按选择顺序: 1=assetId(fileName, role=...)]`，跨轮无附件追问（「刚才那三张」「去掉第二张」「把顺序反过来」）与重开工程均可自然理解。
 
-使用 Chat Completions 兼容端点时，已有舞台和收到图片的原创请求共用原生工具。内置灵感、图片、二维和三维场景均可编辑前景。舞台为空且未提供图片的首次创作，以及 Responses、Anthropic 和 Ollama 配置沿用兼容流程。
+## 正交原子工具与时间轴循环
 
-1. [导演进程](../apps/main/src/agent/modules/tool-session.ts) 汇集流式调用的参数，确认完整后按顺序发给制作台。制作台在同一份内存草稿上执行，将每个工具的结果按对应编号回传。每轮最多发出 6 次模型请求、执行 12 项调用。协议续接数据只保存在当前会话内存中，退出工程后清除。
-2. [工坊工具目录](../apps/main/src/agent/studios/music-visual/tool-studio.ts) 按当前对象提供前景、画幅、舞台参数、调色、后期、声场、歌词、封面、分镜、图片与光效、二维和三维创作。自定义三维场景可单独调整镜头。用户可以要求切换内置舞台，手选背景时禁止替换底图。图片按工程内编号引用，模型拿不到原图、音频文件或本机路径。手选背景必须上屏，手选参考不能被铺成底图。默认自动用途允许取色后只创作全屏画面。
-3. [制作台执行器](../apps/renderer/src/views/music-visual/domain/music-tool-executor.ts) 绑定新图时完整显示原图，缩放为 100%。首次绑定可以同时调整明暗、柔焦、运动和叠加光效。模型若要在首次绑定时更改构图，须在 `framingRequest` 中引用本轮用户的原话。执行器只验证引用存在，语义仍由模型判断。重复执行相对缩放时只按起始倍率计算一次。“重新生成”沿用原指令的起点，“再缩小”从当前倍率开始。
-4. [回合收尾](../apps/renderer/src/views/music-visual/domain/music-tool-turn.ts) 根据实际修改生成回执。光效编译失败或连接中断时，可以单独保存已验证的底图。主动停止则丢弃未提交的草稿。手动换场或修改同一字段发生冲突时，保留手动结果。工具已执行后不会自动重跑旧流程。只有端点明确拒绝工具且还没执行任何工具时，才允许转回兼容流程。
+音乐工坊向模型声明 16 个扁平正交的原子工具，彻底移除 `framingRequest` 原话背诵、`replaceCurrentImage` 互卡锁与强制前置 `inspect_stage` 拦截：
 
-### 手动调整与导演如何共同修改舞台
+- **观察与取色**：`inspect_stage`（按需读取完整 GLSL/3D 源码、分镜详情，或按 `assetId` 提取本地配色）。
+- **主舞台层**：`set_builtin_stage`（切换内置旗舰/经典舞台）、`set_backdrop_image`（合并绑定与构图、支持相对 `scaleBy` 与绝对 `zoom`）、`set_overlay_fx`（在图片底图或图片分镜上叠加稀疏音乐光效）、`set_custom_2d_shader`（自定义 2D GLSL ES 3.00）、`set_custom_3d_scene`（自定义 3D 场景树，含完整节点动效与粒子运动支持）、`patch_3d_camera`（仅在 `custom-3d` 舞台开放）。
+- **时间轴层（`set_storyboard`）**：支持最多 32 段分镜，每段可独立指定受控图片与构图（`visual.type="image"`）、内置舞台（`visual.type="builtin"`）或延续主舞台（`visual.type="inherit"`），并支持顶层 `loop: true` 按周期无缝循环至曲目/裁剪终点（含首帧直出与跨周期末段→首段平滑转场）。空舞台也可一步直接用 `set_storyboard` 创建多图轮播。
+- **前景与精调面板**：`set_foreground_visibility`（独立控制 7 项成片前景）、`set_aspect_ratio`、`set_palette`、`set_stage_params`、`set_post_fx`、`set_audio_fx`、`set_lyrics_style`、`set_cover_overlay`。
 
-无音轨时，预览和导出只推进时间，节拍、频谱和声像均为零。内置场景自行处理真实音频，原创场景由导演根据用户描述判断是否跟拍。比如“水面泛起涟漪”只按时间变化，“让涟漪跟着鼓点扩散”在场景里读取节拍。通用后期不接收音频参数，旧工程中的全局镜头脉冲和强拍色散不再生效。
+实时预览、时间轴拖拽、分镜条高亮与离线逐帧导出共用确定性求值函数 [storyboard-engine.ts](../apps/renderer/src/engine/storyboard/storyboard-engine.ts)，离线导出在准备阶段预解码分镜全部受控图片，保证零黑帧。[导出管线](../apps/renderer/src/views/music-visual/domain/music-export-runner.ts)
 
-[场景操作](../apps/renderer/src/views/music-visual/domain/scene-reducer.ts)统一预设和锚点处理。切换声场或后期预设时先取新预设默认值，再叠加显式参数。单独修改参数保留其他值。播放速度仅在慢放模式生效，范围为 0.78 至 0.94。全局后期、速度、律动和声场轨变更会清除相应的逐段覆盖。切换主体时暂停不兼容的分镜并保留其数据，纯节奏分镜可以继续播放。封面改为手动锚点时清除之前的自动坐标。
+## 客观硬底线与诚实提交
 
-在原生工具流程中，舞台尚无画面时可以单独保存前景、画幅或声场设置，不创建空白画面版本。已提交的版本在回执之外提供可展开的模型创作说明。执行过程只显示实际进度，模型推理内容不会写入工程。
+- **安全与素材底线**：仅接受当前工程受控 `assetId`，拒绝路径、外链与跨工程 ID；用户手选 `role="reference"`（仅供参考）的图片禁止绑为底图或分镜图，仅允许取色。
+- **编译与试绘底线**：GLSL 经过静态安全检查与 WebGL2 离线编译；3D 场景经过 `sanitizeCustom3DScene` 校验与真实试绘；单步并行调用中某项校验失败仅返回该项错误，绝不连坐跳过其余合法调用；模型在同一 Tool Loop 内按诊断细节直接自愈。
+- **预算与诚实提交**：每轮上限 8 步、20 次工具调用；**触顶（`BUDGET_EXCEEDED`）、断连或用户取消一律丢弃未完成草稿、保留上一版舞台，绝不提交半成品假版本**。
+- **并发手调合并与真实回执**：提交前经 [draft-merge.ts](../apps/renderer/src/views/music-visual/domain/draft-merge.ts) 做三方字段合并，并在单次 SQLite 事务中原子写入版本快照与消息；回执如实输出实际生效的图层与分镜素材序列/循环周期。[执行器](../apps/renderer/src/views/music-visual/domain/music-tool-executor.ts) · [回合收尾](../apps/renderer/src/views/music-visual/domain/music-tool-turn.ts)
 
-### 画面前景和光效
+## 验收
 
-[舞台状态](../apps/renderer/src/views/music-visual/domain/music-stage-controls.ts) 区分图层开关、素材是否可用和当前显示状态。导演通过 `set_foreground_visibility` 单独或组合控制七项前景，手动调整面板与导演共用相同的数据。
+构建 `shared`、`preload` 与 `main` 后可运行：
 
-- 进度条与时间码、曲名与歌手、频道水印、8D 光轨使用 `stage.foreground`，可在「手动调整 → 画面前景」调整。旧工程省略开关时保留原显示方式。隐藏成片进度条不影响编辑器时间轴，隐藏光轨也不会关闭音效。
-- 实时频谱波形沿用 `enableSoundRail`。顶部 8D 声像游标受 `spatialRail` 控制，音频预设单独决定听到的声场。
-- 封面沿用 `cover.enabled`，歌词沿用 `lyricStyle`。隐藏歌词时记住原排版，恢复时用回原样式。
-
-前景由 Canvas 绘制，预览和导出共用场景投影。图片上的新光效采用滤色混合，纯黑区域保持底图亮度。已有工程未指定混合方式时沿用普通混合，仅调整强度或重复提交相同源码不会改变混合方式。
-
-重写已有着色器或三维主体之前，先通过查询拿到当前源内容。局部调节使用独立参数。图片光效先编译滤色入口，拒绝两组样本都为纯黑的新增光效。WebGL 在静音和强拍两组输入下对比新旧着色器，采样帧完全相同时拒绝替换。只在其他时间、分辨率或音频条件下出现的变化可能被漏判。回执按舞台实际差异生成。模型仍负责理解用户意图，宿主只能检查对象、参数和实际变化。
-
-### 验收
-
-构建 shared、preload 和 main 后运行 `node apps/main/tests/smoke/director-session-audit.mjs`。默认用本机模拟端点验证单图创作、相对缩放、独立光效和取色后重绑。加 `--controls` 检查首轮铺满、柔焦、漂移、声场和后期预设，加 `--foreground` 检查竖屏图片舞台连续编辑，加 `--inspiration` 检查内置极光，加 `--piano` 检查 3D 星夜钢琴。前景验收会合成 WebGL 与 Canvas 图层，并关闭、重开临时 SQLite 文件进行像素对比。`--legacy` 用于对照兼容流程。
-
-Windows 下关闭开发版后，显式添加 `--live` 才会调用本机已配置的官方 DeepSeek，消耗相应模型用量。验收使用合成图片、模拟歌曲分析与独立测试工程。
-
-## 兼容流程如何校验动作
-
-1. **拆分回复。** 模型可以输出 Markdown 说明和 `director-actions` 动作列表。流式读取器按当前工坊的注册表额外识别产物围栏。音乐工坊注册 `glsl` 和 `scene-3d`，动作通过 `artifactKey` 引用具体产物。普通代码块仍留在回复正文。解析器检查围栏闭合、动作结构、工具白名单和产物预检结果。[围栏读取器](../apps/main/src/agent/modules/director-fences.ts) · [输出解析器](../apps/main/src/agent/modules/director-parser.ts)
-2. **在草稿上执行。** 宿主先检查参数类型、范围、场景编号和资产归属。选景计划可用 `set_shader` 选择内置舞台。原创主题可以产生 `set_custom_shader` 或 `set_custom_3d_scene`，镜头微调可以用 `patch_3d_camera`。新 GLSL 交给本机 WebGL 编译，声明式 3D 场景经过节点与材质校验后构建并试绘。背景图片只能选择工程已导入的资产。实际舞台在这一阶段仍可继续手调。[音乐工坊工具](../apps/main/src/agent/studios/music-visual/tools.ts) · [动作执行器](../apps/renderer/src/views/music-visual/domain/action-executor.ts) · [编译与试绘](../apps/renderer/src/engine/webgl/shader-renderer.ts)
-3. **定点修复。** 对可定位的拒绝项，通用 `agent-turn-runner` 自动发起 `studio-reflect`，附上原始提示词、当前草稿及诊断。动作须对准原工具与诊断编号，产物须对准待修复的键。每次只清除已有对应替换的诊断，最多追加两轮。修复期间界面保留可见的阶段反馈。若原创画面缺失或核心画面校验失败，则保留当前舞台。若只有分镜等辅助动作未通过检查，提交已通过检查的画面并单独列出跳过项。[渲染端回合状态机](../apps/renderer/src/agent/modules/agent-turn-runner.ts) · [音乐回合控制](../apps/renderer/src/views/music-visual/composables/use-music-director.ts)
-
-## 兼容流程中的图片背景与三维舞台
-
-音乐工坊先通过 `studio-task` 解析本轮编辑目标。请求包含本轮文字、最近的用户要求、当前画幅与背景构图、上一生效版本的操作名和本次图片的文件名及用途。模型只返回结构化 JSON，不能在这一步指定素材标识、提交场景源码或更改工程。主进程与渲染进程分别检查协议。无法确定目标时会提示补充说明，并保留原画面。
-
-在发送前可将图片标为「背景」或「参考」。默认「自动」由模型按图片顺序逐一标注。用户的明确选择优先。制作台从本次的实际入库结果中取出素材标识，模型不能把指定背景换成图库里的另一张图片。图片内容保留在本地。若有多张图片，只能指定一张作为当前底图。
-
-用户消息用 `imageInputs` 按原顺序记录工程图片编号与用户选择的用途。重新生成时复用这组素材，不重新导入文件。上一轮未能生成画面时，用户可以直接在对话里补充说明。首轮失败且没有附件记录的旧工程，重新生成时优先使用正在显示的图片，舞台为空时仅恢复图库里的唯一候选。
-
-制作台根据计划选择本轮工具和产物类型。即使模型越权返回其他工具或未绑定的代码围栏，执行器也会再次检查并跳过。补交时沿用同一份计划，检查是否补齐原有目标。图片的相对缩放在第一轮解析后就固定为绝对倍率，重试不会再次累乘。若在生成中手动切换图片，原图上的操作不写入新图。
-
-[编辑协议](../packages/shared/src/types/modules/music-edit.ts) · [边界检查](../packages/shared/src/utils/modules/music-edit.ts) · [目标解析](../apps/main/src/agent/studios/music-visual/edit-planner.ts) · [素材绑定](../apps/renderer/src/views/music-visual/domain/music-direction.ts)
-
-- 选用图片背景后，`image-backdrop` 负责构图，自定义 GLSL 作为独立光效层，默认混合强度为 28%，上限为 45%。旧工程没有混合强度时继续按原效果显示。预览、分镜转场和离线合成都在电影后期之前完成叠加。
-- 新图片默认完整显示，画幅差异用柔焦背景填充。选择「铺满裁切」可让图片等比填满画布。两种模式都以各自的基准尺寸计算缩放，缩放小于 100% 时采用完整显示模式。
-- 自然语言指令会先消耗一次短模型调用。纯构图或画幅修改由宿主直接执行，创作、其他参数编辑和问答再进入生成阶段。「手动调整 → 画面」完全在本地执行。历史工程若仍保留被特效替换的图片，可用「恢复图片背景」重新启用。
-- 空舞台只有一张默认「自动」图片时，如果规划格式损坏，制作台直接用原图作为底图，并仅允许生成其上的光效。手动指定的背景和重试时仍在使用的同一张图也支持这条路径。仅作参考、已有其他舞台、多个候选且未指定背景时不会自行选图。有效的问答和澄清请求不会触发这条路径。
-- 模型连接失败时可独立提交上述底图。生成光效失败时保留已确认的本地构图。用户主动停止时整轮取消。回执按提交的构图和叠加强度生成。
-- 明确要求创建三维舞台时，模型使用场景树与相机工具。宿主按目标画幅分别试绘静音首帧和模拟强拍帧。近乎纯色的画面会触发定点修复。这项检查无法判断主题还原度或艺术质量。
-
-## 手调、取消与版本
-
-`agent-client` 通过请求 ID 关联阶段、正文、结果与错误，通过 `AbortSignal` 向工作进程发送取消请求。创作者可以在生成途中停止或切换工程，已取消回合的迟到结果不会成为舞台版本。[端口客户端](../apps/renderer/src/agent/modules/agent-client.ts) · [共享消息契约](../packages/shared/src/types/modules/studio-protocol.ts)
-
-提交前，`mergeDirectorDraft` 比较发起回合时的舞台、通过校验的导演草稿和提交瞬间的手调结果。只有导演修改的字段采用草稿值，只有用户修改的字段保留现场值。双方修改同一字段且结果不同时保留手调，并在执行轨迹中记录跳过的路径。对象按字段处理，分镜等有顺序的数组整体比较。[三方合并](../apps/renderer/src/views/music-visual/domain/draft-merge.ts)
-
-最终由主进程 `commitMusicDirectorTurn` 在一次 SQLite 事务中保存用户消息、含执行轨迹的导演消息、舞台和当前版本引用。有画面或参数变更时，导演消息还携带可恢复的快照。提交成功后，界面更新版本卡，重新打开工程也能查看对应的对话与舞台。[事务实现](../apps/main/src/studios/music-visual/project-service.ts)
+- `node apps/main/tests/smoke/director-session-audit.mjs`（可选 `--controls` / `--foreground` / `--inspiration` / `--piano` / `--live`）
+- `pnpm package --dir` 后运行 `node scripts/verify-packaged-ffmpeg.mjs` 与 `node apps/main/tests/smoke/packaged-app.mjs`。

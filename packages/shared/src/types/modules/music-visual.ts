@@ -213,6 +213,11 @@ export interface MusicBackgroundImagePatch {
    * 更新后的 8D 声场视差强度（0~1）
    */
   panParallax?: number;
+
+  /**
+   * 本段叠加音乐光效不透明度（0~0.45）
+   */
+  overlayOpacity?: number;
 }
 
 /**
@@ -934,6 +939,11 @@ export interface MusicVisualStoryboard {
   enabled: boolean;
 
   /**
+   * 播完末段后是否按当前段落序列周期循环至曲目或裁剪终点（缺省为 false，停留于末段）
+   */
+  loop?: boolean;
+
+  /**
    * 整曲 MV 视觉剧本一句话总览
    */
   summary?: string;
@@ -947,6 +957,26 @@ export interface MusicVisualStoryboard {
    * 按时间升序排列的分镜段落集合
    */
   sections: MusicStoryboardSection[];
+}
+
+/**
+ * 附件用途由用户锁定或交给导演按自然语言判断。
+ */
+export type MusicImageRole = 'auto' | 'background' | 'reference';
+
+/**
+ * 一轮对话实际附带的工程图片。重启与重新生成时复用受控标识，不持久化本地路径或预览地址。
+ */
+export interface MusicImageInput {
+  /**
+   * 已入库的工程素材标识
+   */
+  assetId: string;
+
+  /**
+   * 用户发送时选择的用途
+   */
+  role: MusicImageRole;
 }
 
 /**

@@ -174,12 +174,13 @@ it('Anthropic 原生 SSE 合并开始和结束用量，区分正文与原生思�
   );
 });
 
-it('显式 Responses 地址发送 input 和 max_output_tokens，流式返回正文、推理摘要与用量', async () => {
+it('显式 Responses 地址发送 instructions、input 和 max_output_tokens，流式返回正文、推理摘要与用量', async () => {
   await request(
     async (req, res) => {
       const body = await readRequest(req);
       assert.equal(req.url, '/v1/responses');
-      assert.deepEqual(body.input, baseMessages);
+      assert.equal(body.instructions, '角色');
+      assert.deepEqual(body.input, [baseMessages[1]]);
       assert.equal(body.max_output_tokens, 150);
       assert.equal(body.store, false);
       sse(res).end(
@@ -202,6 +203,148 @@ it('显式 Responses 地址发送 input 和 max_output_tokens，流式返回正�
         finishReason: 'stop',
         usage: { promptTokens: 8, completionTokens: 2, totalTokens: 10 },
       });
+    }
+  );
+});
+
+it('Anthropic、Responses 与 Ollama 原生协议均支持流式 Tool Calling 与多工具回传序列化', async () => {
+  const sampleTools = [
+    {
+      name: 'set_storyboard',
+      description: '编排分镜',
+      parameters: { type: 'object', properties: { loop: { type: 'boolean' } } },
+    },
+  ];
+  const conversation = [
+    { role: 'system', content: '导演规则' },
+    { role: 'user', content: '三张图轮播' },
+    {
+      role: 'assistant',
+      content: null,
+      tool_calls: [
+        { id: 'c1', type: 'function', function: { name: 'set_storyboard', arguments: '{"loop":true}' } },
+        { id: 'c2', type: 'function', function: { name: 'inspect_stage', arguments: '{}' } },
+      ],
+    },
+    { role: 'tool', tool_call_id: 'c1', name: 'set_storyboard', content: '{"ok":true}' },
+    { role: 'tool', tool_call_id: 'c2', name: 'inspect_stage', isError: true, content: '{"ok":false}' },
+  ];
+
+  // 1. Anthropic Messages：连续 tool_result 自动合并至单条 user 消息，流式拼装 input_json_delta
+  await request(
+    async (req, res) => {
+      const body = await readRequest(req);
+      assert.equal(body.system, '导演规则');
+      assert.equal(body.tools[0].input_schema.type, 'object');
+      const lastMsg = body.messages.at(-1);
+      assert.equal(lastMsg.role, 'user');
+      assert.equal(lastMsg.content.length, 2);
+      assert.equal(lastMsg.content[0].type, 'tool_result');
+      assert.equal(lastMsg.content[1].is_error, true);
+      sse(res).end(
+        [
+          { type: 'message_start', message: { usage: { input_tokens: 20, output_tokens: 2 } } },
+          { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'tu_1', name: 'set_storyboard', input: {} } },
+          { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"loop":' } },
+          { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: 'true}' } },
+          { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 12 } },
+          { type: 'message_stop' },
+        ]
+          .map((event) => 'event: ' + event.type + '\n' + frame(event))
+          .join('')
+      );
+    },
+    async (base) => {
+      const res = await streamLlmCompletion(
+        { baseUrl: base + '/v1', modelId: 'claude-3-7', provider: 'anthropic', apiKey: 'k' },
+        conversation,
+        { onTextDelta: () => {} },
+        new AbortController().signal,
+        { tools: sampleTools }
+      );
+      assert.equal(res.finishReason, 'stop');
+      assert.deepEqual(res.calls, [
+        { id: 'tu_1', type: 'function', function: { name: 'set_storyboard', arguments: '{"loop":true}' } },
+      ]);
+    }
+  );
+
+  // 2. OpenAI Responses API：function_call / function_call_output 编码与流式 delta/done 拼装
+  await request(
+    async (req, res) => {
+      const body = await readRequest(req);
+      assert.equal(body.instructions, '导演规则');
+      assert.equal(body.tools[0].type, 'function');
+      assert.equal(body.tools[0].name, 'set_storyboard');
+      assert.ok(body.input.some((item) => item.type === 'function_call' && item.call_id === 'c1'));
+      assert.ok(body.input.some((item) => item.type === 'function_call_output' && item.call_id === 'c2'));
+      sse(res).end(
+        [
+          {
+            type: 'response.output_item.added',
+            output_index: 0,
+            item: { id: 'fc_1', type: 'function_call', call_id: 'call_resp_1', name: 'set_storyboard', arguments: '' },
+          },
+          { type: 'response.function_call_arguments.delta', item_id: 'fc_1', output_index: 0, delta: '{"loop":' },
+          { type: 'response.function_call_arguments.delta', item_id: 'fc_1', output_index: 0, delta: 'true}' },
+          {
+            type: 'response.function_call_arguments.done',
+            item_id: 'fc_1',
+            output_index: 0,
+            arguments: '{"loop":true}',
+          },
+          { type: 'response.completed', response: { status: 'completed', usage: { input_tokens: 9, output_tokens: 4 } } },
+        ]
+          .map(frame)
+          .join('')
+      );
+    },
+    async (base) => {
+      const res = await streamLlmCompletion(
+        { baseUrl: base + '/v1/responses', modelId: 'gpt-5', provider: 'openai', apiKey: 'k' },
+        conversation,
+        { onTextDelta: () => {} },
+        new AbortController().signal,
+        { tools: sampleTools }
+      );
+      assert.equal(res.finishReason, 'stop');
+      assert.deepEqual(res.calls, [
+        { id: 'call_resp_1', type: 'function', function: { name: 'set_storyboard', arguments: '{"loop":true}' } },
+      ]);
+    }
+  );
+
+  // 3. Ollama 原生 /api/chat：assistant.tool_calls 以对象发送，tool 消息带 tool_name，自动补全 callId
+  await request(
+    async (req, res) => {
+      const body = await readRequest(req);
+      assert.equal(req.url, '/api/chat');
+      assert.deepEqual(body.messages[2].tool_calls[0].function.arguments, { loop: true });
+      assert.equal(body.messages[3].tool_name, 'set_storyboard');
+      res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+      res.end(
+        JSON.stringify({
+          message: { role: 'assistant', content: '', tool_calls: [{ function: { name: 'set_storyboard', arguments: { loop: true } } }] },
+          done: false,
+        }) +
+          '\n' +
+          JSON.stringify({ done: true, prompt_eval_count: 4, eval_count: 5 }) +
+          '\n'
+      );
+    },
+    async (base) => {
+      const res = await streamLlmCompletion(
+        { baseUrl: base, modelId: 'qwen2.5', provider: 'ollama', apiKey: '' },
+        conversation,
+        { onTextDelta: () => {} },
+        new AbortController().signal,
+        { tools: sampleTools }
+      );
+      assert.equal(res.finishReason, 'stop');
+      assert.equal(res.calls.length, 1);
+      assert.equal(res.calls[0].function.name, 'set_storyboard');
+      assert.equal(res.calls[0].function.arguments, '{"loop":true}');
+      assert.ok(res.calls[0].id.startsWith('ollama-call-'));
     }
   );
 });

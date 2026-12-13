@@ -4,7 +4,7 @@ export * from './modules/ipc';
 export * from './modules/model';
 export * from './modules/theme';
 export * from './modules/update';
+export * from './modules/web-search';
 export * from './modules/music-visual';
 export * from './modules/music-assets';
 export * from './modules/music-project';
-export * from './modules/music-edit';
