@@ -21,6 +21,9 @@ export { computeTextLegibilityProtection, resolveLyricScale } from './foreground
 export class ForegroundCanvasRenderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D | null;
+  private staticLayerCanvas: HTMLCanvasElement | null = null;
+  private staticLayerCtx: CanvasRenderingContext2D | null = null;
+  private staticLayerKey = '';
   private isDisposed = false;
 
   /**
@@ -38,6 +41,23 @@ export class ForegroundCanvasRenderer {
    */
   public get isSupported(): boolean {
     return this.ctx !== null && !this.isDisposed;
+  }
+
+  /**
+   * 统一判定当前帧实际生效的场景与叠加内容是否存在任意可见前景元素。
+   * 综合覆盖前景主体（黑胶唱片 / 动态声轨，含分镜段落覆盖）、7 项前景开关、封面、歌词、频道印记与进度条，
+   * 供离线合成器在全隐藏场景下安全跳过前景绘制与 GPU 纹理上传。
+   */
+  public hasVisibleContent(scene: MusicVisualScene, overlay: ForegroundOverlayContext): boolean {
+    const visibility = scene.foreground;
+    if (visibility?.watermark !== false && overlay.channelWatermark.trim()) return true;
+    if (visibility?.spatialRail !== false && overlay.enable8D) return true;
+    if (scene.foregroundMode === 'vinyl-disc' || scene.foregroundMode === 'sound-rail') return true;
+    if (scene.cover?.enabled && overlay.coverImage) return true;
+    if (visibility?.title !== false && overlay.trackTitle.trim()) return true;
+    if (scene.lyricStyle !== 'hidden' && overlay.lyrics.length > 0) return true;
+    if (visibility?.progress !== false) return true;
+    return false;
   }
 
   /**
@@ -91,9 +111,8 @@ export class ForegroundCanvasRenderer {
     const cover = scene.cover?.enabled ? (overlay.coverImage ?? null) : null;
     const legibility = computeTextLegibilityProtection(scene, transition);
 
-    if (visibility?.watermark !== false) {
-      drawChannelWatermark(ctx, overlay.channelWatermark, w, h, unit, isPortrait);
-    }
+    const showWatermark = visibility?.watermark !== false && Boolean(overlay.channelWatermark.trim());
+    const showEditorial = visibility?.title !== false && Boolean(overlay.trackTitle.trim());
 
     if (visibility?.spatialRail !== false && overlay.enable8D) {
       drawSpatialPanRail(ctx, centerX, h, unit, audio, accent, isPortrait);
@@ -120,19 +139,87 @@ export class ForegroundCanvasRenderer {
     }
 
     const compactTitle = Object.hasOwn(MUSIC_VISUAL_FLAGSHIPS, scene.shaderId);
-    if (visibility?.title !== false && overlay.trackTitle.trim())
-      drawTrackEditorial(
-        ctx,
-        scene,
-        overlay,
-        centerX,
-        compactTitle ? h * 0.12 : titleY,
-        w,
-        compactTitle ? unit * 0.57 : unit,
-        accent,
-        isPortrait,
-        legibility
-      );
+    const editorialY = compactTitle ? h * 0.12 : titleY;
+    const editorialUnit = compactTitle ? unit * 0.57 : unit;
+
+    if (showWatermark || showEditorial) {
+      if (typeof document !== 'undefined') {
+        const staticKey = [
+          backingW,
+          backingH,
+          dpr,
+          showWatermark ? overlay.channelWatermark : '',
+          showEditorial ? overlay.trackTitle : '',
+          showEditorial ? overlay.artist : '',
+          showEditorial ? (overlay.audioFxLabel ?? (overlay.enable8D ? '8D' : '')) : '',
+          accent,
+          Math.round(centerX * 10),
+          Math.round(editorialY * 10),
+          Math.round(editorialUnit * 10),
+          scene.aspectRatio,
+          scene.safeAreaPreset,
+          legibility.titleScrimAlpha.toFixed(3),
+          legibility.strokeAlpha.toFixed(3),
+          legibility.shadowAlpha.toFixed(3),
+          legibility.scrimRgb,
+        ].join('|');
+
+        if (!this.staticLayerCanvas) {
+          this.staticLayerCanvas = document.createElement('canvas');
+          this.staticLayerCtx = this.staticLayerCanvas.getContext('2d', { alpha: true });
+        }
+        const sCtx = this.staticLayerCtx;
+        if (sCtx && this.staticLayerCanvas) {
+          if (this.staticLayerKey !== staticKey) {
+            if (this.staticLayerCanvas.width !== backingW || this.staticLayerCanvas.height !== backingH) {
+              this.staticLayerCanvas.width = backingW;
+              this.staticLayerCanvas.height = backingH;
+            }
+            sCtx.save();
+            sCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            sCtx.clearRect(0, 0, logicalWidth, logicalHeight);
+            if (showWatermark) {
+              drawChannelWatermark(sCtx, overlay.channelWatermark, w, h, unit, isPortrait);
+            }
+            if (showEditorial) {
+              drawTrackEditorial(
+                sCtx,
+                scene,
+                overlay,
+                centerX,
+                editorialY,
+                w,
+                editorialUnit,
+                accent,
+                isPortrait,
+                legibility
+              );
+            }
+            sCtx.restore();
+            this.staticLayerKey = staticKey;
+          }
+          ctx.drawImage(this.staticLayerCanvas, 0, 0, logicalWidth, logicalHeight);
+        }
+      } else {
+        if (showWatermark) {
+          drawChannelWatermark(ctx, overlay.channelWatermark, w, h, unit, isPortrait);
+        }
+        if (showEditorial) {
+          drawTrackEditorial(
+            ctx,
+            scene,
+            overlay,
+            centerX,
+            editorialY,
+            w,
+            editorialUnit,
+            accent,
+            isPortrait,
+            legibility
+          );
+        }
+      }
+    }
 
     if (hasVisibleLyrics) {
       drawLyrics(ctx, scene, overlay, timeSec, centerX, w, h, unit, accent, isPortrait, legibility);
@@ -156,6 +243,13 @@ export class ForegroundCanvasRenderer {
     this.isDisposed = true;
     if (this.ctx) {
       this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    }
+    if (this.staticLayerCanvas) {
+      this.staticLayerCanvas.width = 0;
+      this.staticLayerCanvas.height = 0;
+      this.staticLayerCanvas = null;
+      this.staticLayerCtx = null;
+      this.staticLayerKey = '';
     }
   }
 }

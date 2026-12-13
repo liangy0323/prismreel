@@ -48,6 +48,36 @@ export interface CompiledYuvPackProgram {
    * 视频输出尺寸的 uniform 位置，用于计算各平面的采样坐标。
    */
   uVideoSize: WebGLUniformLocation | null;
+  /**
+   * 指示本帧是否存在可见前景纹理（0 时跳过前景采样，彻底避免残留）。
+   */
+  uHasFg: WebGLUniformLocation | null;
+}
+
+/**
+ * 离屏合成器缓存的单 Pass RGBA 合成程序（供 WebCodecs 零读回 GPU 截帧）。
+ */
+export interface CompiledCompositeProgram {
+  /**
+   * 将背景与可选前景直接合成至默认 WebGL2 画布的程序对象。
+   */
+  program: WebGLProgram;
+  /**
+   * 背景画布纹理采样器的 uniform 位置。
+   */
+  uBgTex: WebGLUniformLocation | null;
+  /**
+   * 前景画布纹理采样器的 uniform 位置。
+   */
+  uFgTex: WebGLUniformLocation | null;
+  /**
+   * 视频输出尺寸的 uniform 位置。
+   */
+  uVideoSize: WebGLUniformLocation | null;
+  /**
+   * 指示本帧是否存在可见前景纹理（0/1）。
+   */
+  uHasFg: WebGLUniformLocation | null;
 }
 
 /**

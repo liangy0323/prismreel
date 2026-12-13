@@ -100,3 +100,35 @@ it('频道文字和 8D 光轨可分别隐藏，不清除频道文字或关闭音
   const inactive = render({ spatialRail: true, watermark: true });
   expect(inactive.text).toEqual(render().text);
 });
+
+it('ForegroundCanvasRenderer.hasVisibleContent 准确识别全隐藏帧及分镜覆盖的黑胶与声场光轨', () => {
+  const dummyCanvas = { getContext: () => ({}) } as unknown as HTMLCanvasElement;
+  const renderer = new ForegroundCanvasRenderer(dummyCanvas);
+  const stage = createDefaultStageParams({ title: '测试曲目', aspectRatio: '16:9' });
+  stage.cover.enabled = false;
+  stage.lyricStyle = 'hidden';
+  stage.enableSoundRail = false;
+  stage.foreground = { title: false, progress: false, watermark: false, spatialRail: false };
+
+  const baseScene = toVisualScene(stage);
+  const emptyOverlay = {
+    trackTitle: '测试曲目',
+    artist: '歌手',
+    channelWatermark: '电台',
+    enable8D: false,
+    lyrics: [],
+  };
+
+  // 全隐藏 + minimal-cinema 确认为空，允许导出跳过前景绘制与纹理上传
+  expect(renderer.hasVisibleContent(baseScene, emptyOverlay)).toBe(false);
+
+  // 分镜段落覆盖 foregroundMode 为 vinyl-disc 或 sound-rail 时必须判定为非空，绝不漏绘
+  const vinylScene = applySectionPatchToScene(baseScene, { foregroundMode: 'vinyl-disc' });
+  const railScene = applySectionPatchToScene(baseScene, { foregroundMode: 'sound-rail' });
+  expect(renderer.hasVisibleContent(vinylScene, emptyOverlay)).toBe(true);
+  expect(renderer.hasVisibleContent(railScene, emptyOverlay)).toBe(true);
+
+  // 切回 minimal-cinema 且前景全隐藏后应再次判空
+  const hiddenAgain = applySectionPatchToScene(baseScene, { foregroundMode: 'minimal-cinema' });
+  expect(renderer.hasVisibleContent(hiddenAgain, emptyOverlay)).toBe(false);
+});

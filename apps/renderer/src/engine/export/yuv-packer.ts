@@ -35,6 +35,7 @@ precision highp float;
 uniform sampler2D uBgTex;
 uniform sampler2D uFgTex;
 uniform ivec2 uVideoSize;
+uniform int uHasFg;
 
 out vec4 outColor;
 
@@ -42,6 +43,9 @@ vec3 sampleComposite(vec2 pxCoord, vec2 invSize) {
   vec2 fgUv = pxCoord * invSize;
   vec2 bgUv = vec2(fgUv.x, 1.0 - fgUv.y);
   vec3 bg = texture(uBgTex, bgUv).rgb;
+  if (uHasFg == 0) {
+    return clamp(bg, 0.0, 1.0);
+  }
   vec4 fg = texture(uFgTex, fgUv);
   return clamp(bg * (1.0 - fg.a) + fg.rgb, 0.0, 1.0);
 }
@@ -104,5 +108,34 @@ void main() {
   float v2 = rgbToV(sampleComposite(vec2(float((vCol0 + 2) * 2) + 1.0, py), invSize));
   float v3 = rgbToV(sampleComposite(vec2(float((vCol0 + 3) * 2) + 1.0, py), invSize));
   outColor = vec4(v0, v1, v2, v3);
+}
+`;
+
+/**
+ * GLSL 300 es 单 Pass 前背景预乘 Alpha 合成至默认 WebGL2 画布（供 WebCodecs GPU VideoFrame 零读回直编使用）。
+ *
+ * 坐标约定：输出到默认 WebGL 帧缓冲（Y 轴向上），`bgUv = gl_FragCoord.xy / uVideoSize` 与 WebGL2 离屏纹理一致，
+ * `fgUv.y = 1.0 - bgUv.y` 将 Canvas 2D 顶行优先纹理翻转对齐，确保 `new VideoFrame(canvas)` 画面正向无翻转。
+ */
+export const COMPOSITE_RGBA_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+
+uniform sampler2D uBgTex;
+uniform sampler2D uFgTex;
+uniform ivec2 uVideoSize;
+uniform int uHasFg;
+
+out vec4 outColor;
+
+void main() {
+  vec2 bgUv = gl_FragCoord.xy / vec2(uVideoSize);
+  vec3 bg = texture(uBgTex, bgUv).rgb;
+  if (uHasFg == 0) {
+    outColor = vec4(clamp(bg, 0.0, 1.0), 1.0);
+    return;
+  }
+  vec2 fgUv = vec2(bgUv.x, 1.0 - bgUv.y);
+  vec4 fg = texture(uFgTex, fgUv);
+  outColor = vec4(clamp(bg * (1.0 - fg.a) + fg.rgb, 0.0, 1.0), 1.0);
 }
 `;

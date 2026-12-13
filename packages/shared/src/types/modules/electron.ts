@@ -167,12 +167,18 @@ export type ExportPixelFormat = 'rgba' | 'yuv420p';
  * 主进程支持的 H.264 视频编码器标识（优先本机 GPU 硬件加速，全不可用时无感回退 CPU libx264）
  */
 export type ExportVideoEncoderKind =
+  | 'webcodecs_h264'
   | 'h264_nvenc'
   | 'h264_amf'
   | 'h264_qsv'
   | 'h264_mf'
   | 'h264_videotoolbox'
   | 'libx264';
+
+/**
+ * 渲染端经导出端口送入主进程的视频流传输模式
+ */
+export type ExportVideoStreamMode = 'raw' | 'webcodecs-h264';
 
 /**
  * 单个视频编码器的可读展示元数据
@@ -362,6 +368,11 @@ export interface ExportStartOptions {
    * 渲染端送入 FFmpeg 管道的原始像素格式，默认 rgba；GPU 合成直出时传 yuv420p
    */
   pixelFormat?: ExportPixelFormat;
+
+  /**
+   * 视频帧传输模式：默认 raw 原始帧；硬件直编时使用 webcodecs-h264 压缩分片
+   */
+  videoStreamMode?: ExportVideoStreamMode;
 
   /**
    * 是否优先使用本机探测到的 GPU 硬件编码器（默认 true；关闭时强制走 CPU libx264 兜底）

@@ -1,5 +1,5 @@
 import type { MusicVisualScene } from '@prismreel/shared';
-import type { ForegroundOverlayContext, TextLegibilityProfile } from '@/types';
+import type { BlurredLyricSprite, ForegroundOverlayContext, TextLegibilityProfile } from '@/types';
 import { resolveLyricTimelineState } from '../lyrics/lrc-parser';
 import {
   SERIF_FONT_STACK,
@@ -10,6 +10,75 @@ import {
 } from './foreground-utils';
 import { drawLiquidGlowText } from './foreground-liquid-glow-text';
 import { drawEditorialKineticLyrics } from './foreground-editorial-kinetic-lyrics';
+
+const MAX_BLURRED_LYRIC_SPRITES = 16;
+const blurredLyricCache = new Map<string, BlurredLyricSprite>();
+
+/**
+ * 缓存非活跃景深虚化歌词位图（仅浏览器环境启用），避免每帧对整幅 HiDPI 画布重复执行昂贵的 Skia 高斯滤镜。
+ */
+const getOrCreateBlurredLyricSprite = (
+  text: string,
+  fitSize: number,
+  maxLineW: number,
+  blurPx: number,
+  shadowAlpha: number,
+  dpr: number
+): BlurredLyricSprite | null => {
+  if (typeof document === 'undefined') return null;
+  const blurBucket = Math.round(blurPx * 10) / 10;
+  const shadowBucket = Math.round(shadowAlpha * 20) / 20;
+  const key = `${text}|${fitSize}|${Math.round(maxLineW)}|${blurBucket}|${shadowBucket}|${dpr}`;
+  const hit = blurredLyricCache.get(key);
+  if (hit) {
+    // 刷新 LRU 顺序
+    blurredLyricCache.delete(key);
+    blurredLyricCache.set(key, hit);
+    return hit;
+  }
+
+  const canvas = document.createElement('canvas');
+  const spriteCtx = canvas.getContext('2d', { alpha: true });
+  if (!spriteCtx) return null;
+
+  const font = `400 ${fitSize}px ${SERIF_FONT_STACK}`;
+  spriteCtx.font = font;
+  const textW = Math.min(maxLineW, Math.ceil(spriteCtx.measureText(text).width));
+  const padX = Math.ceil(blurBucket * 3 + 16);
+  const padY = Math.ceil(blurBucket * 3 + 16);
+  const logicalW = Math.max(2, textW + padX * 2);
+  const logicalH = Math.max(2, Math.ceil(fitSize * 1.45) + padY * 2);
+  canvas.width = Math.max(1, Math.round(logicalW * dpr));
+  canvas.height = Math.max(1, Math.round(logicalH * dpr));
+
+  spriteCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  spriteCtx.textAlign = 'center';
+  spriteCtx.textBaseline = 'middle';
+  spriteCtx.font = font;
+  if (blurBucket > 0.2) {
+    spriteCtx.filter = `blur(${blurBucket.toFixed(1)}px)`;
+  }
+  spriteCtx.shadowColor = `rgba(0, 0, 0, ${(shadowBucket * 0.65).toFixed(3)})`;
+  spriteCtx.shadowBlur = 8;
+  spriteCtx.fillStyle = 'rgb(236, 245, 241)';
+  spriteCtx.fillText(text, logicalW * 0.5, logicalH * 0.5, maxLineW);
+  spriteCtx.filter = 'none';
+
+  const entry: BlurredLyricSprite = { canvas, logicalW, logicalH };
+  blurredLyricCache.set(key, entry);
+  if (blurredLyricCache.size > MAX_BLURRED_LYRIC_SPRITES) {
+    const oldestKey = blurredLyricCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldest = blurredLyricCache.get(oldestKey);
+      if (oldest) {
+        oldest.canvas.width = 0;
+        oldest.canvas.height = 0;
+      }
+      blurredLyricCache.delete(oldestKey);
+    }
+  }
+  return entry;
+};
 
 /**
  * 绘制单语同步动态歌词（升级景深离焦逐字流光 / 电影单行扫色 / AE 级杂志潮流爆发排版 + 自适应局部可读衬底）
@@ -170,16 +239,26 @@ export const drawLyrics = (
     } else {
       // 上下非活跃句叠加真实光学景深离焦虚化（随距离平滑递进，上限 3.4px 保性能）
       const blurPx = Math.min(3.4, Math.max(0, (absDelta - 0.3) * 2.15));
-      if (blurPx > 0.2) {
-        ctx.filter = `blur(${blurPx.toFixed(2)}px)`;
-      }
-      ctx.font = `400 ${fitSize}px ${SERIF_FONT_STACK}`;
-      ctx.shadowColor = `rgba(0, 0, 0, ${(legibility.shadowAlpha * 0.65).toFixed(3)})`;
-      ctx.shadowBlur = 8;
       const dimFactor = delta < 0 ? 0.84 : 0.94;
-      ctx.fillStyle = `rgba(236, 245, 241, ${(alpha * dimFactor).toFixed(3)})`;
-      ctx.fillText(lineText, 0, 0, maxLineW);
-      ctx.filter = 'none';
+      const dpr = Math.max(1, Math.min(2, Math.round((ctx.getTransform?.().a ?? 1) * 10) / 10));
+      const sprite =
+        blurPx > 0.2
+          ? getOrCreateBlurredLyricSprite(lineText, fitSize, maxLineW, blurPx, legibility.shadowAlpha, dpr)
+          : null;
+      if (sprite) {
+        ctx.globalAlpha *= alpha * dimFactor;
+        ctx.drawImage(sprite.canvas, -sprite.logicalW * 0.5, -sprite.logicalH * 0.5, sprite.logicalW, sprite.logicalH);
+      } else {
+        if (blurPx > 0.2) {
+          ctx.filter = `blur(${blurPx.toFixed(2)}px)`;
+        }
+        ctx.font = `400 ${fitSize}px ${SERIF_FONT_STACK}`;
+        ctx.shadowColor = `rgba(0, 0, 0, ${(legibility.shadowAlpha * 0.65).toFixed(3)})`;
+        ctx.shadowBlur = 8;
+        ctx.fillStyle = `rgba(236, 245, 241, ${(alpha * dimFactor).toFixed(3)})`;
+        ctx.fillText(lineText, 0, 0, maxLineW);
+        ctx.filter = 'none';
+      }
     }
 
     ctx.restore();

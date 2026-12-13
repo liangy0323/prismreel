@@ -166,6 +166,67 @@ export interface Mp4ExportOptions {
 }
 
 /**
+ * 探测通过后的 WebCodecs H.264 编码器协商配置。
+ */
+export interface WebCodecsResolvedConfig {
+  /**
+   * 协商通过的 H.264 RFC 6381 编解码器字符串（如 avc1.64002a）
+   */
+  codec: string;
+  /**
+   * 目标输出宽度
+   */
+  width: number;
+  /**
+   * 目标输出高度
+   */
+  height: number;
+  /**
+   * 目标输出帧率
+   */
+  fps: 30 | 60;
+  /**
+   * 目标平均码率（bps）
+   */
+  bitrate: number;
+  /**
+   * 关键帧间隔（帧数，约 2 秒）
+   */
+  gopFrames: number;
+}
+
+/**
+ * 启动 WebCodecs GPU 零读回离线合成所需的编码参数与逐帧回调。
+ */
+export interface WebCodecsMp4ExportOptions {
+  /**
+   * 主进程导出会话基础参数
+   */
+  start: ExportStartOptions & {
+    /**
+     * 目标输出帧率
+     */
+    fps: 30 | 60;
+  };
+  /**
+   * 经能力探测确认的 WebCodecs 配置
+   */
+  codecConfig: WebCodecsResolvedConfig;
+  /**
+   * 按取消信号准备待封装音频与预热场景资源
+   */
+  prepareAudio?: (signal: AbortSignal) => Promise<ExportAudioOptions>;
+  /**
+   * 按帧序号与时间在离屏 WebGL2 画布上合成单帧 RGBA 画面，返回供 VideoFrame 直接采样的画布
+   */
+  produceCanvas: (sequence: number, time: number) => Promise<HTMLCanvasElement>;
+  /**
+   * 低频报告导出进度
+   */
+  onProgress: (progress: ExportProgressSnapshot) => void;
+}
+
+/**
  * 启动导出时冻结的工程状态和素材引用。
  */
 export interface ExportSnapshot {

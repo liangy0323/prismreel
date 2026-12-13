@@ -30,7 +30,7 @@ export interface PortBridgeWindowMessage {
 export type ExportRendererMessage =
   | {
       /**
-       * 单帧原始 RGBA 二进制像素数据（经 MessagePort 原生二进制通道投递，禁止 Base64/JSON 编码）
+       * 单帧原始 RGBA / YUV420p 二进制像素数据（经 MessagePort 原生二进制通道投递，禁止 Base64/JSON 编码）
        */
       type: 'frame';
       /**
@@ -38,7 +38,59 @@ export type ExportRendererMessage =
        */
       seq: number;
       /**
-       * RGBA 原始像素缓冲区
+       * 原始像素缓冲区
+       */
+      buffer: ArrayBuffer;
+    }
+  | {
+      /**
+       * WebCodecs H.264 解码配置（avcC 描述符），仅在首帧前及配置变更时独立发送
+       */
+      type: 'video-config';
+      /**
+       * H.264 AVCDecoderConfigurationRecord（avcC）二进制载荷
+       */
+      description: ArrayBuffer;
+      /**
+       * 实际协商通过的编解码器字符串（如 avc1.64002a）
+       */
+      codec: string;
+      /**
+       * 视频像素宽度
+       */
+      width: number;
+      /**
+       * 视频像素高度
+       */
+      height: number;
+      /**
+       * 目标帧率
+       */
+      fps: number;
+    }
+  | {
+      /**
+       * WebCodecs 产出的单帧 H.264（AVCC 格式）压缩数据分片
+       */
+      type: 'encoded-chunk';
+      /**
+       * 严格递增的帧序号（从 0 开始）
+       */
+      seq: number;
+      /**
+       * 帧展示时间戳（微秒，严格单调递增）
+       */
+      timestampUs: number;
+      /**
+       * 帧持续时长（微秒，缺省时按帧率推导）
+       */
+      durationUs: number;
+      /**
+       * 是否为 IDR 关键帧
+       */
+      isKey: boolean;
+      /**
+       * 压缩 H.264 帧数据
        */
       buffer: ArrayBuffer;
     }
@@ -71,7 +123,7 @@ export type ExportMainMessage =
     }
   | {
       /**
-       * 确认指定帧已写入编码管道，归还 1 个背压信用额度
+       * 确认指定帧已写入编码管道或临时容器，归还 1 个背压信用额度
        */
       type: 'ack';
       /**
@@ -82,6 +134,10 @@ export type ExportMainMessage =
        * 累计完成写入的帧总数
        */
       encodedFrames: number;
+      /**
+       * 本次确认释放的压缩载荷字节数（仅压缩帧路径提供，供渲染端追踪在途字节背压）
+       */
+      bytesAcked?: number;
     }
   | {
       /**

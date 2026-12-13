@@ -1,66 +1,73 @@
 import type { ExportPixelFormat, MusicVisualScene } from '@prismreel/shared';
 
 import type {
+  CompiledCompositeProgram,
   CompiledYuvPackProgram,
   EngineAudioFrame,
   ExportCanvasDimensions,
   ForegroundOverlayContext,
+  OffscreenRenderTarget,
   ShaderTransitionSpec,
 } from '@/types';
 
 import { ForegroundCanvasRenderer } from '../canvas2d/foreground-renderer';
-import { WebGLShaderRenderer } from '../webgl/shader-renderer';
-import { linkFragmentProgram } from '../webgl/program';
 import { resizeRenderTarget, releaseRenderTarget } from '../webgl/framebuffer';
-import type { OffscreenRenderTarget } from '@/types';
-import { computeYuv420PackDimensions, YUV420_PACK_FRAGMENT_SHADER } from './yuv-packer';
+import { linkFragmentProgram } from '../webgl/program';
+import { WebGLShaderRenderer } from '../webgl/shader-renderer';
+import { COMPOSITE_RGBA_FRAGMENT_SHADER, computeYuv420PackDimensions, YUV420_PACK_FRAGMENT_SHADER } from './yuv-packer';
 
 /**
  * 纯 TS 离屏双层高清视频帧合成器（仅供离线确定性 MP4 导出使用）
  *
- * 优先走全 GPU 高速路径：
- * 1. WebGL2 离屏纹理渲染背景（支持按画质档位自适应 Pass 1 体积渲染倍率，Pass 2 胶片颗粒与前景文字始终 100% 原生分辨率）；
- * 2. 预乘 Alpha 上传前景 HiDPI Canvas 2D 纹理（消除文字半透明暗边）；
- * 3. 单 Pass GPU 合成并打包 BT.709 YUV420p，直接 `gl.readPixels` 读出；
- * 4. 极端驱动不支持 FBO 时自动无感降级为原有 RGBA 软件合成路径，保证 100% 稳定。
+ * 支持三条确定性管线：
+ * 1. **WebCodecs GPU 零读回路径 (`renderCompositeFrame`)**：单 Pass 在 GPU 内合成背景 + 可选前景至 WebGL2 画布，直接供 `new VideoFrame(canvas)` 编码；
+ * 2. **GPU YUV420p 打包路径 (`renderYuvFrame`)**：单 Pass 合成并打包 BT.709 YUV420p，复用读回缓冲零每帧分配；
+ * 3. **RGBA 兼容兜底路径 (`renderRgbaFrame`)**：按需懒创建 2D 合成画布，非对齐尺寸或极端驱动无感降级。
+ *
+ * 全路径均经由 `ForegroundCanvasRenderer.hasVisibleContent` 统一判空：全隐藏前景帧跳过 2D 绘制与 8.3 MB/帧纹理上传，且绝不残留上一帧前景。
  */
 export class OffscreenMusicCompositor {
   private readonly bgCanvas: HTMLCanvasElement;
   private readonly fgCanvas: HTMLCanvasElement;
-  private readonly compositeCanvas: HTMLCanvasElement;
-  private readonly compositeCtx: CanvasRenderingContext2D | null;
   private readonly bgRenderer: WebGLShaderRenderer;
   private readonly fgRenderer: ForegroundCanvasRenderer;
 
+  private compositeCanvas: HTMLCanvasElement | null = null;
+  private compositeCtx: CanvasRenderingContext2D | null = null;
   private yuvProgram: CompiledYuvPackProgram | null = null;
+  private compositeProgram: CompiledCompositeProgram | null = null;
   private yuvTarget: OffscreenRenderTarget | null = null;
   private fgTexture: WebGLTexture | null = null;
   private fgTexW = 0;
   private fgTexH = 0;
+  private yuvReadbackBuffer: Uint8Array | null = null;
   private yuvPipelineReady = false;
+  private compositePipelineReady = false;
   private isDisposed = false;
 
   /**
-   * 创建独立的离屏双层合成管线，并初始化 GPU 一步合成 YUV420p 加速着色器
+   * 创建独立的离屏双层合成管线，初始化 GPU YUV420p 打包与单 Pass RGBA 合成着色器
    */
   public constructor() {
     this.bgCanvas = document.createElement('canvas');
     this.fgCanvas = document.createElement('canvas');
-    this.compositeCanvas = document.createElement('canvas');
-    this.compositeCtx = this.compositeCanvas.getContext('2d', {
-      alpha: false,
-      willReadFrequently: true,
-    });
     this.bgRenderer = new WebGLShaderRenderer(this.bgCanvas, true);
     this.fgRenderer = new ForegroundCanvasRenderer(this.fgCanvas);
-    this.yuvPipelineReady = this.initYuvPackPipeline();
+    this.initGpuCompositePipelines();
   }
 
   /**
-   * 返回离屏合成管线是否就绪（含 WebGL2 背景与前景 2D 上下文）
+   * 返回离屏合成管线是否就绪（不依赖按需懒创建的 RGBA 降级画布）
    */
   public get isReady(): boolean {
-    return !this.isDisposed && this.compositeCtx !== null && this.bgRenderer.isSupported && this.fgRenderer.isSupported;
+    return !this.isDisposed && this.bgRenderer.isSupported && this.fgRenderer.isSupported;
+  }
+
+  /**
+   * 返回当前实例是否支持 GPU 单 Pass RGBA 合成直出（供 WebCodecs 零读回路径使用）
+   */
+  public get supportsGpuCompositeCanvas(): boolean {
+    return !this.isDisposed && this.compositePipelineReady && this.bgRenderer.isSupported;
   }
 
   /**
@@ -71,7 +78,7 @@ export class OffscreenMusicCompositor {
   }
 
   /**
-   * 查询指定输出分辨率下当前实例将采用的像素格式（满足 8×4 对齐且 GPU 打包就绪时返回 `yuv420p`，否则回退 `rgba`）
+   * 查询指定输出分辨率下当前实例将采用的原始帧像素格式（满足 8×4 对齐且 GPU 打包就绪时返回 `yuv420p`，否则回退 `rgba`）
    */
   public resolvePixelFormat(dims: ExportCanvasDimensions): ExportPixelFormat {
     const pack = computeYuv420PackDimensions(dims.width, dims.height);
@@ -83,7 +90,79 @@ export class OffscreenMusicCompositor {
   }
 
   /**
-   * 高速 GPU 路径：单 Pass 在 GPU 内完成背景 + 前景预乘 Alpha 合成并直接读出紧致 BT.709 YUV420p 字节流
+   * WebCodecs 零读回 GPU 路径：在 GPU 内合成背景与可选前景直接输出至默认 WebGL2 画布，返回供 `new VideoFrame(canvas)` 采样的画布引用
+   */
+  public renderCompositeFrame(
+    timeSec: number,
+    audioFrame: EngineAudioFrame,
+    scene: MusicVisualScene,
+    overlay: ForegroundOverlayContext,
+    dims: ExportCanvasDimensions,
+    transition?: ShaderTransitionSpec | null,
+    bgScale = 1
+  ): HTMLCanvasElement {
+    const gl = this.bgRenderer.getContext();
+    const vao = this.bgRenderer.getExportGeometry().vao;
+    if (!gl || !vao || !this.compositeProgram || this.isDisposed) {
+      throw new Error('GPU 单 Pass 合成画布管线不可用。');
+    }
+
+    const bgTex = this.bgRenderer.renderFrameToTexture(
+      scene,
+      timeSec,
+      audioFrame,
+      dims.width,
+      dims.height,
+      transition,
+      bgScale,
+      overlay.backgroundImage ?? null,
+      overlay
+    );
+    if (!bgTex) {
+      throw new Error('WebGL2 背景离屏纹理渲染失败。');
+    }
+
+    const hasFg = this.fgRenderer.hasVisibleContent(scene, overlay);
+    if (hasFg) {
+      this.fgRenderer.renderFrame(
+        timeSec,
+        audioFrame,
+        scene,
+        overlay,
+        dims.logicalWidth,
+        dims.logicalHeight,
+        dims.pixelRatio,
+        transition
+      );
+      this.syncForegroundTexture(gl, dims.width, dims.height);
+    }
+
+    if (this.bgCanvas.width !== dims.width || this.bgCanvas.height !== dims.height) {
+      this.bgCanvas.width = dims.width;
+      this.bgCanvas.height = dims.height;
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, dims.width, dims.height);
+    gl.bindVertexArray(vao);
+    gl.useProgram(this.compositeProgram.program);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, bgTex);
+    gl.uniform1i(this.compositeProgram.uBgTex, 0);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.fgTexture);
+    gl.uniform1i(this.compositeProgram.uFgTex, 1);
+
+    gl.uniform2i(this.compositeProgram.uVideoSize, dims.width, dims.height);
+    gl.uniform1i(this.compositeProgram.uHasFg, hasFg ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    return this.bgCanvas;
+  }
+
+  /**
+   * 高速 GPU 原始帧路径：单 Pass 在 GPU 内完成背景 + 可选前景预乘 Alpha 合成并直接读出紧致 BT.709 YUV420p 字节流
    */
   public renderYuvFrame(
     timeSec: number,
@@ -117,25 +196,28 @@ export class OffscreenMusicCompositor {
       throw new Error('WebGL2 背景离屏纹理渲染失败。');
     }
 
-    // 2. 绘制前景 HiDPI Canvas 2D（同步传入转场信息以在强拍闪切时保护文字对比度），并以预乘 Alpha 上传至 GPU 纹理槽
-    this.fgRenderer.renderFrame(
-      timeSec,
-      audioFrame,
-      scene,
-      overlay,
-      dims.logicalWidth,
-      dims.logicalHeight,
-      dims.pixelRatio,
-      transition
-    );
-    this.syncForegroundTexture(gl, dims.width, dims.height);
+    // 2. 前景非空时绘制 HiDPI Canvas 2D 并上传至预乘 Alpha 纹理槽；全隐藏帧直接跳过 8.3 MB 上传
+    const hasFg = this.fgRenderer.hasVisibleContent(scene, overlay);
+    if (hasFg) {
+      this.fgRenderer.renderFrame(
+        timeSec,
+        audioFrame,
+        scene,
+        overlay,
+        dims.logicalWidth,
+        dims.logicalHeight,
+        dims.pixelRatio,
+        transition
+      );
+      this.syncForegroundTexture(gl, dims.width, dims.height);
+    }
 
     // 3. 确保 YUV420p 打包 FBO 尺寸与当前分辨率匹配
     if (!this.ensureYuvRenderTarget(gl, packDims.packWidth, packDims.packHeight)) {
       throw new Error('无法分配 GPU YUV420p 打包帧缓冲。');
     }
 
-    // 4. 单 Pass 在 GPU 内完成背景 + 前景预乘 Alpha 合成 + BT.709 YUV420p 打包
+    // 4. 单 Pass 在 GPU 内完成背景 + 可选前景预乘 Alpha 合成 + BT.709 YUV420p 打包
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.yuvTarget!.framebuffer);
     gl.viewport(0, 0, packDims.packWidth, packDims.packHeight);
     gl.bindVertexArray(vao);
@@ -150,18 +232,22 @@ export class OffscreenMusicCompositor {
     gl.uniform1i(this.yuvProgram.uFgTex, 1);
 
     gl.uniform2i(this.yuvProgram.uVideoSize, dims.width, dims.height);
+    gl.uniform1i(this.yuvProgram.uHasFg, hasFg ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    // 5. 直接读回紧致 YUV420p 字节
-    const out = new Uint8Array(packDims.byteLength);
+    // 5. 复用读回缓冲避免每帧分配 3.11 MB 引发 GC 抖动（MessagePort 结构化克隆会同步拷贝载荷）
+    if (!this.yuvReadbackBuffer || this.yuvReadbackBuffer.byteLength !== packDims.byteLength) {
+      this.yuvReadbackBuffer = new Uint8Array(packDims.byteLength);
+    }
+    const out = this.yuvReadbackBuffer;
     gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
     gl.readPixels(0, 0, packDims.packWidth, packDims.packHeight, gl.RGBA, gl.UNSIGNED_BYTE, out);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    return out.buffer;
+    return out.buffer as ArrayBuffer;
   }
 
   /**
-   * 兼容兜底路径：确定性渲染并合成指定时刻的整帧高清 RGBA 像素缓冲区
+   * 兼容兜底路径：确定性渲染并合成指定时刻的整帧高清 RGBA 像素缓冲区（按需懒创建 2D 合成画布）
    */
   public renderRgbaFrame(
     timeSec: number,
@@ -171,9 +257,12 @@ export class OffscreenMusicCompositor {
     dims: ExportCanvasDimensions,
     transition?: ShaderTransitionSpec | null
   ): ArrayBuffer {
-    const ctx = this.compositeCtx;
-    if (!ctx || this.isDisposed) {
+    if (this.isDisposed) {
       throw new Error('离屏视频帧合成器已释放或不可用。');
+    }
+    const ctx = this.ensureCompositeContext();
+    if (!ctx || !this.compositeCanvas) {
+      throw new Error('无法初始化 RGBA 兜底合成画布。');
     }
 
     if (this.compositeCanvas.width !== dims.width || this.compositeCanvas.height !== dims.height) {
@@ -191,23 +280,28 @@ export class OffscreenMusicCompositor {
       overlay.backgroundImage ?? null,
       overlay
     );
-    this.fgRenderer.renderFrame(
-      timeSec,
-      audioFrame,
-      scene,
-      overlay,
-      dims.logicalWidth,
-      dims.logicalHeight,
-      dims.pixelRatio,
-      transition
-    );
-
     if (!bgRendered) throw new Error('WebGL2 背景画面渲染失败。');
+
+    const hasFg = this.fgRenderer.hasVisibleContent(scene, overlay);
+    if (hasFg) {
+      this.fgRenderer.renderFrame(
+        timeSec,
+        audioFrame,
+        scene,
+        overlay,
+        dims.logicalWidth,
+        dims.logicalHeight,
+        dims.pixelRatio,
+        transition
+      );
+    }
 
     ctx.fillStyle = scene.palette.bg || '#05080f';
     ctx.fillRect(0, 0, dims.width, dims.height);
     ctx.drawImage(this.bgCanvas, 0, 0, dims.width, dims.height);
-    ctx.drawImage(this.fgCanvas, 0, 0, dims.width, dims.height);
+    if (hasFg) {
+      ctx.drawImage(this.fgCanvas, 0, 0, dims.width, dims.height);
+    }
 
     const imageData = ctx.getImageData(0, 0, dims.width, dims.height);
     return imageData.data.buffer;
@@ -228,6 +322,10 @@ export class OffscreenMusicCompositor {
         gl.deleteProgram(this.yuvProgram.program);
         this.yuvProgram = null;
       }
+      if (this.compositeProgram) {
+        gl.deleteProgram(this.compositeProgram.program);
+        this.compositeProgram = null;
+      }
       releaseRenderTarget(gl, this.yuvTarget);
       this.yuvTarget = null;
       if (this.fgTexture) {
@@ -236,49 +334,83 @@ export class OffscreenMusicCompositor {
       }
     }
 
+    this.yuvReadbackBuffer = null;
     this.bgRenderer.dispose();
     this.fgRenderer.dispose();
     this.bgCanvas.width = 0;
     this.bgCanvas.height = 0;
     this.fgCanvas.width = 0;
     this.fgCanvas.height = 0;
-    this.compositeCanvas.width = 0;
-    this.compositeCanvas.height = 0;
+    if (this.compositeCanvas) {
+      this.compositeCanvas.width = 0;
+      this.compositeCanvas.height = 0;
+      this.compositeCanvas = null;
+      this.compositeCtx = null;
+    }
   }
 
   /**
-   * 初始化单 Pass GPU 合成与 YUV420p 打包程序及前景纹理槽
+   * 懒创建 RGBA 兜底合成画布（常规 GPU YUV / WebCodecs 导出不分配此缓冲）
    */
-  private initYuvPackPipeline(): boolean {
+  private ensureCompositeContext(): CanvasRenderingContext2D | null {
+    if (this.compositeCtx) {
+      return this.compositeCtx;
+    }
+    this.compositeCanvas = document.createElement('canvas');
+    this.compositeCtx = this.compositeCanvas.getContext('2d', {
+      alpha: false,
+      willReadFrequently: true,
+    });
+    return this.compositeCtx;
+  }
+
+  /**
+   * 初始化共享前景纹理槽、GPU YUV420p 打包程序与单 Pass RGBA 合成程序
+   */
+  private initGpuCompositePipelines(): void {
     const gl = this.bgRenderer.getContext();
     const vertexShader = this.bgRenderer.getExportGeometry().vertex;
     if (!gl || !vertexShader) {
-      return false;
+      return;
     }
-
-    const { program } = linkFragmentProgram(gl, vertexShader, YUV420_PACK_FRAGMENT_SHADER);
-    if (!program) return false;
 
     const fgTex = gl.createTexture();
     if (!fgTex) {
-      gl.deleteProgram(program);
-      return false;
+      return;
     }
     gl.bindTexture(gl.TEXTURE_2D, fgTex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    // 初始化 1×1 透明占位纹理，防止采样器绑定未初始化纹理产生 WebGL 警告。
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0]));
     gl.bindTexture(gl.TEXTURE_2D, null);
-
     this.fgTexture = fgTex;
-    this.yuvProgram = {
-      program,
-      uBgTex: gl.getUniformLocation(program, 'uBgTex'),
-      uFgTex: gl.getUniformLocation(program, 'uFgTex'),
-      uVideoSize: gl.getUniformLocation(program, 'uVideoSize'),
-    };
-    return true;
+
+    const yuvLinked = linkFragmentProgram(gl, vertexShader, YUV420_PACK_FRAGMENT_SHADER);
+    if (yuvLinked.program) {
+      this.yuvProgram = {
+        program: yuvLinked.program,
+        uBgTex: gl.getUniformLocation(yuvLinked.program, 'uBgTex'),
+        uFgTex: gl.getUniformLocation(yuvLinked.program, 'uFgTex'),
+        uVideoSize: gl.getUniformLocation(yuvLinked.program, 'uVideoSize'),
+        uHasFg: gl.getUniformLocation(yuvLinked.program, 'uHasFg'),
+      };
+      this.yuvPipelineReady = true;
+    }
+
+    const compLinked = linkFragmentProgram(gl, vertexShader, COMPOSITE_RGBA_FRAGMENT_SHADER);
+    if (compLinked.program) {
+      this.compositeProgram = {
+        program: compLinked.program,
+        uBgTex: gl.getUniformLocation(compLinked.program, 'uBgTex'),
+        uFgTex: gl.getUniformLocation(compLinked.program, 'uFgTex'),
+        uVideoSize: gl.getUniformLocation(compLinked.program, 'uVideoSize'),
+        uHasFg: gl.getUniformLocation(compLinked.program, 'uHasFg'),
+      };
+      this.compositePipelineReady = true;
+    }
   }
 
   /**

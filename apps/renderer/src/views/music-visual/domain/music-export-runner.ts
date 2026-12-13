@@ -9,13 +9,19 @@ import { resolveEffectiveClipBounds } from '@/engine/audio/clip-bounds';
 import { renderOfflineMusicAudioWav } from '@/engine/audio/offline-audio-renderer';
 import { sampleAnalyzedAudioFrame } from '@/engine/audio/pcm-analyzer';
 import { createSilentAudioFrame } from '@/engine/audio/silent-frame';
-import { runMp4Export } from '@/engine/export/mp4-session';
+import { ExportCanceledError, runMp4Export } from '@/engine/export/mp4-session';
 import { OffscreenMusicCompositor } from '@/engine/export/offscreen-compositor';
+import {
+  probeWebCodecsSupport,
+  runWebCodecsMp4Export,
+  WebCodecsFallbackError,
+} from '@/engine/export/webcodecs-session';
 import { resolveExportDimensions } from '@/engine/render-dimensions';
 import { createStoryboardEvaluator } from '@/engine/storyboard/storyboard-engine';
 import type {
   ExportDialogStartPayload,
   ExportProgressSnapshot,
+  ExportRunResult,
   ExportSnapshot,
   ExportTaskHandle,
   ForegroundOverlayContext,
@@ -25,6 +31,8 @@ import { getElectronApi, toIpcPayload } from '@/utils';
 
 import { createSceneImages } from './scene-images';
 import { toVisualScene } from './scene-reducer';
+
+const NON_RETRYABLE_ERROR_PATTERN = /ENOSPC|EACCES|EPERM|磁盘|空间不足|权限|未经过|系统保存对话框|上限/i;
 
 /**
  * 为单次后台导出任务创建独立图片缓存，任务结束或取消后自行释放全部 Blob URL，
@@ -120,8 +128,19 @@ export const freezeMusicExportSnapshot = (snapshot: ExportSnapshot): ExportSnaps
   },
 });
 
+const shouldFallbackToRaw = (cause: unknown, aborted: boolean): boolean => {
+  if (aborted || cause instanceof ExportCanceledError) return false;
+  if (cause instanceof WebCodecsFallbackError) return true;
+  if (cause instanceof Error && NON_RETRYABLE_ERROR_PATTERN.test(cause.message)) return false;
+  return true;
+};
+
 /**
  * 使用冻结快照与独立离屏管线执行单次音乐视效 MP4 导出，完全脱离页面组件生命周期。
+ *
+ * 编码路由策略：
+ * - 开启硬件加速且环境支持 WebCodecs 时，优先走 GPU 零读回 WebCodecs H.264 路径 + 主进程无损混流；
+ * - 若 WebCodecs 不可用、用户关闭硬件加速，或编码中途发生非取消/非磁盘故障，自动清理会话并从第 0 帧无感回退至原始帧 FFmpeg 路径。
  */
 export const startMusicExportTask = (
   snapshot: ExportSnapshot,
@@ -154,138 +173,207 @@ export const startMusicExportTask = (
   });
   const durationSec = resolveExportedClipDurationSec(trim.startSec, trim.endSec, fx.preset, fx.playbackRate);
   const dsp = computeAudioFxDspParameters(fx);
-  const isolatedAssets = createIsolatedImageResolver(snapshot.projectId, snapshot.resolveImage);
-  const images = createSceneImages(isolatedAssets.resolve);
-  const overlay: ForegroundOverlayContext = {
-    trackTitle: snapshot.overlay.trackTitle,
-    artist: snapshot.overlay.artist,
-    channelWatermark: snapshot.overlay.channelWatermark,
-    audioFxLabel: snapshot.overlay.audioFxLabel,
-    enable8D: snapshot.overlay.enable8D,
-    effectiveRate: fx.playbackRate,
-    lyrics: toIpcPayload(snapshot.overlay.lyrics),
-    coverImage: snapshot.overlay.coverImage ?? null,
-    backgroundImage: null,
+
+  const outerAbort = new AbortController();
+  let activeSubHandle: ExportTaskHandle | null = null;
+  let cachedAudioOptions: ExportAudioOptions | null = null;
+
+  const prepareAudioPayload = async (signal: AbortSignal): Promise<ExportAudioOptions> => {
+    if (cachedAudioOptions) return cachedAudioOptions;
+    if (!snapshot.audio) {
+      if (!snapshot.hasAudio || !snapshot.sourceAsset) {
+        cachedAudioOptions = { mode: 'none' };
+        return cachedAudioOptions;
+      }
+      const audioFilters: string[] = [];
+      if (fx.playbackRate !== 1)
+        audioFilters.push('aresample=44100', 'asetrate=' + Math.round(44100 * fx.playbackRate), 'aresample=44100');
+      if (fx.preset === 'bass-boost') audioFilters.push('bass=g=' + Math.round(fx.intensity * 10));
+      if (fx.preset === '8d-orbit') audioFilters.push('apulsator=hz=' + fx.panSpeedHz.toFixed(3));
+      if (fx.preset === 'muffled-room') audioFilters.push('lowpass=f=1200');
+      if (fx.preset === 'concert-hall' || fx.preset === 'slowed-reverb') audioFilters.push('aecho=0.9:0.8:80:0.2');
+      cachedAudioOptions = {
+        mode: 'source-file',
+        sourceAsset: snapshot.sourceAsset,
+        trimStartSec: trim.startSec,
+        clipDurationSec: trim.endSec - trim.startSec,
+        fadeInSec: trim.fadeInSec,
+        fadeOutSec: trim.fadeOutSec,
+        audioFilters,
+      };
+      return cachedAudioOptions;
+    }
+    const wavBytes = await renderOfflineMusicAudioWav(
+      {
+        sourceBuffer: snapshot.audio,
+        trim,
+        fxPreset: fx.preset,
+        fxIntensity: fx.intensity,
+        playbackRate: fx.playbackRate,
+      },
+      signal
+    );
+    signal.throwIfAborted();
+    cachedAudioOptions = { mode: 'rendered-wav', wavBytes };
+    return cachedAudioOptions;
   };
 
-  let compositor: OffscreenMusicCompositor | undefined;
-  try {
-    compositor = new OffscreenMusicCompositor();
-  } catch (error) {
-    isolatedAssets.dispose();
-    return {
-      promise: Promise.reject(error instanceof Error ? error : new Error('无法初始化离屏 WebGL2 舞台。')),
-      cancel: async () => {},
+  const runAttempt = async (mode: 'webcodecs' | 'raw'): Promise<ExportRunResult> => {
+    outerAbort.signal.throwIfAborted();
+    const isolatedAssets = createIsolatedImageResolver(snapshot.projectId, snapshot.resolveImage);
+    const images = createSceneImages(isolatedAssets.resolve);
+    const overlay: ForegroundOverlayContext = {
+      trackTitle: snapshot.overlay.trackTitle,
+      artist: snapshot.overlay.artist,
+      channelWatermark: snapshot.overlay.channelWatermark,
+      audioFxLabel: snapshot.overlay.audioFxLabel,
+      enable8D: snapshot.overlay.enable8D,
+      effectiveRate: fx.playbackRate,
+      lyrics: toIpcPayload(snapshot.overlay.lyrics),
+      coverImage: snapshot.overlay.coverImage ?? null,
+      backgroundImage: null,
     };
-  }
-  const renderer = compositor;
-  if (!renderer.isReady) {
-    renderer.dispose();
-    isolatedAssets.dispose();
-    return {
-      promise: Promise.reject(new Error('无法初始化离屏 WebGL2 舞台。')),
-      cancel: async () => {},
-    };
-  }
 
-  const pixelFormat = renderer.resolvePixelFormat(dims);
-  const handle = runMp4Export({
-    start: {
-      width: dims.width,
-      height: dims.height,
-      fps: options.fps,
-      quality: options.quality,
-      durationSec,
-      pixelFormat,
-      preferHardwareEncoder: options.preferHardwareEncoder,
-      outputPath: options.outputPath,
-      suggestedFileName: snapshot.suggestedFileName,
-    },
-    prepareAudio: async (signal): Promise<ExportAudioOptions> => {
-      // 预热分镜中引用的全部受控图片，确保多图轮播及转场切段逐帧合成零黑帧、零 I/O 抖动。
-      if (scene.storyboard?.enabled && scene.storyboard.imageAssets?.length) {
-        await Promise.all(scene.storyboard.imageAssets.map((item) => isolatedAssets.resolve(item.assetId)));
-        signal.throwIfAborted();
+    let compositor: OffscreenMusicCompositor | undefined;
+    try {
+      compositor = new OffscreenMusicCompositor();
+      if (!compositor.isReady) {
+        throw new Error('无法初始化离屏 WebGL2 舞台。');
       }
-      const { activeScene, transition } = evaluateScene(trim.startSec);
-      await renderer.prepareScene(activeScene, transition);
-      if (!images.matches(activeScene, transition)) await images.prepare(activeScene, transition);
-      images.bind(overlay, transition);
+      const renderer = compositor;
 
-      // 独立解码封面图，避免用户离开原工程导致旧 Blob URL 失效。
-      if (scene.cover?.enabled) {
-        if (stage.cover.assetId) {
-          overlay.coverImage = await isolatedAssets.resolve(stage.cover.assetId);
-        } else if (stage.cover.dataUrl.startsWith('data:')) {
-          overlay.coverImage = await decodeDataUrlImage(stage.cover.dataUrl);
+      const prepareAll = async (signal: AbortSignal): Promise<ExportAudioOptions> => {
+        // 预热分镜中引用的全部受控图片，确保多图轮播及转场切段逐帧合成零黑帧、零 I/O 抖动。
+        if (scene.storyboard?.enabled && scene.storyboard.imageAssets?.length) {
+          await Promise.all(scene.storyboard.imageAssets.map((item) => isolatedAssets.resolve(item.assetId)));
+          signal.throwIfAborted();
+        }
+        const { activeScene, transition } = evaluateScene(trim.startSec);
+        await renderer.prepareScene(activeScene, transition);
+        if (!images.matches(activeScene, transition)) await images.prepare(activeScene, transition);
+        images.bind(overlay, transition);
+
+        // 独立解码封面图，避免用户离开原工程导致旧 Blob URL 失效。
+        if (scene.cover?.enabled) {
+          if (stage.cover.assetId) {
+            overlay.coverImage = await isolatedAssets.resolve(stage.cover.assetId);
+          } else if (stage.cover.dataUrl.startsWith('data:')) {
+            overlay.coverImage = await decodeDataUrlImage(stage.cover.dataUrl);
+          }
+        }
+        signal.throwIfAborted();
+        if (activeScene.shaderId === 'image-backdrop' && !overlay.backgroundImage)
+          throw new Error('背景图片尚未解码。');
+        if (scene.cover?.enabled && !overlay.coverImage) throw new Error('封面尚未解码。');
+        return prepareAudioPayload(signal);
+      };
+
+      const sampleAtElapsed = async (elapsed: number) => {
+        const t = Math.min(trim.endSec, trim.startSec + elapsed * fx.playbackRate);
+        const sampleOptions = {
+          trim,
+          spatialPanDepth: dsp.spatialPanDepth,
+          enable8D: overlay.enable8D || fx.preset === '8d-orbit',
+          panSpeedHz: fx.panSpeedHz,
+        };
+        const audio = snapshot.track
+          ? sampleAnalyzedAudioFrame(snapshot.track, t, sampleOptions)
+          : createSilentAudioFrame(trim.endSec, trim);
+        audio.bass = Math.min(1, audio.bass * dsp.visualBassBoost);
+        audio.beat = Math.min(1, audio.beat * (1 + (dsp.visualBassBoost - 1) * 0.75));
+        const { activeScene, transition } = evaluateScene(t);
+        await renderer.prepareScene(activeScene, transition);
+        if (!images.matches(activeScene, transition)) await images.prepare(activeScene, transition);
+        images.bind(overlay, transition);
+        return { t, audio, activeScene, transition };
+      };
+
+      if (mode === 'webcodecs') {
+        if (!renderer.supportsGpuCompositeCanvas) {
+          throw new WebCodecsFallbackError('当前 WebGL2 合成画布不支持 GPU 零读回直编。');
+        }
+        const codecConfig = await probeWebCodecsSupport(dims.width, dims.height, options.fps, options.quality);
+        outerAbort.signal.throwIfAborted();
+        if (!codecConfig) {
+          throw new WebCodecsFallbackError('当前设备不支持目标规格的 WebCodecs H.264 硬件编码。');
+        }
+        const handle = runWebCodecsMp4Export({
+          start: {
+            width: dims.width,
+            height: dims.height,
+            fps: options.fps,
+            quality: options.quality,
+            durationSec,
+            preferHardwareEncoder: true,
+            outputPath: options.outputPath,
+            suggestedFileName: snapshot.suggestedFileName,
+          },
+          codecConfig,
+          prepareAudio: prepareAll,
+          produceCanvas: async (_sequence, elapsed) => {
+            const { t, audio, activeScene, transition } = await sampleAtElapsed(elapsed);
+            return renderer.renderCompositeFrame(t, audio, activeScene, overlay, dims, transition);
+          },
+          onProgress,
+        });
+        activeSubHandle = handle;
+        return await handle.promise;
+      }
+
+      const pixelFormat = renderer.resolvePixelFormat(dims);
+      const handle = runMp4Export({
+        start: {
+          width: dims.width,
+          height: dims.height,
+          fps: options.fps,
+          quality: options.quality,
+          durationSec,
+          pixelFormat,
+          preferHardwareEncoder: options.preferHardwareEncoder,
+          outputPath: options.outputPath,
+          suggestedFileName: snapshot.suggestedFileName,
+        },
+        prepareAudio: prepareAll,
+        produceFrame: async (_sequence, elapsed) => {
+          const { t, audio, activeScene, transition } = await sampleAtElapsed(elapsed);
+          return pixelFormat === 'yuv420p'
+            ? renderer.renderYuvFrame(t, audio, activeScene, overlay, dims, transition)
+            : renderer.renderRgbaFrame(t, audio, activeScene, overlay, dims, transition);
+        },
+        onProgress,
+      });
+      activeSubHandle = handle;
+      return await handle.promise;
+    } finally {
+      activeSubHandle = null;
+      compositor?.dispose();
+      isolatedAssets.dispose();
+    }
+  };
+
+  const promise = (async (): Promise<ExportRunResult> => {
+    if (options.preferHardwareEncoder) {
+      try {
+        return await runAttempt('webcodecs');
+      } catch (cause) {
+        if (!shouldFallbackToRaw(cause, outerAbort.signal.aborted)) {
+          throw outerAbort.signal.aborted ? new ExportCanceledError() : cause;
         }
       }
-      signal.throwIfAborted();
-      if (activeScene.shaderId === 'image-backdrop' && !overlay.backgroundImage) throw new Error('背景图片尚未解码。');
-      if (scene.cover?.enabled && !overlay.coverImage) throw new Error('封面尚未解码。');
-      if (!snapshot.audio) {
-        if (!snapshot.hasAudio || !snapshot.sourceAsset) return { mode: 'none' };
-        const audioFilters: string[] = [];
-        if (fx.playbackRate !== 1)
-          audioFilters.push('aresample=44100', 'asetrate=' + Math.round(44100 * fx.playbackRate), 'aresample=44100');
-        if (fx.preset === 'bass-boost') audioFilters.push('bass=g=' + Math.round(fx.intensity * 10));
-        if (fx.preset === '8d-orbit') audioFilters.push('apulsator=hz=' + fx.panSpeedHz.toFixed(3));
-        if (fx.preset === 'muffled-room') audioFilters.push('lowpass=f=1200');
-        if (fx.preset === 'concert-hall' || fx.preset === 'slowed-reverb') audioFilters.push('aecho=0.9:0.8:80:0.2');
-        return {
-          mode: 'source-file',
-          sourceAsset: snapshot.sourceAsset,
-          trimStartSec: trim.startSec,
-          clipDurationSec: trim.endSec - trim.startSec,
-          fadeInSec: trim.fadeInSec,
-          fadeOutSec: trim.fadeOutSec,
-          audioFilters,
-        };
-      }
-      const wavBytes = await renderOfflineMusicAudioWav(
-        {
-          sourceBuffer: snapshot.audio,
-          trim,
-          fxPreset: fx.preset,
-          fxIntensity: fx.intensity,
-          playbackRate: fx.playbackRate,
-        },
-        signal
-      );
-      signal.throwIfAborted();
-      return { mode: 'rendered-wav', wavBytes };
-    },
-    produceFrame: async (_sequence, elapsed) => {
-      const t = Math.min(trim.endSec, trim.startSec + elapsed * fx.playbackRate);
-      const sampleOptions = {
-        trim,
-        spatialPanDepth: dsp.spatialPanDepth,
-        enable8D: overlay.enable8D || fx.preset === '8d-orbit',
-        panSpeedHz: fx.panSpeedHz,
-      };
-      const audio = snapshot.track
-        ? sampleAnalyzedAudioFrame(snapshot.track, t, sampleOptions)
-        : createSilentAudioFrame(trim.endSec, trim);
-      audio.bass = Math.min(1, audio.bass * dsp.visualBassBoost);
-      audio.beat = Math.min(1, audio.beat * (1 + (dsp.visualBassBoost - 1) * 0.75));
-      const { activeScene, transition } = evaluateScene(t);
-      await renderer.prepareScene(activeScene, transition);
-      if (!images.matches(activeScene, transition)) await images.prepare(activeScene, transition);
-      images.bind(overlay, transition);
-      return pixelFormat === 'yuv420p'
-        ? renderer.renderYuvFrame(t, audio, activeScene, overlay, dims, transition)
-        : renderer.renderRgbaFrame(t, audio, activeScene, overlay, dims, transition);
-    },
-    onProgress,
-  });
-
-  const promise = handle.promise.finally(() => {
-    renderer.dispose();
-    isolatedAssets.dispose();
-  });
+    }
+    if (outerAbort.signal.aborted) {
+      throw new ExportCanceledError();
+    }
+    return await runAttempt('raw');
+  })();
 
   return {
     promise,
-    cancel: () => handle.cancel(),
+    cancel: async () => {
+      outerAbort.abort(new ExportCanceledError());
+      if (activeSubHandle) {
+        await activeSubHandle.cancel().catch(() => undefined);
+      }
+    },
   };
 };

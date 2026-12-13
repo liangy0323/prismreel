@@ -18,6 +18,7 @@ import type {
 import { resolveUnpackedFfmpegPath } from '../utils/modules/paths';
 import { getActiveExportDirectory } from './export-dir-service';
 import { createExportSessionManager } from './export-session-runner';
+import { verifyExportedMp4 } from './export-verify';
 import { buildVideoEncoderArgs, getVideoEncoderInfo, sanitizeExportFileName } from './ffmpeg-args';
 import type { ExportSessionPort, ExportSessionWindowAdapter } from '@/types';
 
@@ -218,6 +219,7 @@ const exportSessionManager = createExportSessionManager({
       windowsHide: true,
     });
   },
+  verifyExportedFile: verifyExportedMp4,
 });
 
 /**

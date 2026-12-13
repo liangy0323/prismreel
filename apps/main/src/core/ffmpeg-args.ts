@@ -7,9 +7,9 @@ import type {
 } from '@prismreel/shared';
 
 import { resolveUnpackedFfmpegPath } from '../utils/modules/ffmpeg-path';
-import type { BuildFfmpegExportArgsInput, VideoBitrateProfile } from '@/types';
+import type { BuildFfmpegCompressedMuxArgsInput, BuildFfmpegExportArgsInput, VideoBitrateProfile } from '@/types';
 
-export type { BuildFfmpegExportArgsInput, VideoBitrateProfile };
+export type { BuildFfmpegCompressedMuxArgsInput, BuildFfmpegExportArgsInput, VideoBitrateProfile };
 export { resolveUnpackedFfmpegPath };
 
 /**
@@ -50,6 +50,8 @@ export const isAllowedExportAudioExtension = (filePath: string): boolean => {
  */
 export const getVideoEncoderInfo = (encoder: ExportVideoEncoderKind): ExportVideoEncoderInfo => {
   switch (encoder) {
+    case 'webcodecs_h264':
+      return { encoder, label: 'GPU 硬件加速 · WebCodecs H.264', isHardware: true };
     case 'h264_nvenc':
       return { encoder, label: 'GPU 硬件加速 · NVIDIA NVENC', isHardware: true };
     case 'h264_amf':
@@ -331,6 +333,64 @@ export const buildFfmpegExportArgs = (input: BuildFfmpegExportArgsInput): string
     }
 
     args.push('-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-ac', '2', '-shortest');
+  } else {
+    args.push('-an');
+  }
+
+  args.push(input.outputPath);
+  return args;
+};
+
+/**
+ * 构造 WebCodecs 临时纯视频 MP4 与音轨无损混流参数（`-c:v copy` 零重编码 + `+faststart`）。
+ *
+ * 与原始帧参数隔离：输入纯视频 MP4 已携带精确逐帧 PTS/DTS 与 `avcC` 配置，
+ * 混流阶段不附加可能误截断音轨的 `-shortest`，由主进程双流校验守门。
+ */
+export const buildFfmpegCompressedMuxArgs = (input: BuildFfmpegCompressedMuxArgsInput): string[] => {
+  const args: string[] = ['-y', '-hide_banner', '-loglevel', 'error', '-i', input.videoInputPath];
+
+  const hasAudio = input.audioMode !== 'none' && Boolean(input.audioInputPath);
+  if (hasAudio && input.audioInputPath) {
+    if (input.audioMode === 'source-file') {
+      const trimStart = Math.max(0, input.trimStartSec ?? 0);
+      if (trimStart > 0.01) {
+        args.push('-ss', trimStart.toFixed(3));
+      }
+      const clipDuration = Math.max(0, input.clipDurationSec ?? 0);
+      if (clipDuration > 0.1) {
+        args.push('-t', clipDuration.toFixed(3));
+      }
+    }
+    args.push('-i', input.audioInputPath);
+  }
+
+  args.push('-map', '0:v:0');
+  if (hasAudio) {
+    args.push('-map', '1:a:0');
+  }
+
+  args.push('-c:v', 'copy', '-movflags', '+faststart');
+
+  if (hasAudio) {
+    const filters = input.audioFilters?.map((filter) => filter.trim()).filter(Boolean) ?? [];
+    if (input.audioMode === 'source-file') {
+      const effectiveClipLen = Math.max(0.5, input.clipDurationSec ?? 0);
+      const maxFade = effectiveClipLen * 0.35;
+      const fadeIn = Math.min(maxFade, Math.max(0, input.fadeInSec ?? 0));
+      const fadeOut = Math.min(maxFade, Math.max(0, input.fadeOutSec ?? 0));
+      if (fadeIn > 0.05) {
+        filters.push(`afade=t=in:st=0:d=${fadeIn.toFixed(3)}`);
+      }
+      if (fadeOut > 0.05 && effectiveClipLen > fadeOut) {
+        const fadeOutStart = Math.max(0, effectiveClipLen - fadeOut);
+        filters.push(`afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOut.toFixed(3)}`);
+      }
+    }
+    if (filters.length > 0) {
+      args.push('-af', filters.join(','));
+    }
+    args.push('-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-ac', '2');
   } else {
     args.push('-an');
   }

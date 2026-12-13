@@ -9,6 +9,7 @@ import type {
   ExportQualityPreset,
   ExportRendererMessage,
   ExportVideoEncoderKind,
+  ExportVideoStreamMode,
 } from '@prismreel/shared';
 
 /**
@@ -84,6 +85,126 @@ export interface BuildFfmpegExportArgsInput {
    * 主进程允许的 FFmpeg 音频滤镜，按顺序应用，每项描述一个滤镜。
    */
   audioFilters?: string[];
+}
+
+/**
+ * WebCodecs 临时纯视频 MP4 与音轨混流参数（主进程私有契约）
+ */
+export interface BuildFfmpegCompressedMuxArgsInput {
+  /**
+   * 增量写入完成的临时纯视频 MP4 绝对路径（含完整时间戳与 avcC 配置）
+   */
+  videoInputPath: string;
+
+  /**
+   * 最终临时成片 MP4 绝对路径
+   */
+  outputPath: string;
+
+  /**
+   * 音频混流模式
+   */
+  audioMode: ExportAudioSourceMode;
+
+  /**
+   * 音频输入文件绝对路径（本地音频或预渲染临时 WAV）
+   */
+  audioInputPath?: string;
+
+  /**
+   * 仅 audioMode 为 source-file 时生效的入点偏移（秒）
+   */
+  trimStartSec?: number;
+
+  /**
+   * 仅 audioMode 为 source-file 时生效的裁剪时长（秒）
+   */
+  clipDurationSec?: number;
+
+  /**
+   * 仅 audioMode 为 source-file 时生效的淡入时长（秒）
+   */
+  fadeInSec?: number;
+
+  /**
+   * 仅 audioMode 为 source-file 时生效的淡出时长（秒）
+   */
+  fadeOutSec?: number;
+
+  /**
+   * 主进程允许的 FFmpeg 音频滤镜
+   */
+  audioFilters?: string[];
+}
+
+/**
+ * 成片双流完整性校验入参（用于阻止 FFmpeg 退出码为 0 但静默丢失音轨或帧数不符的假成功）
+ */
+export interface VerifyExportedMp4Input {
+  /**
+   * 随包 FFmpeg 可执行路径
+   */
+  ffmpegPath: string;
+
+  /**
+   * 待验收的临时成片 MP4 绝对路径
+   */
+  filePath: string;
+
+  /**
+   * 预期视频总帧数
+   */
+  expectedFrames: number;
+
+  /**
+   * 本次导出是否声明包含音轨
+   */
+  expectAudio: boolean;
+
+  /**
+   * 预期有效时长（秒）
+   */
+  expectedDurationSec: number;
+
+  /**
+   * 中止校验子进程的取消信号
+   */
+  signal: AbortSignal;
+}
+
+/**
+ * 成片双流完整性校验结果
+ */
+export interface VerifyExportedMp4Result {
+  /**
+   * 校验是否全部通过
+   */
+  ok: boolean;
+
+  /**
+   * 校验未通过时的可读原因
+   */
+  reason?: string;
+}
+
+/**
+ * 增量写入纯视频 H.264 临时 MP4 容器的写入器契约
+ */
+export interface IncrementalMp4VideoWriter {
+  /**
+   * 写入单帧 AVCC 压缩视频样本并立即落盘
+   */
+  appendSample: (chunk: Buffer, timestampUs: number, durationUs: number, isKey: boolean) => Promise<void>;
+
+  /**
+   * 回填 mdat 64 位长度并追加标准 moov 元数据原子后关闭文件句柄
+   */
+  finalize: () => Promise<void>;
+
+  /**
+   * 异常或取消时安全关闭文件句柄
+   */
+  abort: () => Promise<void>;
 }
 
 /**
@@ -244,17 +365,25 @@ export interface ExportSessionRuntimeDeps {
    */
   spawnFfmpeg: (ffmpegPath: string, args: string[]) => ChildProcess;
   /**
+   * 替换目标文件前校验临时成片的音视频流完整性（支持取消；单测可注入模拟实现）
+   */
+  verifyExportedFile?: (input: VerifyExportedMp4Input) => Promise<VerifyExportedMp4Result>;
+  /**
    * 限制离线混音产生的 WAV 字节数
    */
   maxRenderedWavBytes?: number;
   /**
-   * 限制已提交但尚未收到写入确认的帧数
+   * 限制已提交但尚未收到写入确认的原始帧数
    */
   creditWindow?: number;
+  /**
+   * 限制已提交但尚未收到写入确认的压缩帧数
+   */
+  compressedCreditWindow?: number;
 }
 
 /**
- * 按提交顺序等待写入 FFmpeg 标准输入的二进制帧。
+ * 按提交顺序等待写入 FFmpeg 标准输入或临时 MP4 容器的二进制帧。
  */
 export interface QueuedFrame {
   /**
@@ -262,9 +391,21 @@ export interface QueuedFrame {
    */
   seq: number;
   /**
-   * 待写入编码器的单帧像素数据
+   * 待写入编码器或临时容器的单帧数据
    */
   chunk: Buffer;
+  /**
+   * 压缩帧展示时间戳（微秒，仅 webcodecs-h264 模式存在）
+   */
+  timestampUs?: number;
+  /**
+   * 压缩帧持续时长（微秒，仅 webcodecs-h264 模式存在）
+   */
+  durationUs?: number;
+  /**
+   * 是否为关键帧（仅 webcodecs-h264 模式存在）
+   */
+  isKey?: boolean;
 }
 
 /**
@@ -288,23 +429,31 @@ export interface ActiveExportSession {
    */
   readonly onWindowDestroyed: () => void;
   /**
-   * 区分准备资源、接收帧和已完成清理的状态
+   * 本次导出采用的视频流传输模式
    */
-  phase: 'preparing' | 'running' | 'settled';
+  streamMode: ExportVideoStreamMode;
+  /**
+   * 区分准备资源、接收帧、可取消收尾校验、不可逆原子提交与已完成清理的状态
+   */
+  phase: 'preparing' | 'running' | 'finalizing' | 'committing' | 'settled';
   /**
    * 编码成功后交给用户的文件路径
    */
   finalOutputPath: string | null;
   /**
-   * 与成片位于同一目录的临时视频路径
+   * 与成片位于同一目录的临时成片路径
    */
   tempOutputPath: string | null;
+  /**
+   * WebCodecs 模式下增量写入的临时纯视频 MP4 路径
+   */
+  tempVideoPath: string | null;
   /**
    * 本次离线混音生成的临时音轨路径
    */
   tempAudioPath: string | null;
   /**
-   * 当前接收帧数据的编码进程
+   * 当前接收帧数据或执行混流的编码进程
    */
   child: ChildProcess | null;
   /**
@@ -312,7 +461,7 @@ export interface ActiveExportSession {
    */
   port: ExportSessionPort | null;
   /**
-   * 由画幅尺寸和像素格式确定的单帧字节数
+   * 由画幅尺寸和像素格式确定的单帧字节数（仅 raw 模式使用）
    */
   expectedFrameBytes: number;
   /**
@@ -320,9 +469,13 @@ export interface ActiveExportSession {
    */
   receivedFrames: number;
   /**
-   * 按序等待编码器接收的帧
+   * 按序等待编码器或临时容器接收的帧
    */
   readonly queue: QueuedFrame[];
+  /**
+   * 压缩模式下当前在途未确认的累计字节数
+   */
+  inFlightBytes: number;
   /**
    * 已完成写入的帧数，用于回报导出进度
    */
@@ -348,7 +501,7 @@ export interface ActiveExportSession {
    */
   listenerDetached: boolean;
   /**
-   * 终止编码并等待临时文件清理
+   * 终止编码或校验并等待临时文件清理
    */
   cancel: () => Promise<void>;
 }

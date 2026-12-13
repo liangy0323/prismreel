@@ -1,8 +1,14 @@
 import { mkdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, normalize, relative } from 'node:path';
+import { basename, dirname, isAbsolute, join, normalize, relative } from 'node:path';
 import type { Writable } from 'node:stream';
-import { EXPORT_CREDIT_WINDOW, EXPORT_MAX_RENDERED_WAV_BYTES } from '@prismreel/shared';
+import {
+  EXPORT_COMPRESSED_CREDIT_WINDOW,
+  EXPORT_CREDIT_WINDOW,
+  EXPORT_MAX_COMPRESSED_CHUNK_BYTES,
+  EXPORT_MAX_COMPRESSED_INFLIGHT_BYTES,
+  EXPORT_MAX_RENDERED_WAV_BYTES,
+} from '@prismreel/shared';
 import type {
   ExportAudioSourceMode,
   ExportMainMessage,
@@ -12,32 +18,25 @@ import type {
   ExportStartOptions,
   ExportStartResult,
   ExportVideoEncoderInfo,
+  ExportVideoStreamMode,
 } from '@prismreel/shared';
 
+import type {
+  ActiveExportSession,
+  ExportSessionManager,
+  ExportSessionPort,
+  ExportSessionRuntimeDeps,
+  ExportSessionWindowAdapter,
+  IncrementalMp4VideoWriter,
+} from '@/types';
 import {
+  buildFfmpegCompressedMuxArgs,
   buildFfmpegExportArgs,
   getVideoEncoderInfo,
   isAllowedExportAudioExtension,
   sanitizeExportFileName,
 } from './ffmpeg-args';
-import type {
-  ActiveExportSession,
-  ExportSessionPort,
-  ExportSessionRuntimeDeps,
-  ExportSessionWindowAdapter,
-  ExportSessionManager,
-} from '@/types';
-
-/**
- * 为单次导出任务生成与最终目标同目录的专用临时文件路径（确保同卷原子替换，取消/失败绝不误删用户原有 MP4）
- *
- * @param finalOutputPath 用户确认的最终输出 MP4 绝对路径
- * @param sessionId 本次导出会话唯一标识
- * @returns 同目录下的临时 MP4 绝对路径
- */
-export const buildTempExportOutputPath = (finalOutputPath: string, sessionId: string): string => {
-  return join(dirname(finalOutputPath), `.prismreel-export-${sessionId}.tmp.mp4`);
-};
+import { createMp4VideoWriter } from './mp4-video-writer';
 
 /**
  * 校验目标路径是否位于指定根目录之内（防止路径穿越写出受控目录外）
@@ -50,18 +49,41 @@ const isPathInsideDirectory = (targetPath: string, rootDir: string): boolean => 
 };
 
 /**
- * 将已成功落盘的临时 MP4 原子替换为最终目标文件（Windows 遭遇短时文件锁时自动轻重试）
- *
- * 失败时仅清理临时文件，绝不删除或损坏原有目标路径上的既有文件。
- *
- * @param tempOutputPath 本次导出产出的临时 MP4 绝对路径
- * @param finalOutputPath 用户确认的最终目标 MP4 绝对路径
- * @returns 替换后最终文件的字节大小
+ * 校验导出音频滤镜白名单（仅允许已知安全的纯 DSP 滤镜，拦截文件读写与任意滤镜图注入）
+ */
+const isAllowedAudioFilter = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  (/^(?:aresample|asetrate)=\d{4,6}$/.test(value) ||
+    /^bass=g=\d{1,2}$/.test(value) ||
+    /^apulsator=hz=\d+(?:\.\d{1,4})?$/.test(value) ||
+    value === 'lowpass=f=1200' ||
+    value === 'aecho=0.9:0.8:80:0.2');
+
+/**
+ * 在同目录为本次导出任务生成唯一临时 MP4 路径（编码并校验成功后原子替换目标文件，失败或取消绝不误删既有成片）
+ */
+export const buildTempExportOutputPath = (finalOutputPath: string, sessionId: string): string => {
+  const dir = dirname(finalOutputPath);
+  const name = basename(finalOutputPath, '.mp4');
+  return join(dir, `.${name}.${sessionId}.tmp.mp4`);
+};
+
+/**
+ * 在同目录为 WebCodecs 压缩流生成临时纯视频 MP4 路径
+ */
+const buildTempExportVideoPath = (finalOutputPath: string, sessionId: string): string => {
+  const dir = dirname(finalOutputPath);
+  const name = basename(finalOutputPath, '.mp4');
+  return join(dir, `.${name}.${sessionId}.video.tmp.mp4`);
+};
+
+/**
+ * 将已成功写入并验收通过的临时 MP4 原子提交至最终目标路径（Windows 遭遇短时文件锁时自动轻重试，失败绝不破坏原文件）
  */
 export const commitTempExportFile = async (tempOutputPath: string, finalOutputPath: string): Promise<number> => {
   const tempInfo = await stat(tempOutputPath);
   if (tempInfo.size <= 0) {
-    throw new Error('FFmpeg 导出的临时 MP4 文件为空，已中止替换以保护原有文件。');
+    throw new Error('FFmpeg 输出文件为空。');
   }
 
   let lastError: unknown = null;
@@ -72,55 +94,20 @@ export const commitTempExportFile = async (tempOutputPath: string, finalOutputPa
       return finalInfo.size;
     } catch (error) {
       lastError = error;
-      const code = (error as NodeJS.ErrnoException | null)?.code;
-      if (code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') {
-        await new Promise((resolve) => setTimeout(resolve, 100 * (attempt + 1)));
-        continue;
+      const code = (error as NodeJS.ErrnoException).code;
+      if (!['EBUSY', 'EPERM', 'EACCES'].includes(code ?? '') || attempt === 5) {
+        throw error;
       }
-      break;
+      await new Promise((resolve) => setTimeout(resolve, 120 * (attempt + 1)));
     }
   }
-
-  throw lastError instanceof Error ? lastError : new Error('将临时 MP4 替换到最终保存路径失败。');
+  throw lastError instanceof Error ? lastError : new Error('替换最终 MP4 文件失败。');
 };
 
 /**
- * 渲染端只可选用处理当前音轨的滤镜，避免在主进程 FFmpeg 中引入额外的输入、输出或命令。
+ * 校验并规范化来自渲染进程的导出启动载荷（主进程永不信任渲染进程输入）
  */
-const allowedAudioFilters = new Set([
-  'acompressor',
-  'aecho',
-  'afade',
-  'alimiter',
-  'anull',
-  'apulsator',
-  'aresample',
-  'asetrate',
-  'atempo',
-  'bass',
-  'equalizer',
-  'highpass',
-  'lowpass',
-  'pan',
-  'treble',
-  'volume',
-]);
-
-/**
- * 检查每项是否为白名单中的单个滤镜，拒绝图连接、文件参数和转义后的额外指令。
- */
-const isAllowedAudioFilter = (raw: unknown): boolean => {
-  if (typeof raw !== 'string') return false;
-  const filter = raw.trim();
-  if (!filter) return true;
-  const name = /^([a-z_]+)(?:=[a-z\d_.:+%()|= -]+)?$/i.exec(filter)?.[1];
-  return name !== undefined && allowedAudioFilters.has(name);
-};
-
-/**
- * 校验主进程 IPC 收到的导出启动参数基础结构，防止畸形载荷穿透至底层编码器
- */
-export const validateExportStartOptions = (
+const validateExportStartOptions = (
   raw: unknown
 ): { ok: true; value: ExportStartOptions } | { ok: false; reason: string } => {
   if (!raw || typeof raw !== 'object') {
@@ -130,23 +117,49 @@ export const validateExportStartOptions = (
   if (
     typeof candidate.width !== 'number' ||
     !Number.isFinite(candidate.width) ||
+    candidate.width < 320 ||
+    candidate.width > 3840
+  ) {
+    return { ok: false, reason: '导出视频宽度超出允许范围（320~3840）。' };
+  }
+  if (
     typeof candidate.height !== 'number' ||
     !Number.isFinite(candidate.height) ||
-    typeof candidate.fps !== 'number' ||
-    !Number.isFinite(candidate.fps)
+    candidate.height < 320 ||
+    candidate.height > 3840
   ) {
-    return { ok: false, reason: '视频分辨率或帧率参数不合法。' };
+    return { ok: false, reason: '导出视频高度超出允许范围（320~3840）。' };
+  }
+  if (
+    typeof candidate.fps !== 'number' ||
+    !Number.isFinite(candidate.fps) ||
+    candidate.fps < 15 ||
+    candidate.fps > 60
+  ) {
+    return { ok: false, reason: '导出视频帧率超出允许范围（15~60）。' };
   }
   if (
     typeof candidate.durationSec !== 'number' ||
     !Number.isFinite(candidate.durationSec) ||
     candidate.durationSec <= 0 ||
-    !Number.isSafeInteger(Math.round(candidate.durationSec * candidate.fps))
+    candidate.durationSec > 3600
   ) {
-    return { ok: false, reason: '导出时长无效。' };
+    return { ok: false, reason: '导出视频时长不合法。' };
+  }
+  if (candidate.quality !== undefined && !['standard', 'high', 'master'].includes(candidate.quality)) {
+    return { ok: false, reason: '导出画质档位不合法。' };
+  }
+  if (candidate.pixelFormat !== undefined && !['rgba', 'yuv420p'].includes(candidate.pixelFormat)) {
+    return { ok: false, reason: '导出像素格式不合法。' };
+  }
+  if (candidate.videoStreamMode !== undefined && !['raw', 'webcodecs-h264'].includes(candidate.videoStreamMode)) {
+    return { ok: false, reason: '导出视频流传输模式不合法。' };
   }
   if (candidate.outputPath !== undefined && typeof candidate.outputPath !== 'string') {
-    return { ok: false, reason: '导出目标路径格式不合法。' };
+    return { ok: false, reason: '导出输出路径格式不合法。' };
+  }
+  if (candidate.suggestedFileName !== undefined && typeof candidate.suggestedFileName !== 'string') {
+    return { ok: false, reason: '导出建议文件名格式不合法。' };
   }
   if (candidate.audio !== undefined && (typeof candidate.audio !== 'object' || candidate.audio === null)) {
     return { ok: false, reason: '导出音轨配置格式不合法。' };
@@ -162,10 +175,10 @@ export const validateExportStartOptions = (
 };
 
 /**
- * 清理单次导出任务创建的临时音频与临时视频文件（绝不触碰用户原有的最终目标路径）
+ * 清理单次导出任务创建的临时音频、临时纯视频与临时成片文件（绝不触碰用户原有的最终目标路径）
  */
-const cleanupTaskTempFiles = async (tempAudioPath: string | null, tempOutputPath: string | null): Promise<void> => {
-  for (const path of [tempAudioPath, tempOutputPath]) {
+const cleanupTaskTempFiles = async (...paths: Array<string | null | undefined>): Promise<void> => {
+  for (const path of paths) {
     if (!path) continue;
     for (let attempt = 0; ; attempt++) {
       try {
@@ -233,18 +246,31 @@ const safePostPortMessage = (port: ExportSessionPort | null, message: ExportMain
 };
 
 /**
- * 创建单任务并发安全的本地 FFmpeg MP4 导出会话管理器（纯 Node 实现，支持隔离单元测试）
+ * 从来自 MessagePort 的二进制载荷安全提取 Node Buffer
+ */
+const toNodeBuffer = (raw: unknown): Buffer | null => {
+  if (raw instanceof ArrayBuffer) {
+    return Buffer.from(raw);
+  }
+  if (ArrayBuffer.isView(raw)) {
+    const view = raw as ArrayBufferView;
+    return Buffer.from(view.buffer, view.byteOffset, view.byteLength);
+  }
+  return null;
+};
+
+/**
+ * 创建单任务并发安全的本地 MP4 导出会话管理器（纯 Node 实现，支持隔离单元测试）
  *
- * 核心安全与一致性保障：
- * 1. 在第一个 `await` 之前立即登记 `preparing` 会话锁，彻底拦截并发重叠导出；
- * 2. 所有导出写入同目录任务临时文件，仅在编码退出码为 0 后原子替换目标文件，取消或失败绝不误删原有 MP4；
- * 3. 对超限预渲染 WAV 严格拒绝返回明确错误，绝不静默降级为无音轨 `-an`；
- * 4. 所有终态（完成、报错、取消、退出）统一显式注销窗口 `destroyed` 监听并释放会话锁，零闭包残留；
- * 5. 自定义输出路径须通过主进程保存对话框白名单校验或位于默认导出目录内，拦截越权落盘。
+ * 支持两条编码路径与统一安全防线：
+ * 1. **原始帧路径 (`raw`)**：6 帧信用窗口校验定长 YUV420p/RGBA 帧送入 FFmpeg 编码；
+ * 2. **WebCodecs 压缩帧路径 (`webcodecs-h264`)**：独立接收 `avcC` 配置与变长压缩帧，增量落盘临时纯视频 MP4 后由 FFmpeg `-c:v copy` 混流音频；
+ * 3. **可取消收尾与唯一提交点**：混流与双流校验全程保持 `finalizing` 可取消态，取消时立即杀子进程、删临时文件、保留旧 MP4；仅在最终取消复检通过后进入 `committing` 原子替换并返回唯一终态。
  */
 export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): ExportSessionManager => {
   const maxRenderedWavBytes = deps.maxRenderedWavBytes ?? EXPORT_MAX_RENDERED_WAV_BYTES;
-  const creditWindow = deps.creditWindow ?? EXPORT_CREDIT_WINDOW;
+  const rawCreditWindow = deps.creditWindow ?? EXPORT_CREDIT_WINDOW;
+  const compressedCreditWindow = deps.compressedCreditWindow ?? EXPORT_COMPRESSED_CREDIT_WINDOW;
   const reportCleanupFailure = (error: unknown): void => {
     console.error('导出临时文件清理失败。', error);
   };
@@ -301,22 +327,13 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
     }
   };
 
-  /**
-   * 查询最近一次成功落盘的 MP4 路径（供单测与兼容调用使用）
-   */
   const getLastExportedFilePath = (): string | null => lastExportedFilePath;
 
-  /**
-   * 检查目标路径是否在近期成功导出的成片白名单内（支持队列中多条已完成成片分别定位）
-   */
   const isRecentExportedFilePath = (targetPath: string): boolean => {
     if (!targetPath) return false;
     return recentExportedPaths.includes(normalize(targetPath));
   };
 
-  /**
-   * 取消当前正在准备或编码中的导出会话，仅清理本次任务的临时文件
-   */
   const cancelActiveExport = async (): Promise<void> => {
     const current = activeSession;
     if (!current) {
@@ -325,18 +342,8 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
     await current.cancel();
   };
 
-  /**
-   * 应用退出前等待编码子进程关闭并回收本次任务临时文件
-   */
   const disposeActiveExport = cancelActiveExport;
 
-  /**
-   * 启动一次本地 FFmpeg 二进制流背压 MP4 导出会话
-   *
-   * 副作用：在默认导出目录或用户已确认的保存目录中创建任务临时 MP4 文件（以及可选临时 WAV 文件），
-   * 编码成功后原子替换最终目标 MP4 并通过 `postExportPort` 下发直连 `MessagePort`。
-   * 失败或取消时仅删除本次任务临时文件并返回失败原因或向端口发送 `error` 消息，不破坏原有文件。
-   */
   const startExportSession = async (
     win: ExportSessionWindowAdapter,
     rawOptions: unknown
@@ -362,13 +369,41 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
       };
     }
 
-    // 在第一个 await 之前同步占用会话锁，彻底消除并发启动双 FFmpeg 的竞态窗口。
+    const streamMode: ExportVideoStreamMode = options.videoStreamMode ?? 'raw';
+
+    // 在第一个 await 之前同步占用会话锁，彻底消除并发启动双导出的竞态窗口。
     sessionCounter += 1;
     const sessionId = `${Date.now()}-${sessionCounter}-${Math.random().toString(36).slice(2, 7)}`;
 
     let childClosed: Promise<void> | undefined;
     let audioWrite: Promise<void> | undefined;
+    let mp4Writer: IncrementalMp4VideoWriter | null = null;
+    let mp4WriterInit: Promise<IncrementalMp4VideoWriter> | null = null;
+    let finalizeWork: Promise<void> | undefined;
     let retiring: Promise<void> | undefined;
+    const finalizeAbort = new AbortController();
+
+    const terminateChild = async (): Promise<void> => {
+      const proc = session.child;
+      const closedPromise = childClosed;
+      if (!proc || !closedPromise) return;
+      const killTimer = setTimeout(() => {
+        try {
+          proc.kill('SIGKILL');
+        } catch {
+          // 忽略已退出异常。
+        }
+      }, 1500);
+      killTimer.unref();
+      try {
+        proc.stdin?.destroy();
+        if (proc.exitCode === null && !proc.signalCode) proc.kill('SIGTERM');
+        await closedPromise;
+      } finally {
+        clearTimeout(killTimer);
+      }
+    };
+
     const session: ActiveExportSession = {
       id: sessionId,
       startedAt: Date.now(),
@@ -378,15 +413,18 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
           void session.cancel().catch(reportCleanupFailure);
         }
       },
+      streamMode,
       phase: 'preparing',
       finalOutputPath: null,
       tempOutputPath: null,
+      tempVideoPath: null,
       tempAudioPath: null,
       child: null,
       port: null,
       expectedFrameBytes: 0,
       receivedFrames: 0,
       queue: [],
+      inFlightBytes: 0,
       encodedFrames: 0,
       draining: false,
       finishRequested: false,
@@ -394,25 +432,23 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
       stderrTail: '',
       listenerDetached: false,
       cancel: () => {
+        // 一旦进入不可逆原子提交（rename）或已结束态，仅等待当前收尾完成，保证终态唯一。
+        if (session.phase === 'committing' || session.phase === 'settled') {
+          return retiring ?? Promise.resolve();
+        }
         if (retiring) return retiring;
         session.phase = 'settled';
         session.canceled = true;
         session.queue.length = 0;
+        session.inFlightBytes = 0;
+        finalizeAbort.abort();
         retiring = (async () => {
-          const proc = session.child;
-          if (proc && childClosed) {
-            const killTimer = setTimeout(() => proc.kill('SIGKILL'), 1500);
-            killTimer.unref();
-            try {
-              proc.stdin?.destroy();
-              if (proc.exitCode === null && !proc.signalCode) proc.kill('SIGTERM');
-              await childClosed;
-            } finally {
-              clearTimeout(killTimer);
-            }
-          }
+          await terminateChild();
+          await finalizeWork?.catch(() => undefined);
+          await mp4WriterInit?.then((w) => w.abort()).catch(() => undefined);
+          await mp4Writer?.abort().catch(() => undefined);
           await audioWrite?.catch(() => undefined);
-          await cleanupTaskTempFiles(session.tempAudioPath, session.tempOutputPath);
+          await cleanupTaskTempFiles(session.tempAudioPath, session.tempVideoPath, session.tempOutputPath);
         })().finally(() => {
           try {
             session.port?.close();
@@ -444,16 +480,20 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
         options.quality === 'standard' || options.quality === 'master' ? options.quality : 'high';
       const pixelFormat: ExportPixelFormat = options.pixelFormat === 'yuv420p' ? 'yuv420p' : 'rgba';
       const preferHw = options.preferHardwareEncoder !== false;
-      const capabilities = preferHw ? await deps.getCapabilities() : null;
 
-      if (isPreparingAborted()) {
-        return await abortPreparing('导出任务已在准备阶段取消。');
+      let activeEncoder: ExportVideoEncoderInfo;
+      if (streamMode === 'webcodecs-h264') {
+        activeEncoder = getVideoEncoderInfo('webcodecs_h264');
+      } else {
+        const capabilities = preferHw ? await deps.getCapabilities() : null;
+        if (isPreparingAborted()) {
+          return await abortPreparing('导出任务已在准备阶段取消。');
+        }
+        activeEncoder =
+          preferHw && capabilities?.preferredEncoder.isHardware
+            ? capabilities.preferredEncoder
+            : getVideoEncoderInfo('libx264');
       }
-
-      const activeEncoder: ExportVideoEncoderInfo =
-        preferHw && capabilities?.preferredEncoder.isHardware
-          ? capabilities.preferredEncoder
-          : getVideoEncoderInfo('libx264');
 
       const defaultDir = deps.getDefaultExportDir();
       let finalOutputPath: string;
@@ -476,6 +516,9 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
 
       session.finalOutputPath = finalOutputPath;
       session.tempOutputPath = buildTempExportOutputPath(finalOutputPath, sessionId);
+      if (streamMode === 'webcodecs-h264') {
+        session.tempVideoPath = buildTempExportVideoPath(finalOutputPath, sessionId);
+      }
       await mkdir(dirname(finalOutputPath), { recursive: true });
 
       if (isPreparingAborted()) {
@@ -538,119 +581,52 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
         audioInputPath = source;
       }
 
-      const ffmpegArgs = buildFfmpegExportArgs({
-        width,
-        height,
-        fps,
-        quality,
-        pixelFormat,
-        videoEncoder: activeEncoder.encoder,
-        outputPath: session.tempOutputPath,
-        audioMode,
-        audioInputPath,
-        trimStartSec: options.audio?.trimStartSec,
-        clipDurationSec: options.audio?.clipDurationSec,
-        fadeInSec: options.audio?.fadeInSec,
-        fadeOutSec: options.audio?.fadeOutSec,
-        audioFilters: options.audio?.audioFilters,
-      });
-
       const expectedFrames = Math.max(1, Math.round(options.durationSec * fps));
-      const child = deps.spawnFfmpeg(ffmpegPath, ffmpegArgs);
-      session.child = child;
-      childClosed = new Promise<void>((resolve) => child.once('close', () => resolve()));
-      child.on('error', (error) => failSession('启动 FFmpeg 子进程失败：' + error.message));
-      if (!child.stdin) {
-        try {
-          child.kill('SIGKILL');
-        } catch {
-          // 忽略退出异常。
-        }
-        return await abortPreparing('无法打开 FFmpeg 标准输入管道。');
-      }
-
+      const expectAudio = audioMode !== 'none' && Boolean(audioInputPath);
       const { mainPort, rendererPort } = deps.createChannel();
       session.port = mainPort;
-      session.expectedFrameBytes = pixelFormat === 'yuv420p' ? (width * height * 3) / 2 : width * height * 4;
-      session.phase = 'running';
 
       function failSession(message: string): void {
-        if (session.phase === 'settled') return;
+        if (session.phase === 'committing' || session.phase === 'settled') return;
         safePostPortMessage(session.port, { type: 'error', message });
         void session.cancel().catch(reportCleanupFailure);
       }
 
-      const drainFrameQueue = async (): Promise<void> => {
-        if (session.draining || session.phase !== 'running') {
+      /**
+       * 统一的收尾验收与原子提交管线（同时服务 raw 与 webcodecs-h264 路径）：
+       * 1. 验收期间保持 `finalizing` 可取消态，绝不提前标记 settled；
+       * 2. 双流校验通过且复检未取消后，再进入 `committing` 不可逆原子替换并发送唯一终态 `done`。
+       */
+      const verifyAndCommitTempOutput = async (): Promise<void> => {
+        if (session.canceled || session.phase !== 'finalizing' || win.isDestroyed()) {
           return;
         }
-        session.draining = true;
-
-        try {
-          while (session.phase === 'running' && session.queue.length > 0) {
-            const next = session.queue.shift()!;
-            await writeChunkWithBackpressure(child.stdin!, next.chunk);
-            if (session.phase !== 'running') {
-              return;
-            }
-            session.encodedFrames += 1;
-            safePostPortMessage(session.port, {
-              type: 'ack',
-              seq: next.seq,
-              encodedFrames: session.encodedFrames,
-            });
+        if (deps.verifyExportedFile) {
+          const verified = await deps.verifyExportedFile({
+            ffmpegPath,
+            filePath: session.tempOutputPath!,
+            expectedFrames,
+            expectAudio,
+            expectedDurationSec: options.durationSec,
+            signal: finalizeAbort.signal,
+          });
+          if (session.canceled || session.phase !== 'finalizing' || win.isDestroyed()) {
+            return;
           }
-
-          if (session.phase === 'running' && session.finishRequested && session.queue.length === 0) {
-            safePostPortMessage(session.port, { type: 'finalizing' });
-            if (!child.stdin!.writableEnded) {
-              child.stdin!.end();
-            }
+          if (!verified.ok) {
+            failSession(verified.reason || '成片完整性校验未通过。');
+            return;
           }
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === 'EPIPE')
-            await Promise.race([childClosed, new Promise((resolve) => setTimeout(resolve, 300))]);
-          const detail = session.stderrTail.trim() || (error instanceof Error ? error.message : '写入视频帧管道失败。');
-          failSession(`FFmpeg 帧编码异常：${detail}`);
-        } finally {
-          session.draining = false;
         }
-      };
 
-      child.stderr?.on('data', (chunk: Buffer) => {
-        session.stderrTail = (session.stderrTail + chunk.toString('utf8')).slice(-4_096);
-      });
-
-      child.stdin.on('error', (error: NodeJS.ErrnoException) => {
-        if (session.phase === 'settled' || session.canceled) {
+        // 进入不可逆原子提交点前的最后一次取消检查。
+        if (session.canceled || session.phase !== 'finalizing' || win.isDestroyed()) {
           return;
         }
-        if (error.code === 'EPIPE') {
-          setTimeout(() => {
-            if (session.phase !== 'settled' && !session.canceled)
-              failSession('FFmpeg 管道关闭，' + (session.stderrTail.trim() || error.message));
-          }, 300).unref();
-          return;
-        }
-        failSession(`FFmpeg 管道写入错误：${error.message}`);
-      });
-
-      child.on('close', (code) => {
-        if (session.phase === 'settled') {
-          return;
-        }
-        if (code !== 0) {
-          failSession('FFmpeg 导出失败：' + (session.stderrTail.trim() || String(code)));
-          return;
-        }
-        if (!session.finishRequested || session.encodedFrames !== expectedFrames) {
-          failSession('FFmpeg 提前退出，实际帧数与导出时长不符。');
-          return;
-        }
-        session.phase = 'settled';
+        session.phase = 'committing';
         retiring = (async () => {
           try {
-            await cleanupTaskTempFiles(session.tempAudioPath, null);
+            await cleanupTaskTempFiles(session.tempAudioPath, session.tempVideoPath);
             const fileSizeBytes = await commitTempExportFile(session.tempOutputPath!, finalOutputPath);
             recordExportedFilePath(finalOutputPath);
             safePostPortMessage(session.port, {
@@ -665,8 +641,9 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
               type: 'error',
               message: `导出收尾失败：${detail}`,
             });
-            await cleanupTaskTempFiles(session.tempAudioPath, session.tempOutputPath);
+            await cleanupTaskTempFiles(session.tempAudioPath, session.tempVideoPath, session.tempOutputPath);
           } finally {
+            session.phase = 'settled';
             try {
               session.port?.close();
             } finally {
@@ -674,82 +651,393 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
             }
           }
         })();
-        void retiring.catch(reportCleanupFailure);
-      });
+        await retiring;
+      };
 
-      mainPort.on('message', (event) => {
-        if (session.phase !== 'running') {
-          return;
-        }
-        const msg = event.data as ExportRendererMessage | undefined;
-        if (!msg || typeof msg !== 'object') {
-          failSession('导出通道收到无效空消息，请检查二进制帧传输格式。');
-          return;
+      if (streamMode === 'raw') {
+        const ffmpegArgs = buildFfmpegExportArgs({
+          width,
+          height,
+          fps,
+          quality,
+          pixelFormat,
+          videoEncoder: activeEncoder.encoder,
+          outputPath: session.tempOutputPath,
+          audioMode,
+          audioInputPath,
+          trimStartSec: options.audio?.trimStartSec,
+          clipDurationSec: options.audio?.clipDurationSec,
+          fadeInSec: options.audio?.fadeInSec,
+          fadeOutSec: options.audio?.fadeOutSec,
+          audioFilters: options.audio?.audioFilters,
+        });
+
+        const child = deps.spawnFfmpeg(ffmpegPath, ffmpegArgs);
+        session.child = child;
+        childClosed = new Promise<void>((resolve) => child.once('close', () => resolve()));
+        child.on('error', (error) => failSession('启动 FFmpeg 子进程失败：' + error.message));
+        if (!child.stdin) {
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            // 忽略退出异常。
+          }
+          return await abortPreparing('无法打开 FFmpeg 标准输入管道。');
         }
 
-        if (msg.type === 'cancel') {
-          void session.cancel().catch(reportCleanupFailure);
-          return;
-        }
+        session.expectedFrameBytes = pixelFormat === 'yuv420p' ? (width * height * 3) / 2 : width * height * 4;
+        session.phase = 'running';
 
-        if (session.finishRequested) {
-          failSession('结束后仍收到导出帧或重复结束消息。');
-          return;
-        }
-        if (msg.type === 'finish') {
-          if (session.receivedFrames !== expectedFrames) {
-            failSession('导出提前结束，收到的帧数与导出时长不符。');
+        const drainRawQueue = async (): Promise<void> => {
+          if (session.draining || session.phase !== 'running') {
             return;
           }
-          session.finishRequested = true;
-          void drainFrameQueue();
-          return;
-        }
+          session.draining = true;
 
-        if (msg.type === 'frame') {
-          if (msg.seq !== session.receivedFrames || msg.seq >= expectedFrames) {
-            failSession('视频帧序号或帧数与导出任务不符。');
+          try {
+            while (session.phase === 'running' && session.queue.length > 0) {
+              const next = session.queue.shift()!;
+              await writeChunkWithBackpressure(child.stdin!, next.chunk);
+              if (session.phase !== 'running') {
+                return;
+              }
+              session.encodedFrames += 1;
+              safePostPortMessage(session.port, {
+                type: 'ack',
+                seq: next.seq,
+                encodedFrames: session.encodedFrames,
+              });
+            }
+
+            if (session.phase === 'running' && session.finishRequested && session.queue.length === 0) {
+              session.phase = 'finalizing';
+              safePostPortMessage(session.port, { type: 'finalizing' });
+              if (!child.stdin!.writableEnded) {
+                child.stdin!.end();
+              }
+            }
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'EPIPE') {
+              await Promise.race([childClosed, new Promise((resolve) => setTimeout(resolve, 300))]);
+            }
+            const detail =
+              session.stderrTail.trim() || (error instanceof Error ? error.message : '写入视频帧管道失败。');
+            failSession(`FFmpeg 帧编码异常：${detail}`);
+          } finally {
+            session.draining = false;
+          }
+        };
+
+        child.stderr?.on('data', (chunk: Buffer) => {
+          session.stderrTail = (session.stderrTail + chunk.toString('utf8')).slice(-4_096);
+        });
+
+        child.stdin.on('error', (error: NodeJS.ErrnoException) => {
+          if (session.phase === 'committing' || session.phase === 'settled' || session.canceled) {
             return;
           }
-          if (session.receivedFrames - session.encodedFrames >= creditWindow) {
-            failSession('超出导出通道的在途帧信用窗口。');
+          if (error.code === 'EPIPE') {
+            setTimeout(() => {
+              if (session.phase !== 'committing' && session.phase !== 'settled' && !session.canceled) {
+                failSession('FFmpeg 管道关闭，' + (session.stderrTail.trim() || error.message));
+              }
+            }, 300).unref();
             return;
           }
-          const raw = msg.buffer;
-          let chunk: Buffer;
-          if (raw instanceof ArrayBuffer) {
-            chunk = Buffer.from(raw);
-          } else if (ArrayBuffer.isView(raw)) {
-            const view = raw as ArrayBufferView;
-            chunk = Buffer.from(view.buffer, view.byteOffset, view.byteLength);
-          } else {
-            failSession('收到无效的视频帧缓冲区载荷。');
+          failSession(`FFmpeg 管道写入错误：${error.message}`);
+        });
+
+        child.on('close', (code) => {
+          if (session.phase === 'committing' || session.phase === 'settled' || session.canceled) {
+            return;
+          }
+          if (code !== 0) {
+            failSession('FFmpeg 导出失败：' + (session.stderrTail.trim() || String(code)));
+            return;
+          }
+          if (!session.finishRequested || session.encodedFrames !== expectedFrames) {
+            failSession('FFmpeg 提前退出，实际帧数与导出时长不符。');
+            return;
+          }
+          session.phase = 'finalizing';
+          finalizeWork = verifyAndCommitTempOutput();
+          void finalizeWork.catch((error) => {
+            if (!session.canceled) {
+              failSession(error instanceof Error ? error.message : '导出收尾校验失败。');
+            }
+          });
+        });
+
+        mainPort.on('message', (event) => {
+          if (session.phase !== 'running') {
+            if (event.data?.type === 'cancel') {
+              void session.cancel().catch(reportCleanupFailure);
+            }
+            return;
+          }
+          const msg = event.data as ExportRendererMessage | undefined;
+          if (!msg || typeof msg !== 'object') {
+            failSession('导出通道收到无效空消息，请检查二进制帧传输格式。');
+            return;
+          }
+          if (msg.type === 'cancel') {
+            void session.cancel().catch(reportCleanupFailure);
+            return;
+          }
+          if (session.finishRequested) {
+            failSession('结束后仍收到导出帧或重复结束消息。');
+            return;
+          }
+          if (msg.type === 'finish') {
+            if (session.receivedFrames !== expectedFrames) {
+              failSession('导出提前结束，收到的帧数与导出时长不符。');
+              return;
+            }
+            session.finishRequested = true;
+            void drainRawQueue();
+            return;
+          }
+          if (msg.type === 'frame') {
+            if (msg.seq !== session.receivedFrames || msg.seq >= expectedFrames) {
+              failSession('视频帧序号或帧数与导出任务不符。');
+              return;
+            }
+            if (session.receivedFrames - session.encodedFrames >= rawCreditWindow) {
+              failSession('超出导出通道的在途帧信用窗口。');
+              return;
+            }
+            const chunk = toNodeBuffer(msg.buffer);
+            if (!chunk) {
+              failSession('收到无效的视频帧缓冲区载荷。');
+              return;
+            }
+            if (chunk.byteLength !== session.expectedFrameBytes) {
+              failSession(
+                `视频帧像素字节数不匹配：期望 ${session.expectedFrameBytes} 字节，实际 ${chunk.byteLength} 字节。`
+              );
+              return;
+            }
+            session.receivedFrames += 1;
+            session.queue.push({ seq: msg.seq, chunk });
+            void drainRawQueue();
+            return;
+          }
+          failSession('原始帧导出通道收到无法识别的消息。');
+        });
+      } else {
+        // WebCodecs H.264 压缩帧路径：增量写临时纯视频 MP4 → FFmpeg -c:v copy 混流 → 双流校验 → 原子提交
+        let activeAvcConfig: Buffer | null = null;
+        session.phase = 'running';
+
+        const runCompressedMuxAndCommit = async (): Promise<void> => {
+          if (session.canceled || session.phase !== 'finalizing' || win.isDestroyed()) {
+            return;
+          }
+          if (!mp4Writer) {
+            failSession('缺少已初始化的临时纯视频封装器。');
+            return;
+          }
+          await mp4Writer.finalize();
+          mp4Writer = null;
+          if (session.canceled || session.phase !== 'finalizing' || win.isDestroyed()) {
             return;
           }
 
-          if (chunk.byteLength !== session.expectedFrameBytes) {
-            failSession(
-              `视频帧像素字节数不匹配：期望 ${session.expectedFrameBytes} 字节，实际 ${chunk.byteLength} 字节。`
-            );
+          const muxArgs = buildFfmpegCompressedMuxArgs({
+            videoInputPath: session.tempVideoPath!,
+            outputPath: session.tempOutputPath!,
+            audioMode,
+            audioInputPath,
+            trimStartSec: options.audio?.trimStartSec,
+            clipDurationSec: options.audio?.clipDurationSec,
+            fadeInSec: options.audio?.fadeInSec,
+            fadeOutSec: options.audio?.fadeOutSec,
+            audioFilters: options.audio?.audioFilters,
+          });
+
+          const muxChild = deps.spawnFfmpeg(ffmpegPath, muxArgs);
+          session.child = muxChild;
+          let muxStderr = '';
+          muxChild.stderr?.on('data', (chunk: Buffer) => {
+            muxStderr = (muxStderr + chunk.toString('utf8')).slice(-4_096);
+          });
+
+          const muxExitCode = await new Promise<number | null>((resolve, reject) => {
+            childClosed = new Promise<void>((closeDone) => {
+              muxChild.once('close', (code) => {
+                closeDone();
+                resolve(code);
+              });
+            });
+            muxChild.once('error', (error) => reject(error));
+          });
+
+          session.child = null;
+          if (session.canceled || session.phase !== 'finalizing' || win.isDestroyed()) {
+            return;
+          }
+          if (muxExitCode !== 0) {
+            failSession('FFmpeg 无损混流封装失败：' + (muxStderr.trim() || String(muxExitCode)));
             return;
           }
 
-          session.receivedFrames++;
-          session.queue.push({ seq: msg.seq, chunk });
-          void drainFrameQueue();
-        } else {
-          failSession('无法识别的导出消息。');
-        }
-      });
+          await verifyAndCommitTempOutput();
+        };
+
+        const drainCompressedQueue = async (): Promise<void> => {
+          if (session.draining || session.phase !== 'running') {
+            return;
+          }
+          session.draining = true;
+
+          try {
+            if (mp4WriterInit && !mp4Writer) {
+              mp4Writer = await mp4WriterInit;
+              mp4WriterInit = null;
+            }
+            while (session.phase === 'running' && session.queue.length > 0) {
+              if (!mp4Writer) {
+                throw new Error('压缩帧到达前尚未收到 H.264 解码配置。');
+              }
+              const next = session.queue.shift()!;
+              await mp4Writer.appendSample(next.chunk, next.timestampUs!, next.durationUs!, Boolean(next.isKey));
+              if (session.phase !== 'running') {
+                return;
+              }
+              session.inFlightBytes = Math.max(0, session.inFlightBytes - next.chunk.byteLength);
+              session.encodedFrames += 1;
+              safePostPortMessage(session.port, {
+                type: 'ack',
+                seq: next.seq,
+                encodedFrames: session.encodedFrames,
+                bytesAcked: next.chunk.byteLength,
+              });
+            }
+
+            if (session.phase === 'running' && session.finishRequested && session.queue.length === 0) {
+              session.phase = 'finalizing';
+              safePostPortMessage(session.port, { type: 'finalizing' });
+              finalizeWork = runCompressedMuxAndCommit();
+              void finalizeWork.catch((error) => {
+                if (!session.canceled) {
+                  failSession(error instanceof Error ? error.message : '压缩视频封装失败。');
+                }
+              });
+            }
+          } catch (error) {
+            if (!session.canceled) {
+              failSession(error instanceof Error ? error.message : '写入临时压缩 MP4 失败。');
+            }
+          } finally {
+            session.draining = false;
+          }
+        };
+
+        mainPort.on('message', (event) => {
+          const msg = event.data as ExportRendererMessage | undefined;
+          if (msg?.type === 'cancel') {
+            void session.cancel().catch(reportCleanupFailure);
+            return;
+          }
+          if (session.phase !== 'running') {
+            return;
+          }
+          if (!msg || typeof msg !== 'object') {
+            failSession('压缩导出通道收到无效空消息。');
+            return;
+          }
+          if (session.finishRequested) {
+            failSession('结束后仍收到压缩帧或重复结束消息。');
+            return;
+          }
+          if (msg.type === 'video-config') {
+            const desc = toNodeBuffer(msg.description);
+            if (!desc || desc.byteLength < 7 || desc[0] !== 1) {
+              failSession('收到无效的 H.264 avcC 解码配置。');
+              return;
+            }
+            if (activeAvcConfig) {
+              if (!activeAvcConfig.equals(desc)) {
+                failSession('检测到编码中途 H.264 参数集发生变化，暂不支持流内切换配置。');
+              }
+              return;
+            }
+            if (session.receivedFrames > 0) {
+              failSession('H.264 解码配置必须在首帧到达前发送。');
+              return;
+            }
+            activeAvcConfig = desc;
+            mp4WriterInit = createMp4VideoWriter(session.tempVideoPath!, {
+              width,
+              height,
+              fps,
+              avcConfig: desc,
+            });
+            void drainCompressedQueue();
+            return;
+          }
+          if (msg.type === 'finish') {
+            if (session.receivedFrames !== expectedFrames) {
+              failSession('压缩导出提前结束，收到的帧数与导出时长不符。');
+              return;
+            }
+            session.finishRequested = true;
+            void drainCompressedQueue();
+            return;
+          }
+          if (msg.type === 'encoded-chunk') {
+            if (!activeAvcConfig) {
+              failSession('压缩帧到达前未收到 H.264 解码配置。');
+              return;
+            }
+            if (msg.seq !== session.receivedFrames || msg.seq >= expectedFrames) {
+              failSession('压缩视频帧序号或帧数与导出任务不符。');
+              return;
+            }
+            if (session.receivedFrames - session.encodedFrames >= compressedCreditWindow) {
+              failSession('超出压缩导出通道的在途分片信用窗口。');
+              return;
+            }
+            if (!Number.isFinite(msg.timestampUs) || msg.timestampUs < 0) {
+              failSession('压缩视频帧时间戳不合法。');
+              return;
+            }
+            const chunk = toNodeBuffer(msg.buffer);
+            if (!chunk || chunk.byteLength <= 0 || chunk.byteLength > EXPORT_MAX_COMPRESSED_CHUNK_BYTES) {
+              failSession('压缩视频帧载荷为空或超出单包字节上限。');
+              return;
+            }
+            if (session.inFlightBytes + chunk.byteLength > EXPORT_MAX_COMPRESSED_INFLIGHT_BYTES) {
+              failSession('超出压缩导出通道的在途累计字节上限。');
+              return;
+            }
+            session.receivedFrames += 1;
+            session.inFlightBytes += chunk.byteLength;
+            session.queue.push({
+              seq: msg.seq,
+              chunk,
+              timestampUs: msg.timestampUs,
+              durationUs: Number.isFinite(msg.durationUs) && msg.durationUs > 0 ? msg.durationUs : 0,
+              isKey: Boolean(msg.isKey),
+            });
+            void drainCompressedQueue();
+            return;
+          }
+          failSession('压缩导出通道收到无法识别的消息。');
+        });
+      }
+
       mainPort.on('close', () => {
-        if (session.phase === 'running') void session.cancel().catch(reportCleanupFailure);
+        if (session.phase === 'running' || session.phase === 'finalizing') {
+          void session.cancel().catch(reportCleanupFailure);
+        }
       });
 
       mainPort.start();
       win.postExportPort(rendererPort);
       safePostPortMessage(mainPort, {
         type: 'ready',
-        initialCredits: creditWindow,
+        initialCredits: streamMode === 'webcodecs-h264' ? compressedCreditWindow : rawCreditWindow,
       });
 
       return {
@@ -758,14 +1046,11 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
         encoder: activeEncoder,
       };
     } catch (error) {
-      const detail = error instanceof Error ? error.message : '初始化 FFmpeg 导出任务失败。';
+      const detail = error instanceof Error ? error.message : '初始化导出任务失败。';
       return await abortPreparing(detail);
     }
   };
 
-  /**
-   * 判断当前是否存在正在准备或编码中的视频导出会话（供应用更新流程做防打断拦截）
-   */
   const hasActiveExport = (): boolean => activeSession !== null;
 
   return {

@@ -8,6 +8,24 @@ import type { ShaderAudioSample, ShaderTransitionSpec } from './engine-webgl';
 export type CoverImageSource = HTMLImageElement | HTMLCanvasElement | ImageBitmap;
 
 /**
+ * 非活跃景深离焦歌词缓存位图项（供 Canvas 2D 前景复用，避免每帧重复高斯模糊）
+ */
+export interface BlurredLyricSprite {
+  /**
+   * 离屏缓存画布
+   */
+  canvas: HTMLCanvasElement;
+  /**
+   * 对应逻辑宽度
+   */
+  logicalW: number;
+  /**
+   * 对应逻辑高度
+   */
+  logicalH: number;
+}
+
+/**
  * 确定性单帧音频特征，同时驱动 WebGL2 背景着色器与 HiDPI Canvas 2D 前景动效
  */
 export interface EngineAudioFrame extends ShaderAudioSample {
