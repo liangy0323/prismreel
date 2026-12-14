@@ -360,7 +360,9 @@ export interface Custom3DGeometry {
    */
   beatBurst?: number;
 
-  /** 粒子沿局部 Y 轴循环移动的速度，单位为场景单位每秒，负值向下。 */
+  /**
+   * 粒子沿局部 Y 轴循环移动的速度，单位为场景单位每秒，负值向下。
+   */
   riseSpeed?: number;
 
   /**
@@ -458,13 +460,24 @@ export interface Custom3DMotion {
    */
   rotateSpeed?: Custom3DVector;
 
-  /** 绕局部轴往复摇摆的最大角度，单位为度。 */
+  /**
+   * 绕局部轴往复摇摆的最大角度，单位为度。
+   */
   swayDeg?: number;
-  /** 摇摆频率，单位为赫兹。 */
+
+  /**
+   * 摇摆频率，单位为赫兹。
+   */
   swayFreq?: number;
-  /** 摇摆轴，默认绕 Z 轴。 */
+
+  /**
+   * 摇摆轴，默认绕 Z 轴。
+   */
   swayAxis?: 'x' | 'y' | 'z';
-  /** 摇摆的起始相位，单位为弧度。 */
+
+  /**
+   * 摇摆的起始相位，单位为弧度。
+   */
   swayPhase?: number;
 
   /**

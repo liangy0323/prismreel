@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import coast from '@/assets/images/gallery/coast.webp';
 import treeUrl from '@/assets/images/stages/train-camphor.webp';
+import { decodeImageUrl } from '@/utils';
 import { loadIllustratedStage } from './illustrated-stage';
 import type { FlagshipConstructor, FlagshipRenderParams } from '@/types';
 
@@ -119,8 +120,12 @@ const buildTrees = (scene: THREE.Scene, image: HTMLImageElement) => {
 };
 
 export const loadCoastRenderer = async (): Promise<FlagshipConstructor> => {
-  const tree = new Image();
-  tree.src = treeUrl;
-  await tree.decode();
-  return loadIllustratedStage('coastal-sunset', coast, 0.49, shore, (scene) => buildTrees(scene, tree));
+  let tree!: HTMLImageElement;
+  const [renderer] = await Promise.all([
+    loadIllustratedStage('coastal-sunset', coast, 0.49, shore, (scene) => buildTrees(scene, tree)),
+    decodeImageUrl(treeUrl).then((decoded) => {
+      tree = decoded;
+    }),
+  ]);
+  return renderer;
 };

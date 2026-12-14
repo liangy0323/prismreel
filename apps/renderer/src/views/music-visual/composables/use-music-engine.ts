@@ -7,7 +7,7 @@ import type { MusicVisualScene, StageCompositionMetrics } from '@prismreel/share
 import { MusicVisualEngine } from '@/engine/music-visual-engine';
 import { createStoryboardEvaluator } from '@/engine/storyboard/storyboard-engine';
 
-import { toIpcPayload } from '@/utils';
+import { decodeImageUrl, toIpcPayload } from '@/utils';
 
 import { toVisualScene } from '../domain/scene-reducer';
 import type {
@@ -137,10 +137,8 @@ export const useMusicEngine = (options: {
       const request = ++coverLoad;
       overlay.coverImage = null;
       if (coverId) {
-        const image = new Image();
-        image.src = coverId;
-        void image.decode().then(
-          () => {
+        void decodeImageUrl(coverId).then(
+          (image) => {
             if (request !== coverLoad) return;
             overlay.coverImage = image;
             lastTime = Number.NaN;

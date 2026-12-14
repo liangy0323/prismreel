@@ -41,7 +41,9 @@ void main(){
  gl_FragColor=vec4(col,1.);
 }`;
 
-/** 在琴腿与脚轮落水的位置补足接触阴影、细小水纹。 */
+/**
+ * 在琴腿与脚轮落水的位置补足接触阴影、细小水纹。
+ */
 export const pianoFloor = `
 uniform float time;
 uniform vec3 gold;

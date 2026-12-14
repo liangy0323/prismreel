@@ -1,4 +1,5 @@
 import alleyUrl from '@/assets/images/stages/rain-alley-backdrop.webp';
+import { decodeImageUrl } from '@/utils';
 import type { FlagshipConstructor, FlagshipRenderer, FlagshipRenderParams, RenderAudioFrame } from '@/types';
 
 const widthPx = 1672;
@@ -209,9 +210,7 @@ class RainAlleyRenderer implements FlagshipRenderer {
  * 先解码原画，宿主准备结束后可立即绘制任意时刻。
  */
 export const loadRainAlleyRenderer = async (): Promise<FlagshipConstructor> => {
-  const alley = new Image();
-  alley.src = alleyUrl;
-  await alley.decode();
+  const alley = await decodeImageUrl(alleyUrl);
   return class extends RainAlleyRenderer {
     constructor(canvas: HTMLCanvasElement) {
       super(canvas, alley);

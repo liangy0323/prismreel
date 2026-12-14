@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import gardenUrl from '@/assets/images/stages/jiangnan-garden.webp';
+import { decodeImageUrl } from '@/utils';
 import { POST_FX_HEADER } from '../webgl/post-fx';
 import { createGarden, createRain, setGardenView, EYE_HEIGHT, EAVES, GARDEN_LENS } from './jiangnan-garden';
 import {
@@ -16,9 +17,7 @@ import type { FlagshipConstructor, FlagshipRenderer, FlagshipRenderParams, Rende
  * 把底景解码纳入宿主的预热过程。图片损坏时直接拒绝本次预热，由宿主释放槽位并允许重试。
  */
 export const loadJiangnanRenderer = async (): Promise<FlagshipConstructor> => {
-  const garden = new Image();
-  garden.src = gardenUrl;
-  await garden.decode();
+  const garden = await decodeImageUrl(gardenUrl);
   return class extends JiangnanRainSceneRenderer {
     public constructor(canvas: HTMLCanvasElement, preserveDrawingBuffer = true) {
       super(canvas, garden, preserveDrawingBuffer);

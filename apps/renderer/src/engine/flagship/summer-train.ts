@@ -3,6 +3,7 @@ import { MUSIC_VISUAL_FLAGSHIPS } from '@prismreel/shared';
 import cabinUrl from '@/assets/images/stages/train-cabin.webp';
 import valleyUrl from '@/assets/images/stages/train-valley.webp';
 import treeUrl from '@/assets/images/stages/train-camphor.webp';
+import { decodeImageUrl } from '@/utils';
 import type { FlagshipConstructor, FlagshipRenderer, FlagshipRenderParams, RenderAudioFrame } from '@/types';
 import {
   createFlock,
@@ -42,13 +43,11 @@ import {
  * 等待车厢、远景与透明树冠解码后再交给宿主，首帧和导出共用相同素材。
  */
 export const loadSummerTrainRenderer = async (): Promise<FlagshipConstructor> => {
-  const load = async (url: string) => {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    return image;
-  };
-  const [cabin, valley, tree] = await Promise.all([load(cabinUrl), load(valleyUrl), load(treeUrl)]);
+  const [cabin, valley, tree] = await Promise.all([
+    decodeImageUrl(cabinUrl),
+    decodeImageUrl(valleyUrl),
+    decodeImageUrl(treeUrl),
+  ]);
   return class extends SummerTrainRenderer {
     public constructor(canvas: HTMLCanvasElement, preserveDrawingBuffer = true) {
       super(canvas, cabin, valley, tree, preserveDrawingBuffer);

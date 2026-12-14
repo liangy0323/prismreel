@@ -69,10 +69,10 @@
             >恢复示范</base-button
           >
           <span class="inspiration-preview__spacer"></span>
-          <base-button v-if="replacement" variant="ghost" size="sm" :disabled="creating" @click="restorePicture"
+          <base-button v-if="replacement" variant="ghost" size="sm" :disabled="creating" @click="handleRestorePicture"
             >恢复原画</base-button
           >
-          <input ref="picker" type="file" hidden accept="image/png,image/jpeg,image/webp" @change="pickPicture" />
+          <input ref="picker" type="file" hidden accept="image/png,image/jpeg,image/webp" @change="handlePickPicture" />
           <base-button size="sm" variant="secondary" :disabled="creating" :loading="decoding" @click="picker?.click()">
             <image-plus :size="15" />替换为我的图片
           </base-button>
@@ -117,9 +117,8 @@ import { createInspirationStage, getArtworkPosition } from '@/data/music-inspira
 import { playInspirationPreview } from '@/engine/inspiration-preview';
 import { resolveExportDimensions } from '@/engine/render-dimensions';
 import { WebGLShaderRenderer } from '@/engine/webgl/shader-renderer';
-import { useModelStore, useSettingsStore } from '@/stores';
-import { useMusicProjects } from '@/stores/modules/music-projects';
-import { loadBundledImageAsFile } from '@/utils';
+import { useModelStore, useMusicProjects, useSettingsStore } from '@/stores';
+import { decodeImageUrl, isSupportedImageFile, loadBundledImageAsFile, MAX_IMPORT_IMAGE_BYTES } from '@/utils';
 import type { AspectRatio, ComposerAttachment, InspirationDemoItem, SegmentedOption } from '@/types';
 
 import StagePlaceholder from '../music-visual/components/stage-placeholder.vue';
@@ -222,29 +221,27 @@ const handleKey = (event: KeyboardEvent) => {
   }
 };
 
-const restorePicture = () => {
+const handleRestorePicture = () => {
   pictureRequest++;
   decoding.value = false;
   if (replacement.value) URL.revokeObjectURL(replacement.value.url);
   pictures.delete(demo.value.id);
 };
 
-const pickPicture = async (event: Event) => {
+const handlePickPicture = async (event: Event) => {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = '';
   if (!file || creating.value) return;
-  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 50 * 1024 * 1024) {
+  if (!isSupportedImageFile(file) || file.size > MAX_IMPORT_IMAGE_BYTES) {
     toast.warning('请选择 50 MiB 以内的 PNG、JPEG 或 WebP 图片。');
     return;
   }
   const request = ++pictureRequest;
   decoding.value = true;
   const url = URL.createObjectURL(file);
-  const image = new Image();
-  image.src = url;
   try {
-    await image.decode();
+    await decodeImageUrl(url);
     if (request !== pictureRequest || !visible.value) return;
     if (replacement.value) URL.revokeObjectURL(replacement.value.url);
     pictures.set(demo.value.id, { file, url });

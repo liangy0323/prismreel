@@ -1,7 +1,7 @@
 import type { Ref } from 'vue';
 import type { MusicAssetAttribution, MusicProjectImageAssetSummary } from '@prismreel/shared';
 import type { MusicStageParams, MusicAssetsController } from '@/types';
-import { getElectronApi } from '@/utils';
+import { decodeImageUrl, getElectronApi } from '@/utils';
 import { toast } from '@/composables';
 
 /**
@@ -23,10 +23,9 @@ export const useMusicAssets = (projectId: string, stage: Ref<MusicStageParams>):
   });
 
   const decode = async (id: string, blob: Blob): Promise<HTMLImageElement> => {
-    const image = new Image();
-    image.src = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(blob);
     try {
-      await image.decode();
+      const image = await decodeImageUrl(url);
       if (disposed) throw new Error('工程已关闭。');
       if (cache.size >= 12) {
         const key = Array.from(cache.keys()).find(
@@ -40,7 +39,7 @@ export const useMusicAssets = (projectId: string, stage: Ref<MusicStageParams>):
       cache.set(id, image);
       return image;
     } catch (err) {
-      URL.revokeObjectURL(image.src);
+      URL.revokeObjectURL(url);
       throw err;
     }
   };

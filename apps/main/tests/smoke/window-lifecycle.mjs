@@ -63,6 +63,7 @@ if (!process.versions.electron) {
       await once(server, 'listening');
       process.env.RENDERER_DEV_PORT = String(server.address().port);
 
+      const { THEME_BACKGROUND_COLORS } = require('@prismreel/shared');
       const { createMainWindow } = require('../../dist/core/window-manager.js');
       const { getDatabase } = require('../../dist/core/database-service.js');
       const { setThemeMode } = require('../../dist/core/theme-service.js');
@@ -71,7 +72,10 @@ if (!process.versions.electron) {
       try {
         const win = createMainWindow();
         assert.equal(win.isVisible(), false);
-        assert.equal(win.getBackgroundColor().toLowerCase(), first ? '#ffffff' : '#161618');
+        assert.equal(
+          win.getBackgroundColor().toLowerCase(),
+          (first ? THEME_BACKGROUND_COLORS.light : THEME_BACKGROUND_COLORS.dark).toLowerCase()
+        );
         await once(win, 'ready-to-show');
         const work = screen.getDisplayMatching(win.getBounds()).workArea;
         const normal = win.getNormalBounds();

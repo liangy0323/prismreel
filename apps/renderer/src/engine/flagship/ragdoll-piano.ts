@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import portrait from '@/assets/images/stages/ragdoll-portrait.webp';
 import studio from '@/assets/images/stages/ragdoll-room.webp';
+import { decodeImageUrl } from '@/utils';
 import type { FlagshipConstructor, FlagshipRenderParams, FlagshipRenderer, RenderAudioFrame } from '@/types';
 
-/** 模型坐标使用原画像素，以便从正面投影毛色、瞳孔和耳机细节。 */
+/**
+ * 模型坐标使用原画像素，以便从正面投影毛色、瞳孔和耳机细节。
+ */
 const width = 1344,
   height = 756;
 const neck = new THREE.Vector3(681, -432, 70);
@@ -35,7 +38,9 @@ const sculpt = (head: boolean) => {
   return surface;
 };
 
-/** 轮廓只决定网格可见范围。头带与耳朵之间的空隙透出单独的窗景。 */
+/**
+ * 轮廓只决定网格可见范围。头带与耳朵之间的空隙透出单独的窗景。
+ */
 const silhouette = (head: boolean) => {
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -52,13 +57,7 @@ const silhouette = (head: boolean) => {
 };
 
 export const loadRagdollRenderer = async (): Promise<FlagshipConstructor> => {
-  const decode = async (url: string) => {
-    const photo = new Image();
-    photo.src = url;
-    await photo.decode();
-    return photo;
-  };
-  const [subject, room] = await Promise.all([decode(portrait), decode(studio)]);
+  const [subject, room] = await Promise.all([decodeImageUrl(portrait), decodeImageUrl(studio)]);
   return class implements FlagshipRenderer {
     readonly sceneId = 'ragdoll-piano';
     private readonly camera = new THREE.OrthographicCamera(0, width, 0, -height, 1, 3000);

@@ -1,6 +1,6 @@
 import type { RouteRecordRaw } from 'vue-router';
 
-import { useModelStore } from '@/stores/modules/models';
+import { useModelStore } from '@/stores';
 
 import { createHub } from './modules/create-hub';
 import { musicEditor, musicStudio } from './modules/music-visual';

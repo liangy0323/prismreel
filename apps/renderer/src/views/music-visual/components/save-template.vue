@@ -21,7 +21,7 @@
 
 <script setup lang="ts">
 import { toast } from '@/composables';
-import { useMusicProjects } from '@/stores/modules/music-projects';
+import { useMusicProjects } from '@/stores';
 
 interface Props {
   /**

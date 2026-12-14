@@ -20,7 +20,7 @@
 
 <script setup lang="ts">
 import { confirmDialog } from '@/composables';
-import { useMusicProjects } from '@/stores/modules/music-projects';
+import { useMusicProjects } from '@/stores';
 import type { MusicTemplateSummary } from '@prismreel/shared';
 
 const projects = useMusicProjects();

@@ -2,8 +2,7 @@ import { MUSIC_INSPIRATION_NOTE_ID } from '@prismreel/shared';
 import type { AgentChatHistoryTurn } from '@prismreel/shared';
 
 import { closeToolSession } from '@/agent';
-import { useModelStore } from '@/stores';
-import { useMusicProjects } from '@/stores/modules/music-projects';
+import { useModelStore, useMusicProjects } from '@/stores';
 import type {
   ComposerSubmitPayload,
   DirectorProgressRow,

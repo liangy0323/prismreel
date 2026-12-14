@@ -1,6 +1,6 @@
 import type { MusicPersistenceController } from '@/types';
 import type { MusicProjectPatch } from '@prismreel/shared';
-import { persistentStage, useMusicProjects } from '@/stores/modules/music-projects';
+import { persistentStage, useMusicProjects } from '@/stores';
 import { getElectronApi, toIpcPayload } from '@/utils';
 
 /**

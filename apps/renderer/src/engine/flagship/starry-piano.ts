@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import lakeUrl from '@/assets/images/stages/piano-lake.webp';
+import { decodeImageUrl } from '@/utils';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { buildGrandPiano } from './piano-model';
 import { createPianoStudio, pianoFloor, pianoSky } from './piano-lighting';
@@ -253,9 +254,7 @@ class StarryPianoRenderer implements FlagshipRenderer {
  * 首次绘制前完成湖景贴图解码。
  */
 export const loadStarryPianoRenderer = async (): Promise<FlagshipConstructor> => {
-  const lake = new Image();
-  lake.src = lakeUrl;
-  await lake.decode();
+  const lake = await decodeImageUrl(lakeUrl);
   return class extends StarryPianoRenderer {
     constructor(canvas: HTMLCanvasElement, preserveDrawingBuffer = true) {
       super(canvas, lake, preserveDrawingBuffer);

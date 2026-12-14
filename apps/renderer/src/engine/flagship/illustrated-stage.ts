@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { decodeImageUrl } from '@/utils';
 import type {
   FlagshipConstructor,
   FlagshipRenderer,
@@ -18,9 +19,7 @@ export const loadIllustratedStage = async (
   fragment: string,
   populate?: (scene: THREE.Scene) => (time: number, pulse: number, state: FlagshipRenderParams) => void
 ): Promise<FlagshipConstructor> => {
-  const image = new Image();
-  image.src = url;
-  await image.decode();
+  const image = await decodeImageUrl(url);
   return class implements FlagshipRenderer {
     readonly sceneId = sceneId;
     private readonly scene = new THREE.Scene();

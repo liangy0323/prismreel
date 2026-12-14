@@ -1,5 +1,6 @@
 import { createRoomMaterial } from './vinyl-room';
 import roomUrl from '@/assets/images/stages/vinyl-room.webp';
+import { decodeImageUrl } from '@/utils';
 import { tintFlagshipColor } from './flagship-color';
 import { configureFlagshipColorOutput } from './three-output';
 import { POST_FX_HEADER } from '../webgl/post-fx';
@@ -32,9 +33,7 @@ import type {
  * 房间和唱机一起就绪后才允许首帧渲染，避免切入时先闪过黑色背景。
  */
 export const loadVinylRenderer = async (): Promise<FlagshipConstructor> => {
-  const room = new Image();
-  room.src = roomUrl;
-  await room.decode();
+  const room = await decodeImageUrl(roomUrl);
   return class extends VinylTurntableSceneRenderer {
     public constructor(canvas: HTMLCanvasElement, preserveDrawingBuffer = true) {
       super(canvas, room, preserveDrawingBuffer);

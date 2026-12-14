@@ -25,6 +25,28 @@ const DIRECT_KEEP_MAX_BYTES = 8 * 1024 * 1024;
 const NORMALIZED_PNG_FALLBACK_JPEG_BYTES = 10 * 1024 * 1024;
 
 /**
+ * 判断原始图片是否可直接无损原样入库（边长与体积均未超上限）
+ */
+const canKeepOriginalImage = (width: number, height: number, byteLength: number): boolean =>
+  Math.max(width, height) <= MAX_NORMALIZED_IMAGE_EDGE && byteLength <= DIRECT_KEEP_MAX_BYTES;
+
+/**
+ * 将 nativeImage 编码为高质量 JPEG 输出对象
+ */
+const encodeJpegOutput = (
+  image: Electron.NativeImage,
+  size: { width: number; height: number }
+): NormalizedImageOutput => {
+  const jpegBuf = image.toJPEG(92);
+  return {
+    bytes: new Uint8Array(jpegBuf.buffer, jpegBuf.byteOffset, jpegBuf.byteLength),
+    mimeType: 'image/jpeg',
+    width: size.width,
+    height: size.height,
+  };
+};
+
+/**
  * 使用 Electron 内置 nativeImage 解码校验位图真实像素，并在超分辨率上限（2560px）时等比缩放
  */
 const decodeAndNormalizeWithNativeImage = (
@@ -37,8 +59,7 @@ const decodeAndNormalizeWithNativeImage = (
     if (detectedMime === 'image/webp') {
       const webpSize = parseWebpDimensions(rawBytes);
       if (webpSize) {
-        const maxEdge = Math.max(webpSize.width, webpSize.height);
-        if (maxEdge <= MAX_NORMALIZED_IMAGE_EDGE && rawBytes.byteLength <= DIRECT_KEEP_MAX_BYTES) {
+        if (canKeepOriginalImage(webpSize.width, webpSize.height, rawBytes.byteLength)) {
           return {
             bytes: rawBytes,
             mimeType: 'image/webp',
@@ -57,8 +78,7 @@ const decodeAndNormalizeWithNativeImage = (
     throw new Error('无法识别图片有效尺寸，请更换有效的图片文件。');
   }
 
-  const maxEdge = Math.max(size.width, size.height);
-  if (maxEdge <= MAX_NORMALIZED_IMAGE_EDGE && rawBytes.byteLength <= DIRECT_KEEP_MAX_BYTES) {
+  if (canKeepOriginalImage(size.width, size.height, rawBytes.byteLength)) {
     return {
       bytes: rawBytes,
       mimeType: detectedMime,
@@ -68,28 +88,19 @@ const decodeAndNormalizeWithNativeImage = (
   }
 
   const dimensions = normalizedDimensions(size.width, size.height);
-  const resized = maxEdge > MAX_NORMALIZED_IMAGE_EDGE ? image.resize({ ...dimensions, quality: 'best' }) : image;
+  const resized =
+    Math.max(size.width, size.height) > MAX_NORMALIZED_IMAGE_EDGE
+      ? image.resize({ ...dimensions, quality: 'best' })
+      : image;
   const finalSize = resized.getSize();
 
   if (detectedMime === 'image/jpeg') {
-    const jpegBuf = resized.toJPEG(92);
-    return {
-      bytes: new Uint8Array(jpegBuf.buffer, jpegBuf.byteOffset, jpegBuf.byteLength),
-      mimeType: 'image/jpeg',
-      width: finalSize.width,
-      height: finalSize.height,
-    };
+    return encodeJpegOutput(resized, finalSize);
   }
 
   const pngBuf = resized.toPNG();
   if (pngBuf.byteLength > NORMALIZED_PNG_FALLBACK_JPEG_BYTES) {
-    const jpegBuf = resized.toJPEG(92);
-    return {
-      bytes: new Uint8Array(jpegBuf.buffer, jpegBuf.byteOffset, jpegBuf.byteLength),
-      mimeType: 'image/jpeg',
-      width: finalSize.width,
-      height: finalSize.height,
-    };
+    return encodeJpegOutput(resized, finalSize);
   }
 
   return {

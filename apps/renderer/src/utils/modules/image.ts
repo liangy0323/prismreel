@@ -1,3 +1,24 @@
+/**
+ * 允许导入的本地图片体积上限（50 MiB，与主进程资产服务校验基线保持一致）
+ */
+export const MAX_IMPORT_IMAGE_BYTES = 50 * 1024 * 1024;
+
+/**
+ * 判断本地文件是否为受支持的 PNG、JPEG 或 WebP 图片（兼容部分平台缺失 MIME 的情形）
+ */
+export const isSupportedImageFile = (file: File): boolean =>
+  /^image\/(png|jpeg|webp)$/i.test(file.type) || (!file.type && /\.(png|jpe?g|webp)$/i.test(file.name));
+
+/**
+ * 异步解码指定地址的位图资源，在首帧绘制或画布合成前确保图像像素就绪
+ */
+export const decodeImageUrl = async (url: string): Promise<HTMLImageElement> => {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  return image;
+};
+
 const readViaXhr = (url: string): Promise<ArrayBuffer> =>
   new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -15,9 +36,7 @@ const readViaXhr = (url: string): Promise<ArrayBuffer> =>
   });
 
 const readViaCanvas = async (url: string, mimeType: string): Promise<Blob> => {
-  const image = new Image();
-  image.src = url;
-  await image.decode();
+  const image = await decodeImageUrl(url);
   const canvas = document.createElement('canvas');
   canvas.width = image.naturalWidth;
   canvas.height = image.naturalHeight;

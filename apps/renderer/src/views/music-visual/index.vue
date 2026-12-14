@@ -290,16 +290,15 @@
 
 <script setup lang="ts">
 import { useMusicPersistence } from './composables/use-music-persistence';
-import { persistentStage, useMusicProjects } from '@/stores/modules/music-projects';
 import { createDefaultStageParams } from '@/data/music-inspirations';
 import { resolveEffectivePlaybackRate, resolveExportedClipDurationSec } from '@/engine/audio/audio-fx-graph';
-import { useExportTasksStore } from '@/stores';
+import { persistentStage, useExportTasksStore, useMusicProjects } from '@/stores';
 import { createSilentAudioFrame } from '@/engine/audio/silent-frame';
 import { resolveEffectiveClipBounds } from '@/engine/audio/clip-bounds';
 import { buildRuleBasedStoryboard, resolveStoryboardTiming } from '@/engine/storyboard/storyboard-engine';
 import { detectAudioSections } from '@/engine/audio/song-segmenter';
 import ExportDialog from '@/components/business/export-dialog/index.vue';
-import { getElectronApi } from '@/utils';
+import { getElectronApi, hasOpenModalDialog } from '@/utils';
 import SaveTemplate from './components/save-template.vue';
 import { toast, useBusyWindowGuard } from '@/composables';
 
@@ -844,8 +843,7 @@ const handleKeydownSpace = (event: KeyboardEvent): void => {
       ))
   )
     return;
-  if (Array.from(document.querySelectorAll('[aria-modal="true"]')).some((dialog) => dialog.getClientRects().length))
-    return;
+  if (hasOpenModalDialog()) return;
   event.preventDefault();
   handleTogglePlay();
 };

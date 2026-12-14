@@ -70,48 +70,54 @@
           </button>
         </div>
 
-        <!-- 音乐视效 · 24 席精选灵感 -->
-        <div v-if="activeStudio.isReady" class="create-hub__grid">
-          <button
-            v-for="(demo, index) in musicDemoList"
-            :key="demo.id"
-            type="button"
-            class="demo-card"
-            @click="previewIndex = index"
-          >
-            <div class="demo-card__media">
-              <img
-                :src="demo.cover"
-                :style="{ objectPosition: getArtworkPosition(demo, 16 / 9) }"
-                alt=""
-                class="demo-card__img"
-                :loading="index < 8 ? 'eager' : 'lazy'"
-                decoding="async"
-              />
-
-              <div class="demo-card__overlay">
-                <span class="demo-card__ratio u-tabular">{{ demo.mediumTag }}</span>
-                <span class="demo-card__cta">
-                  <component :is="demo.kind === 'stage' ? Play : Maximize2" :size="13" :stroke-width="2" />
-                  <span>{{ demo.kind === 'stage' ? '预览舞台' : '查看原画' }}</span>
-                </span>
-              </div>
+        <!-- 音乐视效 · 分区展示（8 席动态舞台 + 16 席电影原画灵感，卡片保持零标签纯粹画廊感） -->
+        <div v-if="activeStudio.isReady" class="create-hub__groups">
+          <div v-for="group in galleryGroups" :key="group.id" class="create-hub__group">
+            <div class="create-hub__group-head">
+              <h3 class="create-hub__group-title">{{ group.title }}</h3>
+              <span class="create-hub__group-sub">{{ group.subtitle }}</span>
             </div>
 
-            <div class="demo-card__info">
-              <div class="demo-card__title-row">
-                <span class="demo-card__title">{{ demo.title }}</span>
-                <span v-if="demo.kind === 'stage'" class="demo-card__medium demo-card__medium--live">
-                  <audio-lines :size="13" aria-hidden="true" /> 动态舞台
-                </span>
-                <span v-else class="demo-card__medium"><sparkles :size="13" aria-hidden="true" /> AI 导演灵感</span>
-              </div>
-              <p class="demo-card__desc">{{ demo.description }}</p>
+            <div class="create-hub__grid">
+              <article
+                v-for="(demo, index) in group.items"
+                :key="demo.id"
+                role="button"
+                tabindex="0"
+                class="demo-card"
+                @click="previewIndex = group.offset + index"
+                @keydown.enter.prevent="previewIndex = group.offset + index"
+                @keydown.space.prevent="previewIndex = group.offset + index"
+              >
+                <div class="demo-card__media">
+                  <img
+                    :src="demo.cover"
+                    :style="{ objectPosition: getArtworkPosition(demo, 16 / 9) }"
+                    alt=""
+                    class="demo-card__img"
+                    :loading="group.offset + index < 8 ? 'eager' : 'lazy'"
+                    decoding="async"
+                  />
+
+                  <div class="demo-card__overlay">
+                    <span class="demo-card__ratio u-tabular">{{ demo.mediumTag }}</span>
+                    <span class="demo-card__cta">
+                      <span>{{ demo.kind === 'stage' ? '预览舞台' : '查看灵感' }}</span>
+                    </span>
+                  </div>
+                </div>
+
+                <div class="demo-card__info">
+                  <h4 class="demo-card__title">{{ demo.title }}</h4>
+                  <p class="demo-card__desc">{{ demo.description }}</p>
+                </div>
+              </article>
             </div>
-          </button>
+          </div>
+
           <inspiration-preview
             v-if="previewIndex !== null"
-            :items="musicDemoList"
+            :items="orderedMusicDemoList"
             :initial-index="previewIndex"
             @closed="previewIndex = null"
           />
@@ -139,7 +145,7 @@
 <script setup lang="ts">
 import { handleChoiceKeydown } from '@/utils';
 import { getArtworkPosition } from '@/data/music-inspirations';
-import { ArrowRight, AudioLines, ChevronRight, Sparkles, Maximize2, Play } from '@lucide/vue';
+import { ArrowRight, ChevronRight } from '@lucide/vue';
 import PersonalTemplates from './personal-templates.vue';
 import type { InspirationDemoItem, StudioCardItem } from '@/types';
 
@@ -180,6 +186,28 @@ const activeStudioSubtitle = computed(
   () => STUDIO_SECTION_SUBTITLES[activeStudio.value.id] ?? activeStudio.value.description
 );
 const musicDemoList = computed(() => props.inspirationList.filter((item) => item.studioId === 'music-visual'));
+const stageDemoList = computed(() => musicDemoList.value.filter((item) => item.kind === 'stage'));
+const artworkDemoList = computed(() => musicDemoList.value.filter((item) => item.kind === 'artwork'));
+const orderedMusicDemoList = computed(() => [...stageDemoList.value, ...artworkDemoList.value]);
+
+const galleryGroups = computed(() =>
+  [
+    {
+      id: 'stage' as const,
+      title: '动态舞台',
+      subtitle: '实时音频驱动 · 3D 与光影原生渲染',
+      offset: 0,
+      items: stageDemoList.value,
+    },
+    {
+      id: 'artwork' as const,
+      title: '电影原画灵感',
+      subtitle: '支持替换本地主角图 · 由 AI 导演现场编排运镜与光效',
+      offset: stageDemoList.value.length,
+      items: artworkDemoList.value,
+    },
+  ].filter((group) => group.items.length > 0)
+);
 
 const handleSelectTab = (studioId: StudioCardItem['id']): void => {
   activeTab.value = studioId;

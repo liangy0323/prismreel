@@ -52,7 +52,9 @@ export const hasVisibleScene = (pixels: Uint8Array): boolean => {
   return false;
 };
 
-/** 使用绝对时间循环粒子高度，避免暂停、跳转和离线逐帧时积累误差。 */
+/**
+ * 使用绝对时间循环粒子高度，避免暂停、跳转和离线逐帧时积累误差。
+ */
 export const sampleParticleHeight = (seed: number, offset: number): number => {
   const height = seed + offset;
   return height - Math.floor(height + 0.5);

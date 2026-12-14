@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import figureUrl from '@/assets/images/stages/bamboo-figure.webp';
 import groveUrl from '@/assets/images/stages/bamboo-grove.webp';
+import { decodeImageUrl } from '@/utils';
 import { loadIllustratedStage } from '../illustrated-stage';
 import common from './current.glsl' with { type: 'text' };
 import landscape from './grove.frag.glsl' with { type: 'text' };
@@ -104,11 +105,12 @@ const populate = (image: HTMLImageElement, scene: THREE.Scene) => {
 };
 
 export const loadBambooRainRenderer = async (): Promise<FlagshipConstructor> => {
-  const figure = new Image();
-  figure.src = figureUrl;
+  let figure!: HTMLImageElement;
   const [renderer] = await Promise.all([
     loadIllustratedStage('bamboo-rain', groveUrl, 0.53, common + '\n' + landscape, (scene) => populate(figure, scene)),
-    figure.decode(),
+    decodeImageUrl(figureUrl).then((decoded) => {
+      figure = decoded;
+    }),
   ]);
   return renderer;
 };

@@ -3,12 +3,16 @@ import type { DirectorActionTraceRow } from '@/types';
 const RECOVERABLE_TOOLS = new Set(['set_custom_3d_scene', 'set_custom_2d_shader', 'set_overlay_fx', 'set_storyboard']);
 const READ_ONLY_TOOLS = new Set(['inspect_stage', 'web_search']);
 
-/** 同一轮中仅当后续同类工具调用已应用时，将前一次失败标为已重试，保留原始诊断供展开。 */
-export function describeTraceRows(items: readonly DirectorActionTraceRow[]): Array<{
+/**
+ * 同一轮中仅当后续同类工具调用已应用时，将前一次失败标为已重试，保留原始诊断供展开。
+ */
+export const describeTraceRows = (
+  items: readonly DirectorActionTraceRow[]
+): Array<{
   item: DirectorActionTraceRow;
   status: DirectorActionTraceRow['status'] | 'recovered' | 'read';
   summary: string;
-}> {
+}> => {
   return items.map((item, index) => {
     const rejected = item.status === 'rejected' || item.status === 'failed';
     const recovered =
@@ -27,4 +31,4 @@ export function describeTraceRows(items: readonly DirectorActionTraceRow[]): Arr
         : '';
     return { item, status, summary };
   });
-}
+};

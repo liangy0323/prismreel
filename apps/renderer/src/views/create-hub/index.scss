@@ -132,10 +132,42 @@
     }
   }
 
+  &__groups {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  &__group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  &__group-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  &__group-title {
+    margin: 0;
+    font-size: var(--font-size-base);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+  }
+
+  &__group-sub {
+    font-size: var(--font-size-sm);
+    color: var(--text-muted);
+  }
+
   &__grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 22px 14px;
+    gap: 14px;
   }
 }
 
@@ -148,7 +180,7 @@
   padding: 8px 12px 8px 8px;
   border-radius: var(--radius-lg);
   background-color: var(--bg-surface);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-card);
   text-align: left;
   transition:
@@ -285,11 +317,30 @@
   flex-direction: column;
   text-align: left;
   min-width: 0;
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    transform var(--duration-normal) var(--ease-out),
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-normal) var(--ease-out);
 
   &:hover,
   &:focus-visible {
+    transform: translateY(-2px);
+    border-color: var(--border-default);
+    box-shadow: var(--shadow-card-hover);
+
     .demo-card__overlay {
       opacity: 1;
+    }
+
+    .demo-card__img {
+      transform: scale(1.03);
     }
 
     .demo-card__title {
@@ -297,11 +348,15 @@
     }
   }
 
+  &:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: 2px;
+  }
+
   &__media {
     position: relative;
     width: 100%;
     aspect-ratio: 16 / 9;
-    border-radius: var(--radius-lg);
     overflow: hidden;
     background-color: var(--bg-subtle);
   }
@@ -311,6 +366,7 @@
     height: 100%;
     object-fit: cover;
     display: block;
+    transition: transform var(--duration-normal) var(--ease-out);
   }
 
   &__overlay {
@@ -319,7 +375,7 @@
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
-    padding: 12px 14px;
+    padding: 10px 12px;
     background: var(--media-scrim);
     opacity: 0;
     transition: opacity var(--duration-normal) ease;
@@ -327,6 +383,7 @@
 
   &__ratio {
     font-size: var(--font-size-sm);
+    font-weight: 500;
     color: var(--stage-caption);
     text-shadow: var(--media-text-shadow);
   }
@@ -334,32 +391,36 @@
   &__cta {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    justify-content: center;
     height: 28px;
     padding: 0 11px;
-    border-radius: var(--radius-pill);
-    background-color: var(--color-primary);
-    color: var(--color-primary-contrast);
-    font-size: var(--font-size-md);
-    font-weight: 600;
-    box-shadow: var(--media-button-shadow);
+    border-radius: var(--radius-sm);
+    background-color: rgb(16 18 22 / 60%);
+    border: 1px solid rgb(255 255 255 / 32%);
+    backdrop-filter: blur(8px);
+    color: #ffffff;
+    font-size: var(--font-size-sm);
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    transition:
+      background-color var(--duration-fast) ease,
+      border-color var(--duration-fast) ease;
+
+    &:hover {
+      background-color: rgb(16 18 22 / 78%);
+      border-color: rgb(255 255 255 / 50%);
+    }
   }
 
   &__info {
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 10px 2px 0;
-  }
-
-  &__title-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
+    padding: 10px 12px 12px;
   }
 
   &__title {
+    margin: 0;
     font-size: var(--font-size-base);
     font-weight: 600;
     letter-spacing: -0.01em;
@@ -369,21 +430,8 @@
     white-space: nowrap;
   }
 
-  &__medium {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: var(--font-size-sm);
-    color: var(--text-muted);
-    white-space: nowrap;
-    flex-shrink: 0;
-
-    &--live {
-      color: var(--color-primary);
-    }
-  }
-
   &__desc {
+    margin: 0;
     font-size: var(--font-size-md);
     line-height: 1.45;
     color: var(--text-muted);
@@ -393,12 +441,8 @@
   }
 }
 
-/* 八列刚展开时，为较长的作品名留出空间。 */
+/* 八列刚展开时，收敛卡片标题字号。 */
 @container (max-width: 212px) {
-  .demo-card__title-row {
-    gap: 6px;
-  }
-
   .demo-card__title {
     font-size: var(--font-size-md);
   }
@@ -427,7 +471,7 @@
 @media (min-width: 1600px) {
   .create-hub__grid {
     grid-template-columns: repeat(6, minmax(0, 1fr));
-    column-gap: 12px;
+    gap: 12px;
   }
 }
 

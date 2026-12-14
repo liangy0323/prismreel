@@ -27,7 +27,7 @@ import type {
   ForegroundOverlayContext,
   ResolveImage,
 } from '@/types';
-import { getElectronApi, toIpcPayload } from '@/utils';
+import { decodeImageUrl, getElectronApi, toIpcPayload } from '@/utils';
 
 import { createSceneImages } from './scene-images';
 import { toVisualScene } from './scene-reducer';
@@ -50,9 +50,7 @@ const createIsolatedImageResolver = (
   const decodeBlob = async (id: string, blob: Blob): Promise<HTMLImageElement> => {
     const url = URL.createObjectURL(blob);
     ownedUrls.push(url);
-    const image = new Image();
-    image.src = url;
-    await image.decode();
+    const image = await decodeImageUrl(url);
     if (disposed) throw new Error('导出任务已结束。');
     cache.set(id, image);
     return image;
@@ -93,13 +91,6 @@ const createIsolatedImageResolver = (
   };
 
   return { resolve, dispose };
-};
-
-const decodeDataUrlImage = async (dataUrl: string): Promise<HTMLImageElement> => {
-  const image = new Image();
-  image.src = dataUrl;
-  await image.decode();
-  return image;
 };
 
 /**
@@ -258,7 +249,7 @@ export const startMusicExportTask = (
           if (stage.cover.assetId) {
             overlay.coverImage = await isolatedAssets.resolve(stage.cover.assetId);
           } else if (stage.cover.dataUrl.startsWith('data:')) {
-            overlay.coverImage = await decodeDataUrlImage(stage.cover.dataUrl);
+            overlay.coverImage = await decodeImageUrl(stage.cover.dataUrl);
           }
         }
         signal.throwIfAborted();

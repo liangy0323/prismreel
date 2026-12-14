@@ -1,9 +1,9 @@
 import type { Ref } from 'vue';
 import { useMusicPlayback } from './use-music-playback';
 import { decodeLrcBytes } from '@prismreel/shared';
-import { useMusicProjects } from '@/stores/modules/music-projects';
+import { useMusicProjects } from '@/stores';
 import { resolveEffectiveClipBounds } from '@/engine/audio/clip-bounds';
-import { getElectronApi } from '@/utils';
+import { getElectronApi, hasOpenModalDialog, isSupportedImageFile } from '@/utils';
 import { toast } from '@/composables';
 
 import { readId3Cover } from '../data/id3-cover';
@@ -309,14 +309,11 @@ export const useMusicImport = (
     return ids;
   };
 
-  const isImage = (file: File): boolean =>
-    /^image\/(png|jpeg|webp)$/.test(file.type) || (!file.type && /\.(png|jpe?g|webp)$/i.test(file.name));
-
   const importStageFiles = async (files: File[]) => {
     const audio = files.find(
       (file) => file.type.startsWith('audio/') || /\.(mp3|wav|flac|m4a|ogg|aac)$/i.test(file.name)
     );
-    const image = files.find(isImage);
+    const image = files.find(isSupportedImageFile);
     const candidates = files.filter((item) => /\.lrc$/i.test(item.name));
     const stem = (audio?.name ?? audioName.value).replace(/\.[^.]+$/, '').toLowerCase();
     const lyric =
@@ -349,9 +346,8 @@ export const useMusicImport = (
         target.closest('input, textarea, select, [role="textbox"], [role="dialog"], .prompt-composer'))
     )
       return;
-    if (Array.from(document.querySelectorAll('[aria-modal="true"]')).some((dialog) => dialog.getClientRects().length))
-      return;
-    const image = Array.from(event.clipboardData.files).find(isImage);
+    if (hasOpenModalDialog()) return;
+    const image = Array.from(event.clipboardData.files).find(isSupportedImageFile);
     if (!image) return;
     event.preventDefault();
     void handleUploadBackgroundImage(image);

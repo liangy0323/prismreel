@@ -190,13 +190,27 @@ const artwork = ({
 });
 
 /**
- * 首页 24 席音乐视效灵感画廊（8 席动态舞台 + 16 席电影原画）。
- * 排序按视觉质感与情绪张力分三梯队，兼顾 4/6/8 列首屏冷暖与动静节奏；退出首页的旧舞台继续在引擎注册表中可用。
+ * 首页 24 席音乐视效灵感画廊：按「8 席王炸动态舞台」与「16 席电影原画灵感」两组分区呈现，
+ * 每组内部均按视觉质感与情绪张力降序排列；退出首页的旧舞台继续在引擎注册表中可用。
  */
 export const INSPIRATION_DEMO_LIST: readonly InspirationDemoItem[] = [
-  /* ---------- 第一梯队（#1–#8）：首屏王炸区（5 席王牌动态舞台 + 3 席顶流氛围原画，冷暖动静交错） ---------- */
+  /* ---------- 分区一（#1–#8）：动态舞台（8 席实时音频驱动原生舞台） ---------- */
   stage('vinyl-turntable-3d', vinylCover, '午夜黑胶', '窗外下着雨，唱针落在第一道纹路上', '音乐现场'),
   stage('jiangnan-rain', rainCover, '烟雨江南', '一池细雨，轻轻打散水榭和石桥的倒影', '东方意境'),
+  stage('streetlamp-snow', streetlampSnowCover, '路灯初雪', '夜色深蓝，雪花穿过一盏琥珀色的灯', '梦境空灵'),
+  {
+    ...stage('bamboo-rain', bambooCover, '竹影素伞', '竹林深处，石阶上撑开一把素白油纸伞', '东方意境'),
+    keywords: '新中式国风 / 古风 / 戏腔 OST',
+  },
+  {
+    ...stage('jellyfish-3d', jellyfishCover, '蓝光水母馆', '隔着一面玻璃，看见蓝色的海在呼吸', '梦境空灵'),
+    keywords: '清冷梦核 / 梦幻流行 / 迷幻电音',
+  },
+  stage('starry-piano-3d', pianoCover, '星空钢琴', '星空落入湖面，琴键随旋律起落', '音乐现场'),
+  stage('rain-alley', rainAlleyCover, '雨巷灯影', '檐灯照着老街，雨声落在青石板上', '霓虹夜色'),
+  stage('coastal-sunset', coastCover, '海边落日', '耳机里的副歌，和窗外流动的金色海岸', '青春电影'),
+
+  /* ---------- 分区二（#9–#24）：电影原画灵感（16 席 AI 导演氛围原画） ---------- */
   artwork({
     id: 'cafe',
     cover: cafeCover,
@@ -208,11 +222,6 @@ export const INSPIRATION_DEMO_LIST: readonly InspirationDemoItem[] = [
     prompt:
       '以当前图片作为场景背景，开启轻柔慢推运镜与微弱律动呼吸，叠加稀疏的午后叶影光斑与微尘光效，匹配温暖奶油胶片色板与柔和同步歌词排版。',
   }),
-  stage('streetlamp-snow', streetlampSnowCover, '路灯初雪', '夜色深蓝，雪花穿过一盏琥珀色的灯', '梦境空灵'),
-  {
-    ...stage('bamboo-rain', bambooCover, '竹影素伞', '竹林深处，石阶上撑开一把素白油纸伞', '东方意境'),
-    keywords: '新中式国风 / 古风 / 戏腔 OST',
-  },
   artwork({
     id: 'school',
     cover: schoolCover,
@@ -224,10 +233,6 @@ export const INSPIRATION_DEMO_LIST: readonly InspirationDemoItem[] = [
     prompt:
       '以当前图片作为场景背景，加入缓慢的电影漂移运镜与轻柔鼓点呼吸，在画面叠加稀疏的暖金夕阳浮尘与秋日微光光效，配色同步暖橙枫叶暮光胶片感，开启电影感居中歌词。',
   }),
-  {
-    ...stage('jellyfish-3d', jellyfishCover, '蓝光水母馆', '隔着一面玻璃，看见蓝色的海在呼吸', '梦境空灵'),
-    keywords: '清冷梦核 / 梦幻流行 / 迷幻电音',
-  },
   artwork({
     id: 'wind-meadow',
     cover: windMeadowCover,
@@ -239,9 +244,6 @@ export const INSPIRATION_DEMO_LIST: readonly InspirationDemoItem[] = [
     prompt:
       '以当前图片作为场景背景，加入克制缓慢的电影横移漂移运镜与极轻呼吸感，在画面叠加稀疏随风掠过的柔光微尘，配色切为低饱和灰绿与干草胶片文艺色板，开启电影单行歌词。',
   }),
-
-  /* ---------- 第二梯队（#9–#16）：高氛围强情绪区（其余 3 席动态舞台 + 5 席强故事感原画） ---------- */
-  stage('starry-piano-3d', pianoCover, '星空钢琴', '星空落入湖面，琴键随旋律起落', '音乐现场'),
   artwork({
     id: 'livehouse',
     cover: livehouseCover,
@@ -253,7 +255,6 @@ export const INSPIRATION_DEMO_LIST: readonly InspirationDemoItem[] = [
     prompt:
       '以当前图片作为场景背景，加强鼓点呼吸推拉感，叠加稀疏的舞台光束与烟雾粒子光效，配置高对比暗调现场色板与醒目电影歌词，保留现场张力。',
   }),
-  stage('coastal-sunset', coastCover, '海边落日', '耳机里的副歌，和窗外流动的金色海岸', '青春电影'),
   artwork({
     id: 'midnight-bar',
     cover: midnightBarCover,
@@ -265,7 +266,6 @@ export const INSPIRATION_DEMO_LIST: readonly InspirationDemoItem[] = [
     prompt:
       '以当前图片作为场景背景，开启克制缓慢的漂移运镜与轻柔低音呼吸，叠加稀疏的暖金散景光斑与微尘柔光，配色切为深琥珀与暗木胶片爵士色板，开启电影感单行歌词。',
   }),
-  stage('rain-alley', rainAlleyCover, '雨巷灯影', '檐灯照着老街，雨声落在青石板上', '霓虹夜色'),
   artwork({
     id: 'neon-overpass',
     cover: neonOverpassCover,
@@ -299,8 +299,6 @@ export const INSPIRATION_DEMO_LIST: readonly InspirationDemoItem[] = [
     prompt:
       '以当前图片作为场景背景，加入轻柔缓慢的漂移运镜与自然呼吸节奏，在画面叠加稀疏的午后暖阳微光光尘与清透光斑，匹配清爽海蓝与暖白胶片色板，开启电影感居中歌词。',
   }),
-
-  /* ---------- 第三梯队（#17–#24）：多元曲风补全区（港风、CityPop、华语慢歌、复古华丽、摇滚现场） ---------- */
   artwork({
     id: 'rain-window',
     cover: rainWindowCover,

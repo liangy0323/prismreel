@@ -10,7 +10,7 @@
     :is-settings-open="isSettingsOpen"
     @select-create="handleEnterHub"
     @select-studio="handleEnterStudio"
-    @select-project="(id) => openSession(id).catch(projects.report)"
+    @select-project="(id) => handleOpenSession(id).catch(projects.report)"
     @delete-project="handleRemoveProject"
     @toggle-sidebar="handleToggleSidebar"
     @open-settings="openSettings()"
@@ -49,7 +49,6 @@ import { stripLocalPathsFromText } from '@prismreel/shared';
 import ExportTaskDock from '@/components/business/export-task-dock/index.vue';
 import SettingsDialog from '@/components/business/settings-dialog/index.vue';
 import { INSPIRATION_DEMO_LIST, STUDIO_CARD_LIST, STUDIO_NAV_LIST } from '@/data/showcase';
-import { useMusicProjects } from '@/stores/modules/music-projects';
 import { confirmDialog, initWindowCloseGuard, toast, useBusyWindowGuard } from '@/composables';
 import AppShell from '@/layouts/index.vue';
 
@@ -57,6 +56,7 @@ import {
   useExportTasksStore,
   useLayoutStore,
   useModelStore,
+  useMusicProjects,
   useSettingsStore,
   useThemeStore,
   useUpdateStore,
@@ -114,7 +114,7 @@ watch(isSettingsOpen, (open) => {
   void router.replace({ name: 'create-hub' });
 });
 
-const openSession = async (id: string) => {
+const handleOpenSession = async (id: string) => {
   const request = ++navigation;
   if (activeSession.value?.id === id) return;
   if (!(await model.ensureCreativeModel()) || request !== navigation) return;
