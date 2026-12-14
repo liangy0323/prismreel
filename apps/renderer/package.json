@@ -1,6 +1,6 @@
 {
   "name": "@prismreel/renderer",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "PrismReel Studio Renderer (Rsbuild 2 + Vue 3 + TypeScript + Pure-TS Render Engine)",
