@@ -95,6 +95,7 @@ export const MUSIC_COMPOSER_ACCEPT_RULES: readonly string[] = [
  * 已被新灵感替换的舞台。仅为存量工程保留原始标识及渲染能力。
  */
 export const MUSIC_VISUAL_ARCHIVED_SHADER_IDS = [
+  'summer-train',
   'prism-wave-3d',
   'moon-tide',
 ] as const satisfies readonly MusicFlagshipShaderId[];
@@ -123,7 +124,7 @@ export const DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS: Omit<
 };
 
 /**
- * 创作大厅和手动调整面板共用的六个舞台，不在这里展示已退下的旧场景。
+ * 手动调整和灵感工程可使用的舞台。首页仅展示其中的精选项，其他场景仍可手动选择。
  */
 export const MUSIC_VISUAL_FLAGSHIP_SHADER_IDS = [
   'vinyl-turntable-3d',
@@ -131,7 +132,12 @@ export const MUSIC_VISUAL_FLAGSHIP_SHADER_IDS = [
   'dj-stage-3d',
   'jiangnan-rain',
   'prism-aurora',
-  'summer-train',
+  'coastal-sunset',
+  'ragdoll-piano',
+  'rain-alley',
+  'streetlamp-snow',
+  'jellyfish-3d',
+  'bamboo-rain',
 ] as const satisfies readonly MusicFlagshipShaderId[];
 
 /**
@@ -150,8 +156,38 @@ export const MUSIC_VISUAL_FLAGSHIPS = {
   },
   'starry-piano-3d': {
     demoId: 'demo-starry-piano',
-    label: '3D 星夜钢琴',
+    label: '星空钢琴',
     palette: { bg: '#06112b', c1: '#487de5', c2: '#ffc77f', accent: '#ffda90' },
+  },
+  'coastal-sunset': {
+    demoId: 'demo-coastal-sunset',
+    label: '海边落日',
+    palette: { bg: '#352131', c1: '#cc805c', c2: '#ffdf98', accent: '#fff5d5' },
+  },
+  'ragdoll-piano': {
+    demoId: 'demo-ragdoll-piano',
+    label: '布偶猫的独奏',
+    palette: { bg: '#402636', c1: '#84cdb9', c2: '#ffd2a0', accent: '#83c6ff' },
+  },
+  'rain-alley': {
+    demoId: 'demo-rain-alley',
+    label: '雨巷灯影',
+    palette: { bg: '#07151e', c1: '#12989b', c2: '#ffa850', accent: '#ffdeb1' },
+  },
+  'bamboo-rain': {
+    demoId: 'demo-bamboo-rain',
+    label: '竹影素伞',
+    palette: { bg: '#0a171b', c1: '#5b8287', c2: '#accfcb', accent: '#dfefe8' },
+  },
+  'jellyfish-3d': {
+    demoId: 'demo-jellyfish-3d',
+    label: '蓝光水母馆',
+    palette: { bg: '#000817', c1: '#104f94', c2: '#54baff', accent: '#75dcff' },
+  },
+  'streetlamp-snow': {
+    demoId: 'demo-streetlamp-snow',
+    label: '路灯初雪',
+    palette: { bg: '#09152a', c1: '#a3caff', c2: '#ffba67', accent: '#fff0c7' },
   },
   'summer-train': {
     demoId: 'demo-summer-train',

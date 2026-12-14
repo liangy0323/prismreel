@@ -1,5 +1,16 @@
 import { DEFAULT_MUSIC_POST_FX, MUSIC_VISUAL_FLAGSHIPS, MUSIC_VISUAL_FLAGSHIP_SHADER_IDS } from '@prismreel/shared';
-import type { MusicStageParams, WorkspaceSession } from '@/types';
+import type { InspirationDemoItem, MusicStageParams, WorkspaceSession } from '@/types';
+
+/**
+ * 画布以焦点为可见区域中心，CSS 则按裁掉的宽高分配偏移。两边都在原图边缘停止移动。
+ */
+export const getArtworkPosition = (item: InspirationDemoItem, frameRatio: number): string | undefined => {
+  if (!item.artworkFocus) return undefined;
+  const { sourceRatio, focalX, focalY } = item.artworkFocus;
+  const position = (focus: number, span: number) =>
+    span >= 1 ? 50 : 100 * Math.min(1, Math.max(0, (focus - span / 2) / (1 - span)));
+  return `${position(focalX, frameRatio / sourceRatio)}% ${position(focalY, sourceRatio / frameRatio)}%`;
+};
 
 /**
  * 为内置场景生成初始舞台参数，原创请求在生成完成前使用等待画面。

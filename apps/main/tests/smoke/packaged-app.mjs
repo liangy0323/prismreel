@@ -176,17 +176,71 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
 
   await waitFor(() => {
     const cards = [...document.querySelectorAll('.demo-card__img')];
-    return cards.length === 6 && cards.every((image) => image.naturalWidth === 1280 && image.naturalHeight === 720);
-  }, '六张真机封面');
+    return (
+      cards.length === 24 &&
+      cards.slice(0, 8).every((image) => image.complete && image.naturalWidth > 0 && image.naturalHeight > 0)
+    );
+  }, '24 席首页灵感画廊封面');
+  await clickText('.create-hub__tab', '卡点宣发');
+  await getVisible('.create-hub__empty-panel .base-empty');
+  await clickText('.create-hub__tab', '音乐视效');
+  await getVisible('.demo-card');
+
   const projectsBefore = await api.musicVisual.listProjects();
-  await clickText('.demo-card', '3D DJ 舞台');
+  await clickText('.demo-card', '海边落日');
   await getVisible('.inspiration-preview canvas');
   await click('[aria-label="下一个灵感"]');
+  await getVisible('.inspiration-preview__director textarea');
   await clickText('[aria-label="预览画幅"] [role="radio"]', '9:16');
+  // 未配置模型时，从灵感预览发起创作必须拦截并引导至模型设置，不得创建工程。
+  await click('.inspiration-preview__create:not(:disabled)');
+  await getVisible('.models-panel');
+  await click('.settings-dialog .base-dialog__close, .base-dialog__close--floating');
+  await waitFor(() => !document.querySelector('.settings-dialog')?.getClientRects().length, '关闭模型设置弹层');
   await click('.inspiration-preview .base-dialog__close');
   await waitFor(() => !document.querySelector('.inspiration-preview'), '关闭灵感预览');
   if ((await api.musicVisual.listProjects()).length !== projectsBefore.length)
-    throw new Error('浏览灵感或切换画幅不应创建历史记录');
+    throw new Error('未配置模型或浏览灵感不应创建历史记录');
+
+  // 未配置模型时，直接点工坊横卡进入原创页同样必须拦截并打开模型设置。
+  await click('.studio-card--ready');
+  await getVisible('.models-panel');
+  await clickText('.models-panel button', '添加模型');
+  await click('.models-panel__form .base-select__trigger');
+  await clickText('[role="option"]', 'Ollama');
+  const baseUrlInput = await getVisible('#model-form-base-url');
+  baseUrlInput.value = modelBaseUrl;
+  baseUrlInput.dispatchEvent(new Event('input', { bubbles: true }));
+  await click('.models-panel__form button[type="submit"]');
+  const profile = await waitFor(
+    async () => (await api.models.list()).find(({ provider }) => provider === 'ollama'),
+    'Ollama 配置落盘'
+  );
+  await waitFor(() => !document.querySelector('.models-panel__form'), '模型表单关闭');
+  await click('.settings-dialog .base-dialog__close, .base-dialog__close--floating');
+  await waitFor(() => !document.querySelector('.settings-dialog')?.getClientRects().length, '模型配置后关闭设置');
+
+  // 模式 2 验证：打包 file:// 下点击静态电影原画，图片真实落盘至工程资产目录并触发真实 AI 导演首轮创作。
+  await clickText('.demo-card', '深夜酒吧');
+  await getVisible('.inspiration-preview__director textarea');
+  await click('.inspiration-preview__create:not(:disabled)');
+  const artworkProject = await waitFor(
+    async () => (await api.musicVisual.listProjects()).find((row) => row.title === '深夜酒吧'),
+    '静态原画灵感工程落盘'
+  );
+  await waitFor(
+    async () => {
+      const assets = await api.musicVisual.listImageAssets(artworkProject.id);
+      const record = await api.musicVisual.getProject(artworkProject.id);
+      return assets.length === 1 && record?.stage?.shaderId === 'image-backdrop';
+    },
+    '静态原画图片入库并由 AI 导演完成首轮创作',
+    30000
+  );
+  await getVisible('.project-editor__engine-background[data-rendered="true"]');
+  await click('.app-sidebar__primary-item');
+  await getVisible('.create-hub');
+  await api.musicVisual.deleteProject(artworkProject.id);
   const rate = 8000;
   const samples = rate * 6;
   const tone = new ArrayBuffer(44 + samples * 2);
@@ -286,16 +340,18 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
   let silentMovie;
   const colors = new Set();
   for (const [title, shaderId] of [
-    ['3D 复古黑胶唱片机', 'vinyl-turntable-3d'],
-    ['流体丝绸极光', 'prism-aurora'],
-    ['3D 星夜钢琴', 'starry-piano-3d'],
+    ['午夜黑胶', 'vinyl-turntable-3d'],
+    ['海边落日', 'coastal-sunset'],
+    ['竹影素伞', 'bamboo-rain'],
+    ['蓝光水母馆', 'jellyfish-3d'],
+    ['路灯初雪', 'streetlamp-snow'],
+    ['雨巷灯影', 'rain-alley'],
+    ['星空钢琴', 'starry-piano-3d'],
     ['烟雨江南', 'jiangnan-rain'],
-    ['3D DJ 舞台', 'dj-stage-3d'],
-    ['夏日列车', 'summer-train'],
   ]) {
     const before = (await api.musicVisual.listProjects()).length;
     await clickText('.demo-card', title);
-    const create = await getVisible('.inspiration-preview__create');
+    const create = await getVisible('.inspiration-preview__create:not(:disabled)');
     create.click();
     create.click();
     await waitFor(
@@ -417,7 +473,7 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
         45000
       );
     }
-    if (shaderId === 'prism-aurora') {
+    if (shaderId === 'coastal-sunset') {
       await clickText('.director-sidebar [role="radio"]', '手动调整');
       await clickText('.controls-panel [role="tab"]', '声场');
       await clickText('.controls-audio [role="radio"]', 'Slowed');
@@ -486,21 +542,6 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
     '音频与歌词附件'
   );
   await sendPrompt(editorPrompt);
-  await getVisible('.prompt-composer__model-guard');
-  await clickText('[role="dialog"] button', '立即去配置');
-  await clickText('.models-panel button', '添加模型');
-  await click('.models-panel__form .base-select__trigger');
-  await clickText('[role="option"]', 'Ollama');
-  const baseUrlInput = await getVisible('#model-form-base-url');
-  baseUrlInput.value = modelBaseUrl;
-  baseUrlInput.dispatchEvent(new Event('input', { bubbles: true }));
-  await click('.models-panel__form button[type="submit"]');
-  const profile = await waitFor(
-    async () => (await api.models.list()).find(({ provider }) => provider === 'ollama'),
-    'Ollama 配置落盘'
-  );
-  await waitFor(() => !document.querySelector('.models-panel__form'), '模型表单关闭');
-  await click('.settings-dialog .base-dialog__close, .base-dialog__close--floating');
 
   await getVisible('.project-editor__stage-frame--portrait');
   await waitFor(
@@ -903,9 +944,9 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
   await getVisible('.create-hub');
   await clickText('.app-sidebar__recent-item', '午夜慢板');
   await getVisible('.director-sidebar__version-card--active');
-  await api.models.delete(profile.id);
 
   return {
+    profileId: profile.id,
     title,
     studioCards,
     agentPong,
@@ -1070,6 +1111,10 @@ async function inspectPage(url, modelBaseUrl, fixtures) {
       });
       throw new Error('重载后 SQLite 场景、历史与音轨恢复失败 ' + diagnostics.result.value);
     }
+    await send('Runtime.evaluate', {
+      expression: `window.electronAPI.models.delete(${JSON.stringify(outcome.profileId)})`,
+      awaitPromise: true,
+    });
     assert.deepEqual(diagnostics, [], '渲染端存在启动错误、Vue 警告或 CSP 违规。');
     return {
       ...outcome.info,
@@ -1154,6 +1199,24 @@ async function startProvider() {
           res.end(send({ content: content ?? '已完成舞台调整。' }) + send({}, 'stop') + 'data: [DONE]\n\n');
         }
       };
+
+      // 0. 首页静态电影原画首轮创作：验证打包 file:// 原画按背景用途落盘并由真实导演执行
+      if (promptLine.startsWith('以当前图片作为场景背景，开启克制缓慢的漂移运镜')) {
+        if (!isAfterTool) {
+          const img = ctx.turnImages?.[0];
+          assert.ok(img?.assetId, '静态原画首轮请求应附带已落盘的受控背景 assetId');
+          assert.equal(img.role, 'background', '静态原画应标记为 background 用途');
+          return respond({
+            reasoning: '将已入库的深夜酒吧原画设为场景背景，并配置微醺爵士色板与单行歌词。',
+            toolCalls: makeCalls(
+              ['set_backdrop_image', { assetId: img.assetId, fitMode: 'cover', drift: 0.3, beatZoom: 0.12, dim: 0.06 }],
+              ['set_palette', { c1: '#ffbe73', c2: '#fff4e4', accent: '#ffbe73' }],
+              ['set_lyrics_style', { style: 'cinema-line', enableLyricGuard: true }]
+            ),
+          });
+        }
+        return respond({ content: '已以深夜酒吧原画作为场景背景，完成漂移运镜与暖金色板配置。' });
+      }
 
       // 1. 首轮午夜慢板：首步先给合法画幅+非法 3D 节点，验证不连坐且收到诊断后在同 Loop 内自愈
       if (promptLine.startsWith('午夜慢板')) {

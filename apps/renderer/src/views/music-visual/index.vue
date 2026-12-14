@@ -26,6 +26,7 @@
       :active-control-section="activeControlSection"
       :audio-title="audioName"
       :audio-subtitle="audioSubtitle"
+      :embedded-cover="embeddedCover"
       :messages="messages"
       :active-version-id="activeVersionId"
       :is-generating="isGenerating"
@@ -356,10 +357,14 @@ const activePopover = ref<'safe-area' | 'trim' | null>(null);
 const isStageDragOver = ref(false);
 
 const stageParams = ref<MusicStageParams>(createDefaultStageParams(props.session));
+const embeddedCover = shallowRef<File>();
 const media = useMusicImport(props, stageParams, isStageDragOver, {
   flushEdits: (force): Promise<void> => flushEdits(force),
   cancelCoverLookup: (): void => cancelCoverLookup(),
   resetTrackCover: (): void => resetTrackCover(),
+  setEmbeddedCover: (file) => {
+    embeddedCover.value = file;
+  },
   importReference: (source) => importReference(source),
   handleUploadBackgroundImage: (file): Promise<void> => handleUploadBackgroundImage(file),
 });

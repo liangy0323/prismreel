@@ -5,9 +5,14 @@ import type { ComposerAttachment } from './ui';
 export type { AspectRatio };
 
 /**
- * 创作大厅内置舞台的封面、介绍及初始导演消息。
+ * 创作大厅内置动态舞台或电影原画的封面、介绍及初始导演引导信息。
  */
 export interface InspirationDemoItem {
+  /**
+   * 区分可实时播放的内置舞台和携带图片+提示词进入 AI 导演的电影原画
+   */
+  kind: 'stage' | 'artwork';
+
   /**
    * 灵感唯一标识
    */
@@ -34,7 +39,7 @@ export interface InspirationDemoItem {
   description: string;
 
   /**
-   * 渲染媒介与风格短标（如 3D 舞台 · 复古物理）
+   * 灵感风格短标
    */
   mediumTag: string;
 
@@ -49,9 +54,24 @@ export interface InspirationDemoItem {
   cover: string;
 
   /**
-   * 进入制作台后 AI 导演的首句上下文说明
+   * 灵感风格关键词
    */
-  directorNote: string;
+  keywords?: string;
+
+  /**
+   * 静态电影原画默认带入的可编辑 AI 导演示范提示词
+   */
+  prompt?: string;
+
+  /**
+   * 原图宽高比与归一化构图焦点，卡片与三画幅预览共用同一取景
+   */
+  artworkFocus?: { sourceRatio: number; focalX: number; focalY: number };
+
+  /**
+   * 选择内置动态舞台进入制作台后 AI 导演的首句上下文说明
+   */
+  directorNote?: string;
 }
 
 /**

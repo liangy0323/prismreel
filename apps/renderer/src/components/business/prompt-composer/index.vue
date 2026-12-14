@@ -232,6 +232,7 @@
 
 <script setup lang="ts">
 import ProviderLogo from '@/components/business/provider-logo/index.vue';
+import { isCreativeModelReady } from '@/utils';
 import { MODEL_PROVIDER_PRESETS, useModelStore, useSettingsStore } from '@/stores';
 import type { ModelProviderId } from '@prismreel/shared';
 import type {
@@ -461,10 +462,12 @@ const resolveOptionProvider = (value: string | number): ModelProviderId | null =
 const modelSelectOptions = computed<SelectOption[]>(() => {
   return modelList.value.map((profile) => {
     const providerName = providerLabelMap.get(profile.provider) ?? profile.provider;
+    const ready = isCreativeModelReady(profile);
     return {
       value: profile.id,
       label: profile.name,
-      description: `${providerName} · ${profile.modelId}`,
+      disabled: !ready,
+      description: ready ? `${providerName} · ${profile.modelId}` : '请先完善模型配置',
       group: providerName,
     };
   });
@@ -603,10 +606,7 @@ const resolveReadyLocalModel = async () => {
   if (!isModelStoreLoaded.value || modelList.value.length === 0) {
     await loadModels().catch(() => undefined);
   }
-  const target = activeModel.value ?? modelList.value[0] ?? null;
-  if (!target) return null;
-  if (target.provider !== 'ollama' && !target.hasApiKey) return null;
-  return target;
+  return modelStore.hasReadyModel ? activeModel.value : null;
 };
 
 const dispatchComposerSubmit = (payload: ComposerSubmitPayload): void => {
@@ -659,9 +659,7 @@ const handleSubmit = async (): Promise<void> => {
       attachments: attachmentList.value.map((item) => ({ ...item })),
     };
 
-    const ready =
-      (props.allowAttachmentOnly && !payload.prompt && payload.attachments.length > 0) ||
-      (await ensureLocalModelReady());
+    const ready = await ensureLocalModelReady();
     if (!ready) {
       stageBlockedSubmit(payload);
       return;

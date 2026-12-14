@@ -20,6 +20,7 @@
     "components.d.ts",
     "tests/**/*.ts",
     "build/**/*.ts",
-    "env.d.ts"
+    "env.d.ts",
+    "glsl.d.ts"
   ]
 }

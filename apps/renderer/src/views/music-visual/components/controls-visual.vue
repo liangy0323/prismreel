@@ -16,6 +16,7 @@
           @update:model-value="handleChooseShader"
         />
         <base-button variant="ghost" size="xs" @click="backgroundInput?.click()">导入背景图片</base-button>
+        <span class="controls-visual__switch-desc">也可拖图到舞台，或在舞台按 Ctrl + V 粘贴。</span>
         <input
           ref="backgroundInput"
           type="file"

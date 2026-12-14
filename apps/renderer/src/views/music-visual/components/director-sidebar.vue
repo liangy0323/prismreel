@@ -24,13 +24,29 @@
     <template v-if="props.activeTab === 'director'">
       <div class="director-sidebar__audio-strip">
         <div class="director-sidebar__audio-card">
-          <span class="director-sidebar__audio-icon" aria-hidden="true">
+          <img
+            v-if="coverPreview"
+            :src="coverPreview"
+            class="director-sidebar__audio-cover"
+            alt="音频内嵌封面"
+            @error="coverPreview = ''"
+          />
+          <span v-else class="director-sidebar__audio-icon" aria-hidden="true">
             <base-icon icon="Music" :size="14" />
           </span>
           <div class="director-sidebar__audio-meta">
             <span class="director-sidebar__audio-title" :title="props.audioTitle">{{ props.audioTitle }}</span>
             <span class="director-sidebar__audio-sub u-tabular">{{ props.audioSubtitle }}</span>
           </div>
+          <base-button
+            v-if="coverPreview && props.embeddedCover"
+            variant="ghost"
+            size="xs"
+            :disabled="props.isGenerating"
+            @click="emits('upload-background', props.embeddedCover)"
+          >
+            封面作背景
+          </base-button>
           <base-button variant="secondary" size="xs" @click="emits('pick-audio')">更换音频</base-button>
         </div>
 
@@ -274,6 +290,11 @@ interface Props {
   audioSubtitle: string;
 
   /**
+   * 本地音频附带的封面，用户选用时才写入工程图片库
+   */
+  embeddedCover?: File;
+
+  /**
    * 导演历史对话列表
    */
   messages: readonly EditorDirectorMessage[];
@@ -504,6 +525,7 @@ const handleRetry = async () => {
   if (canRegenerate.value && (await composer.value?.ensureLocalModelReady())) emits('regenerate');
 };
 const promptDraft = ref('');
+const coverPreview = ref('');
 
 const tabOptions: readonly SegmentedOption<'director' | 'controls'>[] = [
   { value: 'director', label: 'AI 导演', icon: 'Sparkles' },
@@ -551,6 +573,19 @@ const handleQuickPrompt = async (prompt: string) => {
 const handleComposerSubmit = (payload: ComposerSubmitPayload): void => {
   emits('submit', payload);
 };
+
+/**
+ * 内嵌封面预览只在当前曲目和侧栏存续期间保留。
+ */
+watch(
+  () => props.embeddedCover,
+  (file, _, onCleanup) => {
+    const url = file ? URL.createObjectURL(file) : '';
+    coverPreview.value = url;
+    if (url) onCleanup(() => URL.revokeObjectURL(url));
+  },
+  { immediate: true }
+);
 
 watch(
   () => [props.messages.length, props.isGenerating, props.progressSteps, props.streamingContent.length],

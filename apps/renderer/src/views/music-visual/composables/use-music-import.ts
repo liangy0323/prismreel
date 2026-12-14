@@ -6,6 +6,7 @@ import { resolveEffectiveClipBounds } from '@/engine/audio/clip-bounds';
 import { getElectronApi } from '@/utils';
 import { toast } from '@/composables';
 
+import { readId3Cover } from '../data/id3-cover';
 import { findCompanionLrc, parseLrc } from '../data/lyrics';
 import type {
   AudioTrimRange,
@@ -28,6 +29,7 @@ export const useMusicImport = (
     flushEdits: (force?: boolean) => Promise<void>;
     cancelCoverLookup: () => void;
     resetTrackCover: () => void;
+    setEmbeddedCover?: (file?: File) => void;
     importReference: MusicAssetsController['importReference'];
     handleUploadBackgroundImage: (file: File) => Promise<void>;
   }
@@ -125,6 +127,7 @@ export const useMusicImport = (
     pausePlayback();
     hasLocalAudio.value = false;
     currentAudioFile = undefined;
+    hooks.setEmbeddedCover?.();
     currentAudioId = undefined;
     companionLrc = undefined;
     isMatchingLyrics.value = false;
@@ -178,6 +181,7 @@ export const useMusicImport = (
       const track = activate();
       pausePlayback();
       currentAudioFile = file;
+      hooks.setEmbeddedCover?.(readId3Cover(bytes, file.name));
       currentAudioId = audioId ?? undefined;
       audioName.value = file.name;
       audioFailed.value = false;
@@ -292,11 +296,14 @@ export const useMusicImport = (
     return ids;
   };
 
+  const isImage = (file: File): boolean =>
+    /^image\/(png|jpeg|webp)$/.test(file.type) || (!file.type && /\.(png|jpe?g|webp)$/i.test(file.name));
+
   const importStageFiles = async (files: File[]) => {
     const audio = files.find(
       (file) => file.type.startsWith('audio/') || /\.(mp3|wav|flac|m4a|ogg|aac)$/i.test(file.name)
     );
-    const image = files.find((file) => /^image\/(png|jpeg|webp)$/.test(file.type));
+    const image = files.find(isImage);
     const candidates = files.filter((item) => /\.lrc$/i.test(item.name));
     const stem = (audio?.name ?? audioName.value).replace(/\.[^.]+$/, '').toLowerCase();
     const lyric =
@@ -316,6 +323,29 @@ export const useMusicImport = (
     isStageDragOver.value = false;
     void importStageFiles(Array.from(event.dataTransfer?.files ?? []));
   };
+
+  /**
+   * 舞台接收系统剪贴板中的图片。文本编辑、导演附件和浮层保留各自的粘贴语义。
+   */
+  const handleStagePaste = (event: ClipboardEvent): void => {
+    if (event.defaultPrevented || !event.clipboardData?.files.length) return;
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      (target.isContentEditable ||
+        target.closest('input, textarea, select, [role="textbox"], [role="dialog"], .prompt-composer'))
+    )
+      return;
+    if (Array.from(document.querySelectorAll('[aria-modal="true"]')).some((dialog) => dialog.getClientRects().length))
+      return;
+    const image = Array.from(event.clipboardData.files).find(isImage);
+    if (!image) return;
+    event.preventDefault();
+    void handleUploadBackgroundImage(image);
+  };
+
+  onMounted(() => window.addEventListener('paste', handleStagePaste));
+  onBeforeUnmount(() => window.removeEventListener('paste', handleStagePaste));
 
   return {
     playback,

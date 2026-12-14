@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import gardenUrl from '../../assets/images/jiangnan-garden.webp';
+import gardenUrl from '@/assets/images/stages/jiangnan-garden.webp';
 import { POST_FX_HEADER } from '../webgl/post-fx';
 import { createGarden, createRain, setGardenView, EYE_HEIGHT, EAVES, GARDEN_LENS } from './jiangnan-garden';
 import {

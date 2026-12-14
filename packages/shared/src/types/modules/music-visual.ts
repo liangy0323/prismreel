@@ -17,6 +17,12 @@ export type MusicForegroundVisibility = Partial<Record<(typeof MUSIC_FOREGROUND_
 export type DedicatedMusicShaderId =
   | 'vinyl-turntable-3d'
   | 'starry-piano-3d'
+  | 'coastal-sunset'
+  | 'ragdoll-piano'
+  | 'rain-alley'
+  | 'streetlamp-snow'
+  | 'jellyfish-3d'
+  | 'bamboo-rain'
   | 'summer-train'
   | 'prism-wave-3d'
   | 'jiangnan-rain'

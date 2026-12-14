@@ -30,11 +30,14 @@ it('每席灵感的卡片、色板和导演工具选择映射到同一个旗舰'
   expect(() => createInspirationStage('missing', '未知')).toThrow();
 });
 
-it('星夜钢琴和夏日列车取代旧灵感，已保存的存量舞台仍可按原编号渲染且不向导演开放废弃编号', async () => {
-  const stage = createInspirationStage('demo-starry-piano', '3D 星夜钢琴');
+it('新旗舰舞台取代旧灵感，已保存的存量舞台仍可按原编号渲染且不向导演开放废弃编号', async () => {
+  const stage = createInspirationStage('demo-starry-piano', '星空钢琴');
   expect(stage.shaderId).toBe('starry-piano-3d');
-  expect(createInspirationStage('demo-summer-train', '夏日列车').shaderId).toBe('summer-train');
-  for (const shaderId of ['prism-wave-3d', 'moon-tide'] as const) {
+  expect(createInspirationStage('demo-coastal-sunset', '海边落日').shaderId).toBe('coastal-sunset');
+  expect(createInspirationStage('demo-streetlamp-snow', '路灯初雪').shaderId).toBe('streetlamp-snow');
+  expect(createInspirationStage('demo-jellyfish-3d', '蓝光水母馆').shaderId).toBe('jellyfish-3d');
+  expect(createInspirationStage('demo-bamboo-rain', '竹影素伞').shaderId).toBe('bamboo-rain');
+  for (const shaderId of ['summer-train', 'prism-wave-3d', 'moon-tide'] as const) {
     expect(() => createInspirationStage(MUSIC_VISUAL_FLAGSHIPS[shaderId].demoId, '旧场景')).toThrow();
     expect(toVisualScene({ ...stage, shaderId }).shaderId).toBe(shaderId);
     const executor = createMusicToolExecutor({

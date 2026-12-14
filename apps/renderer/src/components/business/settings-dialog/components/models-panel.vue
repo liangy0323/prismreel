@@ -91,7 +91,7 @@
         />
       </div>
 
-      <div class="models-panel__field">
+      <div v-if="activePreset?.requiresApiKey" class="models-panel__field">
         <div class="models-panel__label-row">
           <label class="models-panel__label" for="model-form-api-key">API Key</label>
           <span v-if="editingExistingKeyHint && !formState.clearApiKey" class="models-panel__key-badge">
@@ -194,7 +194,7 @@
             v-if="!item.isDefault"
             variant="ghost"
             size="xs"
-            :disabled="isSaving"
+            :disabled="isSaving || !isCreativeModelReady(item)"
             @click="handleSetDefault(item)"
           >
             设为默认
@@ -232,6 +232,7 @@
 import ProviderLogo from '@/components/business/provider-logo/index.vue';
 import { confirmDialog, toast } from '@/composables';
 import { MODEL_PROVIDER_PRESETS, useModelStore } from '@/stores';
+import { getModelBaseUrlError, isCreativeModelReady } from '@/utils';
 import type { ModelProfile, ModelProviderId, ModelProviderPreset } from '@prismreel/shared';
 import type { SelectOption, SelectValue } from '@/types';
 
@@ -348,8 +349,9 @@ const handleSubmitForm = async (): Promise<void> => {
     localError.value = '请填写模型显示名称';
     return;
   }
-  if (!baseUrl) {
-    localError.value = '请填写接口地址 (Base URL)';
+  const baseUrlError = getModelBaseUrlError(baseUrl);
+  if (baseUrlError) {
+    localError.value = baseUrlError;
     return;
   }
   if (!modelId) {

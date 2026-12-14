@@ -40,7 +40,7 @@ export async function auditWorkspace({ waitFor, getVisible, click, clickText }) 
     await inspectLayout('.studio-card--ready');
     await click('.studio-card--ready');
     await inspectLayout('.music-studio .prompt-composer__textarea');
-    await clickText('.app-sidebar__recent-item', '3D 复古黑胶唱片机');
+    await clickText('.app-sidebar__recent-item', '午夜黑胶');
     await inspectLayout('.project-editor__stage-bar', '.stage-timeline', '.project-editor__export-btn');
     for (const selector of ['.director-sidebar__tabs', '.project-editor__ratio-seg']) {
       const group = await getVisible(selector);
@@ -114,12 +114,16 @@ export async function auditWorkspace({ waitFor, getVisible, click, clickText }) 
     ['霓虹舞台', 0],
     ['流体丝绸极光', 1],
     ['天鹅绒散景', 0],
-    ['3D 星夜钢琴', 1],
+    ['星空钢琴', 1],
     ['熔融黑曜石', 0],
     ['烟雨江南', 1],
     ['金色暮光', 0],
     ['3D DJ 舞台', 1],
-    ['夏日列车', 1],
+    ['海边落日', 1],
+    ['雨巷灯影', 1],
+    ['路灯初雪', 1],
+    ['蓝光水母馆', 1],
+    ['竹影素伞', 1],
     ['深空星云', 0],
     ['水墨山水', 0],
     ['霓虹雨街', 0],

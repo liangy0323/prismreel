@@ -97,10 +97,10 @@ export async function auditMedia({ waitFor, getVisible, click, clickText, projec
   };
   const [wav, mp3, flac, m4a] = fixtures.tracks;
   const originalTitle = document.querySelector('.project-title__name').textContent.trim();
-  const demoTitle = originalTitle === '流体丝绸极光' ? '烟雨江南' : '流体丝绸极光';
+  const demoTitle = originalTitle === '海边落日' ? '烟雨江南' : '海边落日';
   await click('.app-sidebar__primary-item');
   await clickText('.demo-card', demoTitle);
-  await click('.inspiration-preview__create');
+  await click('.inspiration-preview__create:not(:disabled)');
   const testProject = await waitFor(async () => {
     if (document.querySelector('.project-title__name')?.textContent.trim() !== demoTitle) return false;
     return (await api.listProjects()).find((project) => !projects.some(({ id }) => project.id === id));
@@ -266,7 +266,7 @@ export async function auditMedia({ waitFor, getVisible, click, clickText, projec
     return paint.apply(this, arguments);
   };
   try {
-    for (const title of ['3D 复古黑胶唱片机', '3D 星夜钢琴', '3D DJ 舞台', '夏日列车', '烟雨江南', '流体丝绸极光']) {
+    for (const title of ['3D 复古黑胶唱片机', '星空钢琴', '3D DJ 舞台', '海边落日', '烟雨江南', '流体丝绸极光']) {
       document.querySelectorAll('.controls-visual .base-select__trigger')[0].click();
       await clickText('[role="option"]', title);
       for (const ratio of ['1:1', '9:16', '16:9']) {

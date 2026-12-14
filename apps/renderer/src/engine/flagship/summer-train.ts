@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { MUSIC_VISUAL_FLAGSHIPS } from '@prismreel/shared';
-import cabinUrl from '../../assets/images/train-cabin.webp';
-import valleyUrl from '../../assets/images/train-valley.webp';
-import treeUrl from '../../assets/images/train-camphor.webp';
+import cabinUrl from '@/assets/images/stages/train-cabin.webp';
+import valleyUrl from '@/assets/images/stages/train-valley.webp';
+import treeUrl from '@/assets/images/stages/train-camphor.webp';
 import type { FlagshipConstructor, FlagshipRenderer, FlagshipRenderParams, RenderAudioFrame } from '@/types';
 import {
   createFlock,

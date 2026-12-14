@@ -4,44 +4,12 @@ import { hexToRgb01 } from '../webgl/color';
 import type { EnginePalette, PbrTextureBundle, VinylGrooveTextureSet } from '@/types';
 
 /**
- * 确定性 2D 整数哈希（用于木纹毛孔、微尘与墙面质感，严禁使用 Math.random）
+ * 确定性 2D 整数哈希（用于木纹毛孔、微尘，严禁使用 Math.random）
  */
 const hash2 = (x: number, y: number): number => {
   let h = Math.imul(x, 374761393) + Math.imul(y, 668265263);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
-};
-
-/**
- * 平滑 2D 值噪声
- */
-const valueNoise2 = (x: number, y: number): number => {
-  const ix = Math.floor(x);
-  const iy = Math.floor(y);
-  const fx = x - ix;
-  const fy = y - iy;
-  const ux = fx * fx * (3 - 2 * fx);
-  const uy = fy * fy * (3 - 2 * fy);
-  const a = hash2(ix, iy);
-  const b = hash2(ix + 1, iy);
-  const c = hash2(ix, iy + 1);
-  const d = hash2(ix + 1, iy + 1);
-  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
-};
-
-/**
- * 4 层分形布朗运动（用于胡桃木天然年轮与深色石膏暗房墙面）
- */
-const fbm2 = (x: number, y: number): number => {
-  let sum = 0;
-  let amp = 0.5;
-  let freq = 1;
-  for (let i = 0; i < 4; i += 1) {
-    sum += amp * valueNoise2(x * freq, y * freq);
-    freq *= 2.03;
-    amp *= 0.5;
-  }
-  return sum;
 };
 
 const createCanvas = (width: number, height: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } => {
@@ -483,35 +451,6 @@ export const createCounterweightDialTexture = (): THREE.CanvasTexture => {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.anisotropy = 4;
-  return tex;
-};
-
-/**
- * 生成深炭灰艺术微水泥暗房背景墙贴图
- */
-export const createStudioWallTexture = (): THREE.CanvasTexture => {
-  const size = 512;
-  const { canvas, ctx } = createCanvas(size, size);
-  const data = ctx.createImageData(size, size);
-
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      const idx = (y * size + x) * 4;
-      const n1 = fbm2(x / 72, y / 72);
-      const n2 = fbm2(x / 18 + 11.4, y / 18 + 7.2);
-      const grain = (hash2(x, y) - 0.5) * 0.08;
-      const shade = Math.min(1, Math.max(0, 0.24 + n1 * 0.18 + n2 * 0.08 + grain));
-      const v = Math.round(shade * 142);
-      data.data[idx] = v + 6;
-      data.data[idx + 1] = v + 4;
-      data.data[idx + 2] = v;
-      data.data[idx + 3] = 255;
-    }
-  }
-
-  ctx.putImageData(data, 0, 0);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 };
 

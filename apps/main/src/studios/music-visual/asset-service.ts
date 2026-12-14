@@ -10,6 +10,7 @@ import {
   buildTemplateAssetOwnerId,
   MAX_NORMALIZED_IMAGE_EDGE,
   normalizedDimensions,
+  parseWebpDimensions,
 } from './asset-manifest';
 import type { NormalizedImageOutput } from '@/types';
 
@@ -32,6 +33,22 @@ const decodeAndNormalizeWithNativeImage = (
 ): NormalizedImageOutput => {
   const image = nativeImage.createFromBuffer(Buffer.from(rawBytes.buffer, rawBytes.byteOffset, rawBytes.byteLength));
   if (image.isEmpty()) {
+    // Electron nativeImage 仅原生解码 PNG/JPEG；WebP 通过解析 RIFF 头部尺寸并原样无损保留。
+    if (detectedMime === 'image/webp') {
+      const webpSize = parseWebpDimensions(rawBytes);
+      if (webpSize) {
+        const maxEdge = Math.max(webpSize.width, webpSize.height);
+        if (maxEdge <= MAX_NORMALIZED_IMAGE_EDGE && rawBytes.byteLength <= DIRECT_KEEP_MAX_BYTES) {
+          return {
+            bytes: rawBytes,
+            mimeType: 'image/webp',
+            width: webpSize.width,
+            height: webpSize.height,
+          };
+        }
+        throw new Error('该 WebP 图片分辨率或体积超出上限，请缩小至 2560px 以内或转为 PNG/JPG 后重试。');
+      }
+    }
     throw new Error('图片解码失败，文件可能已损坏或不受支持，请更换有效的 PNG、JPG 或 WebP 图片。');
   }
 

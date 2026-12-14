@@ -50,7 +50,7 @@ import ExportTaskDock from '@/components/business/export-task-dock/index.vue';
 import SettingsDialog from '@/components/business/settings-dialog/index.vue';
 import { INSPIRATION_DEMO_LIST, STUDIO_CARD_LIST, STUDIO_NAV_LIST } from '@/data/showcase';
 import { useMusicProjects } from '@/stores/modules/music-projects';
-import { confirmDialog, initWindowCloseGuard, useBusyWindowGuard } from '@/composables';
+import { confirmDialog, initWindowCloseGuard, toast, useBusyWindowGuard } from '@/composables';
 import AppShell from '@/layouts/index.vue';
 
 import {
@@ -106,9 +106,18 @@ const handleEnterHub = (): void => {
   navigation++;
   void router.push({ name: 'create-hub' });
 };
+// 移除最后一个可用配置后，允许先在设置中补充模型，关闭设置后若仍无可用模型则退回创作大厅。
+watch(isSettingsOpen, (open) => {
+  if (open || model.hasReadyModel || (route.name !== 'music-editor' && route.name !== 'music-studio')) return;
+  navigation++;
+  toast.info('暂无可用模型，已返回创作大厅。');
+  void router.replace({ name: 'create-hub' });
+});
+
 const openSession = async (id: string) => {
   const request = ++navigation;
   if (activeSession.value?.id === id) return;
+  if (!(await model.ensureCreativeModel()) || request !== navigation) return;
   await projects.hydrate(id);
   if (request === navigation && sessions.value.some((item) => item.id === id))
     await router.push({ name: 'music-editor', params: { sessionId: id } });

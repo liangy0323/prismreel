@@ -126,9 +126,9 @@ export async function auditDirectorRaces({ waitFor, getVisible, click, clickText
   };
 
   await click('.app-sidebar__primary-item');
-  const demoTitle = '流体丝绸极光';
+  const demoTitle = '海边落日';
   await clickText('.demo-card', demoTitle);
-  await click('.inspiration-preview__create');
+  await click('.inspiration-preview__create:not(:disabled)');
   const temp = await waitFor(async () => {
     if (document.querySelector('.project-title__name')?.textContent.trim() !== demoTitle) return false;
     return (await api.listProjects()).find(({ id }) => !projects.some((p) => p.id === id));

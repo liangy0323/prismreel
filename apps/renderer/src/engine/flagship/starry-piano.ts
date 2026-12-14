@@ -1,28 +1,33 @@
 import * as THREE from 'three';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import lakeUrl from '@/assets/images/stages/piano-lake.webp';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { buildGrandPiano } from './piano-model';
 import { createPianoStudio, pianoFloor, pianoSky } from './piano-lighting';
 import { configureFlagshipColorOutput } from './three-output';
-import type { FlagshipRenderParams, FlagshipRenderer, RenderAudioFrame } from '@/types';
+import type { FlagshipConstructor, FlagshipRenderParams, FlagshipRenderer, RenderAudioFrame } from '@/types';
 
 /**
  * 以频带能量驱动 88 键三角钢琴。倒影与琴身共享静态网格，琴键按当前帧的频谱和时间更新。
  */
-export class StarryPianoRenderer implements FlagshipRenderer {
+class StarryPianoRenderer implements FlagshipRenderer {
   public readonly sceneId = 'starry-piano-3d';
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(35, 1, 0.1, 80);
   private readonly piano = new THREE.Group();
-  private readonly env = createPianoStudio();
+  private readonly env: THREE.CanvasTexture;
+  private readonly reflection = new THREE.WebGLRenderTarget(1, 1);
+  private readonly mirrorCamera = this.camera.clone();
   private readonly keys = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1, 1, 1),
-    new THREE.MeshStandardMaterial({ roughness: 0.26 }),
+    new RoundedBoxGeometry(1, 1, 1, 2, 0.037),
+    new THREE.MeshStandardMaterial({ roughness: 0.29 }),
     88
   );
   private readonly key = new THREE.Object3D();
   private readonly keyTone = new THREE.Color();
   private readonly warm = new THREE.PointLight(0xffd19b, 25, 15);
-  private readonly rim = new THREE.DirectionalLight(0x98b4ff, 3.4);
+  private readonly rim = new THREE.DirectionalLight(0xb9c8ff, 2.55);
   private readonly uniforms = {
     night: { value: new THREE.Color() },
     blue: { value: new THREE.Color() },
@@ -31,27 +36,43 @@ export class StarryPianoRenderer implements FlagshipRenderer {
     time: { value: 0 },
     energy: { value: 0 },
     ratio: { value: 1 },
+    exposure: { value: 1 },
+    angle: { value: 0 },
+    lake: { value: new THREE.Texture() },
+    reflection: { value: this.reflection.texture },
   };
   private disposed = false;
 
   public constructor(
     private readonly canvas: HTMLCanvasElement,
+    lake: HTMLImageElement,
     preserveDrawingBuffer = true
   ) {
+    this.env = createPianoStudio(lake);
+    this.uniforms.lake.value.image = lake;
+    this.uniforms.lake.value.needsUpdate = true;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer });
     try {
       configureFlagshipColorOutput(this.renderer);
       this.scene.environment = this.env;
-      this.scene.environmentIntensity = 2.1;
-      this.scene.add(this.piano, this.warm, this.rim, new THREE.HemisphereLight(0xfffaff, 0x405585, 1.42));
-      this.warm.position.set(-1.8, 4.5, 2.55);
+      this.scene.environmentIntensity = 1.14;
+      this.scene.add(this.piano, this.warm, this.rim, new THREE.HemisphereLight(0xfffaff, 0x405585, 0.89));
+      const soundboard = new THREE.PointLight(0xffa13e, 4.7, 3.9);
+      soundboard.position.set(0.09, 2.88, 0.31);
+      this.scene.add(soundboard);
+      this.warm.position.set(-1.74, 3.27, 1.9);
       this.rim.position.set(1, 2.7, -4);
       buildGrandPiano(this.piano);
-      const mirror = this.piano.clone();
-      mirror.scale.y = -1;
-      this.scene.add(mirror);
+
       this.keys.frustumCulled = false;
       this.piano.add(this.keys);
+      this.piano.traverse((part) => {
+        if (!(part instanceof Reflector)) part.layers.enable(1);
+      });
+      this.scene.traverse((part) => {
+        if (part instanceof THREE.Light) part.layers.enable(1);
+      });
+      this.mirrorCamera.layers.set(1);
       this.buildAtmosphere();
     } catch (error) {
       this.dispose();
@@ -91,47 +112,16 @@ export class StarryPianoRenderer implements FlagshipRenderer {
     floor.rotation.x = -Math.PI / 2;
     floor.renderOrder = -1;
     this.scene.add(floor);
-    const seeds = new Float32Array(840 * 3);
-    let seed = 0x654fc;
-    for (let i = 0; i < seeds.length; i++) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      seeds[i] = seed / 4294967296;
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(seeds, 3));
-    const dust = new THREE.Points(
-      geo,
-      new THREE.ShaderMaterial({
-        uniforms: this.uniforms,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        vertexShader: `uniform float time,energy;
-    varying float glow;
-    void main(){
-      vec3 p=position;
-      float k=p.z*65.+time*.54;
-      p.x=10.*(p.x-.5)+.21*sin(k);
-      p.y=6.*fract(p.y+time*(.018+.018*p.z));
-      p.z=(p.z-.5)*10.;
-      vec4 eye=modelViewMatrix*vec4(p,1.);
-      gl_Position=projectionMatrix*eye;
-      float bokeh=abs(eye.z+9.);
-      glow=(.43+.32*sin(k*2.)+.26*energy)*smoothstep(0.,.6,p.y)*(1.-smoothstep(5.,6.,p.y));
-      gl_PointSize=clamp((14.+1.3*bokeh*bokeh)/max(1.,-eye.z),2.,32.);
-    }`,
-        fragmentShader: `uniform vec3 spark;varying float glow;
-    void main(){float d=length(gl_PointCoord-.5);
-    gl_FragColor=vec4(spark,(.16*(1.-smoothstep(.29,.5,d))+exp(-35.*d*d))*glow);}`,
-      })
-    );
-    dust.frustumCulled = false;
-    this.scene.add(dust);
   }
 
   private updateKeys(t: number, audio: RenderAudioFrame, intensity: number): void {
     const spectrum = audio.spectrum;
     const unit = 2.798 / 52;
+    const beat = t * 1.82;
+    const melody = [0, 4, 7, 12, 16, 12, 7, 4];
+    const step = Math.floor(beat) % melody.length;
+    const previewNote = 30 + melody[step]!;
+    const previewPress = Math.sin(Math.min(1, (beat % 1) * 1.23) * Math.PI) * 0.74;
     let white = 0;
     for (let i = 0; i < 88; i++) {
       const pitch = (i + 9) % 12;
@@ -145,16 +135,16 @@ export class StarryPianoRenderer implements FlagshipRenderer {
           : i < 65
             ? audio.mid
             : audio.high;
-      const attack =
-        Math.max(0, Math.sin(t * 5.4 + i * 2.21 + Math.sin(t * 2 + i))) * Math.min(1, band * intensity * 2.8);
-      const press = attack ** 3;
+      // 每次落键围绕后端转轴旋转。无音轨的预览保留稀疏、轻缓的分解和弦。
+      const attack = Math.max(0, Math.sin(t * 4.1 + i * 2.21 + Math.sin(t * 1.7 + i)));
+      const press = Math.max(attack ** 5 * Math.min(1, band * intensity * 1.65), i === previewNote ? previewPress : 0);
       const depth = black ? 0.41 : 0.675;
-      this.key.scale.set(unit * (black ? 0.54 : 0.902), black ? 0.069 : 0.094, depth);
+      this.key.scale.set(unit * (black ? 0.54 : 0.865), black ? 0.069 : 0.094, depth);
       this.key.position.set(x, (black ? 1.598 : 1.517) - press * 0.023, 1.159 + depth / 2);
       this.key.rotation.x = (press * 0.046) / depth;
       this.key.updateMatrix();
       this.keys.setMatrixAt(i, this.key.matrix);
-      this.keyTone.set(black ? 0x070813 : 0xb7b6b4).lerp(this.uniforms.spark.value, press * 0.93);
+      this.keyTone.set(black ? 0x080813 : 0xc4b59a).lerp(this.uniforms.spark.value, press * 0.12);
       this.keys.setColorAt(i, this.keyTone);
     }
     this.keys.instanceMatrix.needsUpdate = true;
@@ -169,7 +159,10 @@ export class StarryPianoRenderer implements FlagshipRenderer {
     height: number
   ): void {
     if (!this.isSupported) return;
-    if (this.canvas.width !== width || this.canvas.height !== height) this.renderer.setSize(width, height, false);
+    if (this.canvas.width !== width || this.canvas.height !== height || this.reflection.width === 1) {
+      this.renderer.setSize(width, height, false);
+      this.reflection.setSize(Math.round(width * 0.67), Math.round(height * 0.67));
+    }
     const ratio = width / height,
       t = time * state.speed,
       u = this.uniforms;
@@ -178,25 +171,41 @@ export class StarryPianoRenderer implements FlagshipRenderer {
     u.time.value = t;
     u.ratio.value = ratio;
     u.energy.value = energy;
-    u.night.value.set(state.palette.bg).convertLinearToSRGB().multiplyScalar(gain);
-    u.blue.value.set(state.palette.c1).convertLinearToSRGB().multiplyScalar(gain);
-    u.gold.value.set(state.palette.c2).convertLinearToSRGB().multiplyScalar(gain);
+    u.exposure.value = gain;
+    u.night.value.set(state.palette.bg).convertLinearToSRGB();
+    u.blue.value.set(state.palette.c1).convertLinearToSRGB();
+    u.gold.value.set(state.palette.c2).convertLinearToSRGB();
     u.spark.value.set(state.palette.accent);
     this.warm.color.set(state.palette.c2);
     this.rim.color.set(state.palette.c1);
-    this.warm.intensity = 20 + energy * 7;
+    this.warm.intensity = 8.5 + energy * 1.1;
     this.renderer.toneMappingExposure = gain;
     this.updateKeys(t, audio, state.intensity);
     this.camera.aspect = ratio;
-    const yaw = 0.644 + 0.184 * Math.sin(t * 0.138);
-    const dist = Math.max(8.82, 8.46 / ratio);
+    // 环绕、缓降和微推共用场景时钟。以琴身为轴，保持镜头平稳，倒影继承同帧位姿。
+    const orbit = t * (Math.PI / 24);
+    const yaw = 0.76 + 0.119 * Math.sin(orbit);
+    const distance = Math.max(9.68, 9.35 / ratio) * (1 + 0.013 * Math.cos(orbit));
+    u.angle.value = yaw - 0.73;
     this.camera.position.set(
-      dist * Math.sin(yaw),
-      1.55 + dist * (0.287 + 0.048 * Math.cos(0.17 * t)),
-      dist * Math.cos(yaw)
+      distance * Math.sin(yaw),
+      1.83 + distance * (0.162 + 0.017 * Math.cos(orbit + 0.27)),
+      distance * Math.cos(yaw)
     );
-    this.camera.lookAt(0, 1.58, ratio < 1 ? 0.42 : 0.28);
-    this.camera.updateProjectionMatrix();
+    this.camera.lookAt(0, 1.55, ratio < 1 ? 0.51 : 0.18);
+    const shift = THREE.MathUtils.smoothstep(ratio, 1, 1.78) * 0.126;
+    this.camera.setViewOffset(width, height, -width * shift, 0, width, height);
+    // 从水下镜像机位绘制琴身与 88 键，使用同一个模型和同一组逐键矩阵。
+    this.mirrorCamera.projectionMatrix.copy(this.camera.projectionMatrix);
+    this.mirrorCamera.position.copy(this.camera.position);
+    this.mirrorCamera.position.y *= -1;
+    this.mirrorCamera.quaternion.copy(this.camera.quaternion);
+    this.mirrorCamera.quaternion.x *= -1;
+    this.mirrorCamera.quaternion.z *= -1;
+    this.renderer.setRenderTarget(this.reflection);
+    this.renderer.setClearColor(0, 0);
+    this.renderer.render(this.scene, this.mirrorCamera);
+    this.renderer.setRenderTarget(null);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -219,12 +228,19 @@ export class StarryPianoRenderer implements FlagshipRenderer {
     this.disposed = true;
     const assets = new Set<THREE.Material | THREE.BufferGeometry | THREE.Texture>([this.env]);
     this.scene.traverse((node) => {
+      if (node instanceof Reflector) {
+        node.dispose();
+        assets.add(node.geometry);
+        return;
+      }
       if (node instanceof THREE.Mesh || node instanceof THREE.Points) {
         assets.add(node.geometry);
         assets.add(node.material);
         if (node.material.map) assets.add(node.material.map);
       }
     });
+    this.reflection.dispose();
+    this.uniforms.lake.value.dispose();
     this.keys.dispose();
     for (const asset of assets) asset.dispose();
     this.scene.clear();
@@ -232,3 +248,17 @@ export class StarryPianoRenderer implements FlagshipRenderer {
     this.renderer.forceContextLoss();
   }
 }
+
+/**
+ * 首次绘制前完成湖景贴图解码。
+ */
+export const loadStarryPianoRenderer = async (): Promise<FlagshipConstructor> => {
+  const lake = new Image();
+  lake.src = lakeUrl;
+  await lake.decode();
+  return class extends StarryPianoRenderer {
+    constructor(canvas: HTMLCanvasElement, preserveDrawingBuffer = true) {
+      super(canvas, lake, preserveDrawingBuffer);
+    }
+  };
+};

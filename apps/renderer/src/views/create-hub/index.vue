@@ -9,7 +9,7 @@
         class="studio-card"
         :class="{
           'studio-card--ready': card.isReady,
-          'studio-card--selected': activeFilter === card.id,
+          'studio-card--selected': !card.isReady && activeTab === card.id,
         }"
         @click="handleClickStudioCard(card)"
       >
@@ -31,43 +31,47 @@
       </button>
     </section>
 
-    <!-- 下半区：分类筛选条与精选场景灵感画廊 -->
+    <!-- 下半区：四席场景 Tab 与精选灵感画廊 -->
     <section class="create-hub__gallery" aria-label="精选场景灵感">
       <div class="create-hub__filter-bar">
-        <div class="create-hub__tabs" role="tablist" @keydown="handleChoiceKeydown" aria-label="按场景筛选灵感">
+        <div class="create-hub__tabs" role="tablist" @keydown="handleChoiceKeydown" aria-label="切换创作场景">
           <button
-            v-for="tab in filterTabs"
+            v-for="tab in props.studioCardList"
             :key="tab.id"
             type="button"
             role="tab"
-            :tabindex="activeFilter === tab.id ? 0 : -1"
+            :tabindex="activeTab === tab.id ? 0 : -1"
             class="create-hub__tab"
-            :class="{ 'create-hub__tab--active': activeFilter === tab.id }"
-            :aria-selected="activeFilter === tab.id"
-            @click="handleSelectFilter(tab.id)"
+            :class="{ 'create-hub__tab--active': activeTab === tab.id }"
+            :aria-selected="activeTab === tab.id"
+            @click="handleSelectTab(tab.id)"
           >
-            {{ tab.label }}
+            {{ tab.title }}
           </button>
         </div>
-
-        <span class="create-hub__gallery-meta">本地 60fps 实时渲染 · 零水印直出</span>
       </div>
 
-      <!-- 音乐视效 · 旗舰灵感分组 -->
-      <div v-if="showMusicSection" class="create-hub__section">
+      <!-- 当前场景主副标题与内容区 -->
+      <div class="create-hub__section">
         <div class="create-hub__section-head">
           <div class="create-hub__section-title-group">
-            <h2 class="create-hub__section-title">音乐视效</h2>
-            <span class="create-hub__section-sub">点击预览动态舞台，选好画幅再创作</span>
+            <h2 class="create-hub__section-title">{{ activeStudio.title }}</h2>
+            <span class="create-hub__section-sub">{{ activeStudioSubtitle }}</span>
           </div>
 
-          <button type="button" class="create-hub__section-link" @click="handleEnterMusicStudio">
+          <button
+            v-if="activeStudio.isReady"
+            type="button"
+            class="create-hub__section-link"
+            @click="handleEnterMusicStudio"
+          >
             <span>进入工坊原创</span>
             <arrow-right :size="14" :stroke-width="1.9" />
           </button>
         </div>
 
-        <div class="create-hub__grid">
+        <!-- 音乐视效 · 24 席精选灵感 -->
+        <div v-if="activeStudio.isReady" class="create-hub__grid">
           <button
             v-for="(demo, index) in musicDemoList"
             :key="demo.id"
@@ -76,13 +80,20 @@
             @click="previewIndex = index"
           >
             <div class="demo-card__media">
-              <img :src="demo.cover" :alt="demo.title" class="demo-card__img" />
+              <img
+                :src="demo.cover"
+                :style="{ objectPosition: getArtworkPosition(demo, 16 / 9) }"
+                alt=""
+                class="demo-card__img"
+                :loading="index < 8 ? 'eager' : 'lazy'"
+                decoding="async"
+              />
 
               <div class="demo-card__overlay">
-                <span class="demo-card__ratio u-tabular">{{ demo.aspectRatio }}</span>
+                <span class="demo-card__ratio u-tabular">{{ demo.mediumTag }}</span>
                 <span class="demo-card__cta">
-                  <play :size="12" :stroke-width="2.2" />
-                  <span>预览</span>
+                  <component :is="demo.kind === 'stage' ? Play : Maximize2" :size="13" :stroke-width="2" />
+                  <span>{{ demo.kind === 'stage' ? '预览舞台' : '查看原画' }}</span>
                 </span>
               </div>
             </div>
@@ -90,7 +101,10 @@
             <div class="demo-card__info">
               <div class="demo-card__title-row">
                 <span class="demo-card__title">{{ demo.title }}</span>
-                <span class="demo-card__medium">{{ demo.mediumTag }}</span>
+                <span v-if="demo.kind === 'stage'" class="demo-card__medium demo-card__medium--live">
+                  <audio-lines :size="13" aria-hidden="true" /> 动态舞台
+                </span>
+                <span v-else class="demo-card__medium"><sparkles :size="13" aria-hidden="true" /> AI 导演灵感</span>
               </div>
               <p class="demo-card__desc">{{ demo.description }}</p>
             </div>
@@ -102,42 +116,32 @@
             @closed="previewIndex = null"
           />
         </div>
-      </div>
 
-      <!-- 规划中工坊的克制预告卡 -->
-      <div v-else-if="selectedPlannedStudio" class="planned-preview">
-        <div class="planned-preview__media">
-          <img :src="selectedPlannedStudio.cover" :alt="selectedPlannedStudio.title" class="planned-preview__img" />
-        </div>
-
-        <div class="planned-preview__body">
-          <span class="planned-preview__badge">规划中场景</span>
-          <h2 class="planned-preview__title">{{ selectedPlannedStudio.title }}</h2>
-          <p class="planned-preview__desc">
-            {{
-              selectedPlannedStudio.description
-            }}。该场景的专属渲染内核与内置灵感预设正在筹备中，完成后将直接叠加至本创作大厅。
-          </p>
-
-          <div class="planned-preview__actions">
-            <base-button size="md" variant="primary" @click="handleEnterMusicStudio">
-              <span>先体验音乐视效</span>
-              <arrow-right :size="14" :stroke-width="1.9" />
+        <!-- 其余场景空占位 -->
+        <div v-else class="create-hub__empty-panel">
+          <base-empty
+            variant="template"
+            size="md"
+            :title="`暂无${activeStudio.title}灵感`"
+            description="该场景的灵感预设正在筹备中，可以先去音乐视效挑选舞台体验创作。"
+          >
+            <base-button size="sm" variant="secondary" @click="handleSelectTab('music-visual')">
+              回到音乐视效
             </base-button>
-            <base-button size="md" variant="secondary" @click="handleSelectFilter('all')"> 回到全部精选 </base-button>
-          </div>
+          </base-empty>
         </div>
       </div>
     </section>
-    <personal-templates v-if="showMusicSection" />
+    <personal-templates v-if="activeStudio.isReady" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { handleChoiceKeydown } from '@/utils';
-import { ArrowRight, ChevronRight, Play } from '@lucide/vue';
+import { getArtworkPosition } from '@/data/music-inspirations';
+import { ArrowRight, AudioLines, ChevronRight, Sparkles, Maximize2, Play } from '@lucide/vue';
 import PersonalTemplates from './personal-templates.vue';
-import type { GalleryFilterId, InspirationDemoItem, StudioCardItem } from '@/types';
+import type { InspirationDemoItem, StudioCardItem } from '@/types';
 
 interface Props {
   /**
@@ -161,32 +165,24 @@ interface Emits {
 const props = defineProps<Props>();
 const emits = defineEmits<Emits>();
 
-const activeFilter = ref<GalleryFilterId>('all');
+const STUDIO_SECTION_SUBTITLES: Readonly<Record<StudioCardItem['id'], string>> = {
+  'music-visual': '打造属于你的音乐视听感受，让旋律长出画面',
+  'beat-promo': '重拍卡点与大字快闪，把节奏做成高燃宣发',
+  'data-motion': '让数字流畅生长，把数据演成动态视觉叙事',
+  'screen-polish': '自动跟焦与丝滑运镜，让演示自带成片质感',
+};
 
-const filterTabs: readonly { id: GalleryFilterId; label: string }[] = [
-  { id: 'all', label: '精选' },
-  { id: 'music-visual', label: '音乐视效' },
-  { id: 'beat-promo', label: '卡点宣发' },
-  { id: 'data-motion', label: '数据动态' },
-  { id: 'screen-polish', label: '录屏成片' },
-];
+const activeTab = ref<StudioCardItem['id']>('music-visual');
+const activeStudio = computed(
+  () => props.studioCardList.find((card) => card.id === activeTab.value) ?? props.studioCardList[0]!
+);
+const activeStudioSubtitle = computed(
+  () => STUDIO_SECTION_SUBTITLES[activeStudio.value.id] ?? activeStudio.value.description
+);
+const musicDemoList = computed(() => props.inspirationList.filter((item) => item.studioId === 'music-visual'));
 
-const musicDemoList = computed(() => {
-  return props.inspirationList.filter((item) => item.studioId === 'music-visual');
-});
-
-const selectedPlannedStudio = computed(() => {
-  const filterId = activeFilter.value;
-  if (filterId === 'all' || filterId === 'music-visual') return undefined;
-  return props.studioCardList.find((item) => item.id === filterId);
-});
-
-const showMusicSection = computed(() => {
-  return activeFilter.value === 'all' || activeFilter.value === 'music-visual';
-});
-
-const handleSelectFilter = (filterId: GalleryFilterId): void => {
-  activeFilter.value = filterId;
+const handleSelectTab = (studioId: StudioCardItem['id']): void => {
+  activeTab.value = studioId;
 };
 
 const handleClickStudioCard = (card: StudioCardItem): void => {
@@ -194,7 +190,7 @@ const handleClickStudioCard = (card: StudioCardItem): void => {
     emits('enter-studio', 'music-visual');
     return;
   }
-  activeFilter.value = card.id;
+  activeTab.value = card.id;
 };
 
 const handleEnterMusicStudio = (): void => {

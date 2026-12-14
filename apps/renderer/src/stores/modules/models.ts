@@ -1,7 +1,8 @@
-import { MODEL_PROVIDER_PRESETS } from '@prismreel/shared';
 import type { ModelProfile, SaveModelProfileInput } from '@prismreel/shared';
 
-import { getElectronApi, toIpcPayload } from '@/utils';
+import { toast } from '@/composables';
+import { getElectronApi, isCreativeModelReady, toIpcPayload } from '@/utils';
+import { useSettingsStore } from './settings';
 
 /**
  * 在非 Electron 纯浏览器预览态下生成脱敏掩码（仅驻内存，严禁写入 localStorage）
@@ -32,7 +33,9 @@ const formatModelError = (error: unknown, fallback: string): string => {
  * 渲染端仅持有脱敏后的模型元数据；纯浏览器预览态仅维护会话内内存副本，绝不持久化敏感密钥。
  */
 export const useModelStore = defineStore('models', () => {
+  const settings = useSettingsStore();
   const modelList = shallowRef<ModelProfile[]>([]);
+  let loading: Promise<ModelProfile[]> | undefined;
   const activeModelId = ref<string | null>(null);
   const isLoading = ref(false);
   const isSaving = ref(false);
@@ -53,32 +56,19 @@ export const useModelStore = defineStore('models', () => {
     return defaultModel.value;
   });
 
-  const hasReadyModel = computed(() =>
-    Boolean(
-      activeModel.value &&
-      (activeModel.value.hasApiKey ||
-        MODEL_PROVIDER_PRESETS.find((preset) => preset.id === activeModel.value?.provider)?.requiresApiKey === false)
-    )
-  );
+  const hasReadyModel = computed(() => isCreativeModelReady(activeModel.value));
 
   /**
-   * 列表变更后校正当前激活模型 ID，确保始终指向有效项或默认项
+   * 列表变更后校正当前激活模型 ID，优先指向可用模型或默认项
    */
   const syncActiveModelId = (preferredId?: string | null): void => {
-    if (preferredId && modelList.value.some((item) => item.id === preferredId)) {
-      activeModelId.value = preferredId;
-      return;
-    }
-
-    if (activeModelId.value && modelList.value.some((item) => item.id === activeModelId.value)) {
-      return;
-    }
-
-    activeModelId.value = defaultModel.value?.id ?? null;
+    const current = modelList.value.find((item) => item.id === (preferredId ?? activeModelId.value));
+    const ready = [current, defaultModel.value, ...modelList.value].find(isCreativeModelReady);
+    activeModelId.value = ready?.id ?? defaultModel.value?.id ?? null;
   };
 
   /**
-   * 从主进程 SQLite 读取全部已配置的模型列表
+   * 从主进程 SQLite 读取全部已配置的模型列表，并发调用共享同一次请求。
    *
    * @param force 是否忽略已加载标记强制刷新
    */
@@ -86,9 +76,7 @@ export const useModelStore = defineStore('models', () => {
     if (isLoaded.value && !force) {
       return modelList.value;
     }
-    if (isLoading.value) {
-      return modelList.value;
-    }
+    if (loading) return loading;
 
     const modelsApi = getElectronApi()?.models;
     if (!modelsApi) {
@@ -99,18 +87,38 @@ export const useModelStore = defineStore('models', () => {
 
     isLoading.value = true;
     errorMessage.value = '';
+    loading = modelsApi
+      .list()
+      .then((list) => {
+        modelList.value = list;
+        isLoaded.value = true;
+        syncActiveModelId();
+        return list;
+      })
+      .catch((error: unknown) => {
+        errorMessage.value = formatModelError(error, '读取本地模型配置失败，请重试');
+        throw error;
+      })
+      .finally(() => {
+        loading = undefined;
+        isLoading.value = false;
+      });
+    return loading;
+  };
+
+  /**
+   * 所有进入创作的路径共用此硬门禁：无可用模型时引导至「设置 → 模型服务」。
+   */
+  const ensureCreativeModel = async (): Promise<boolean> => {
     try {
-      const list = await modelsApi.list();
-      modelList.value = list;
-      isLoaded.value = true;
-      syncActiveModelId();
-      return list;
-    } catch (error) {
-      errorMessage.value = formatModelError(error, '读取本地模型配置失败，请重试');
-      throw error;
-    } finally {
-      isLoading.value = false;
+      await loadModels();
+      if (hasReadyModel.value) return true;
+    } catch {
+      // 设置面板会展示读取失败的详细原因。
     }
+    if (!settings.isOpen) toast.warning(errorMessage.value || '开始创作前，请先配置可用的模型服务。');
+    settings.openSettings('models');
+    return false;
   };
 
   /**
@@ -252,6 +260,7 @@ export const useModelStore = defineStore('models', () => {
     isLoaded,
     errorMessage,
     loadModels,
+    ensureCreativeModel,
     saveModel,
     deleteModel,
     setDefaultModel,

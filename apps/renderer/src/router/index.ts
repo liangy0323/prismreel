@@ -1,5 +1,7 @@
 import type { RouteRecordRaw } from 'vue-router';
 
+import { useModelStore } from '@/stores/modules/models';
+
 import { createHub } from './modules/create-hub';
 import { musicEditor, musicStudio } from './modules/music-visual';
 
@@ -14,4 +16,13 @@ const routes: RouteRecordRaw[] = [createHub, musicStudio, musicEditor, { path: '
 export const router = createRouter({
   history: createMemoryHistory(),
   routes,
+});
+
+/**
+ * 在进入工坊和制作台前校验可用模型。冷启动直接命中则回退大厅，其余入口保留原页面。
+ */
+router.beforeEach(async (to, from) => {
+  if (to.name !== musicStudio.name && to.name !== musicEditor.name) return;
+  if (await useModelStore().ensureCreativeModel()) return;
+  return from.matched.length ? false : { name: createHub.name, replace: true };
 });

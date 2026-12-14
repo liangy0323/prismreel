@@ -6,6 +6,12 @@ import type { FlagshipConstructor, FlagshipSceneId } from '@/types';
 export const isFlagshipSceneId = (id?: string): id is FlagshipSceneId =>
   id === 'vinyl-turntable-3d' ||
   id === 'starry-piano-3d' ||
+  id === 'coastal-sunset' ||
+  id === 'rain-alley' ||
+  id === 'streetlamp-snow' ||
+  id === 'jellyfish-3d' ||
+  id === 'bamboo-rain' ||
+  id === 'ragdoll-piano' ||
   id === 'summer-train' ||
   id === 'prism-wave-3d' ||
   id === 'jiangnan-rain' ||
@@ -18,9 +24,21 @@ export const isFlagshipSceneId = (id?: string): id is FlagshipSceneId =>
 export const loadFlagshipRenderer = async (id: FlagshipSceneId): Promise<FlagshipConstructor> => {
   switch (id) {
     case 'vinyl-turntable-3d':
-      return (await import(/* webpackChunkName: "vinyl-turntable" */ './vinyl-turntable')).VinylTurntableSceneRenderer;
+      return (await import(/* webpackChunkName: "vinyl-turntable" */ './vinyl-turntable')).loadVinylRenderer();
     case 'starry-piano-3d':
-      return (await import(/* webpackChunkName: "starry-piano" */ './starry-piano')).StarryPianoRenderer;
+      return (await import(/* webpackChunkName: "starry-piano" */ './starry-piano')).loadStarryPianoRenderer();
+    case 'coastal-sunset':
+      return (await import('./coastal-sunset')).loadCoastRenderer();
+    case 'ragdoll-piano':
+      return (await import('./ragdoll-piano')).loadRagdollRenderer();
+    case 'rain-alley':
+      return (await import('./rain-alley')).loadRainAlleyRenderer();
+    case 'bamboo-rain':
+      return (await import(/* webpackChunkName: "bamboo-rain" */ './bamboo-rain')).loadBambooRainRenderer();
+    case 'jellyfish-3d':
+      return (await import('./jellyfish')).JellyfishRenderer;
+    case 'streetlamp-snow':
+      return (await import('./streetlamp-snow')).loadStreetlampSnowRenderer();
     case 'summer-train':
       return (await import(/* webpackChunkName: "summer-train" */ './summer-train')).loadSummerTrainRenderer();
     case 'prism-wave-3d':

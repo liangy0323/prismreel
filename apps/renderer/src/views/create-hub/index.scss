@@ -3,10 +3,10 @@
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 1380px;
+  max-width: 2080px;
   margin: 0 auto;
   padding: 10px 0 44px;
-  gap: 28px;
+  gap: 22px;
 
   /* ==================== 上半区：四席左图右文工坊横卡 ==================== */
   &__studios {
@@ -19,7 +19,7 @@
   &__gallery {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 16px;
   }
 
   &__filter-bar {
@@ -28,8 +28,6 @@
     justify-content: space-between;
     gap: 16px;
     flex-wrap: wrap;
-    padding-bottom: 4px;
-    border-bottom: 1px solid var(--border-subtle);
   }
 
   &__tabs {
@@ -37,12 +35,14 @@
     align-items: center;
     gap: 6px;
     flex-wrap: wrap;
-    padding-bottom: 10px;
   }
 
   &__tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     height: 34px;
-    padding: 0 14px;
+    padding: 0 12px;
     border-radius: var(--radius-pill);
     font-size: var(--font-size-base);
     font-weight: 500;
@@ -69,22 +69,25 @@
     }
   }
 
-  &__gallery-meta {
-    padding-bottom: 10px;
-    font-size: var(--font-size-md);
-    color: var(--text-muted);
-    white-space: nowrap;
+  &__empty-panel {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 280px;
+    border-radius: var(--radius-lg);
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-default);
   }
 
   &__section {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 12px;
   }
 
   &__section-head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 16px;
     flex-wrap: wrap;
@@ -131,8 +134,8 @@
 
   &__grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 20px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 22px 14px;
   }
 }
 
@@ -277,21 +280,14 @@
 
 /* ==================== 场景灵感大片卡片 ==================== */
 .demo-card {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   text-align: left;
   min-width: 0;
 
-  &:hover {
-    .demo-card__media {
-      border-color: var(--border-strong);
-      box-shadow: var(--shadow-card-hover);
-    }
-
-    .demo-card__img {
-      transform: scale(1.045);
-    }
-
+  &:hover,
+  &:focus-visible {
     .demo-card__overlay {
       opacity: 1;
     }
@@ -305,21 +301,16 @@
     position: relative;
     width: 100%;
     aspect-ratio: 16 / 9;
-    border-radius: 13px;
+    border-radius: var(--radius-lg);
     overflow: hidden;
-    background-color: var(--bg-stage);
-    border: 1px solid var(--border-subtle);
-    box-shadow: var(--shadow-card);
-    transition:
-      border-color var(--duration-fast) ease,
-      box-shadow var(--duration-normal) var(--ease-out);
+    background-color: var(--bg-subtle);
   }
 
   &__img {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    transition: transform 420ms var(--ease-out);
+    display: block;
   }
 
   &__overlay {
@@ -358,7 +349,7 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 11px 2px 0;
+    padding: 10px 2px 0;
   }
 
   &__title-row {
@@ -379,14 +370,17 @@
   }
 
   &__medium {
-    padding: 2px 7px;
-    border-radius: var(--radius-xs);
-    background-color: var(--bg-subtle);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     font-size: var(--font-size-sm);
-    font-weight: 500;
-    color: var(--text-secondary);
+    color: var(--text-muted);
     white-space: nowrap;
     flex-shrink: 0;
+
+    &--live {
+      color: var(--color-primary);
+    }
   }
 
   &__desc {
@@ -399,71 +393,50 @@
   }
 }
 
-/* ==================== 规划中工坊预告态 ==================== */
-.planned-preview {
-  display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
-  align-items: center;
-  gap: 28px;
-  padding: 20px;
-  border-radius: var(--radius-lg);
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-default);
-
-  &__media {
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    border-radius: var(--radius-md);
-    overflow: hidden;
-    background-color: var(--bg-subtle);
+/* 八列刚展开时，为较长的作品名留出空间。 */
+@container (max-width: 212px) {
+  .demo-card__title-row {
+    gap: 6px;
   }
 
-  &__img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
+  .demo-card__title {
+    font-size: var(--font-size-md);
   }
+}
 
-  &__body {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-    max-width: 520px;
-  }
-
-  &__badge {
-    padding: 3px 10px;
-    border-radius: var(--radius-pill);
-    background-color: var(--bg-subtle);
-    border: 1px solid var(--border-subtle);
+/* 窄卡片保留两行简介。 */
+@container (max-width: 255px) {
+  .demo-card__desc {
     font-size: var(--font-size-sm);
-    font-weight: 500;
-    color: var(--text-secondary);
-  }
-
-  &__title {
-    font-size: var(--font-size-xl);
-    font-weight: 600;
-    letter-spacing: -0.02em;
-    color: var(--text-primary);
-  }
-
-  &__desc {
-    font-size: var(--font-size-base);
-    line-height: 1.65;
-    color: var(--text-secondary);
-  }
-
-  &__actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding-top: 6px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
   }
 }
 
 /* ==================== 容器自适应断点 ==================== */
+@container (min-width: 981px) and (max-width: 1230px) {
+  .studio-card__thumb {
+    width: 82px;
+    height: 60px;
+  }
+}
+
+/* 默认 1360px 窗口显示四列，宽屏按窗口而非侧栏开合状态扩列。 */
+@media (min-width: 1600px) {
+  .create-hub__grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    column-gap: 12px;
+  }
+}
+
+@media (min-width: 1921px) {
+  .create-hub__grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+
 @container (max-width: 980px) {
   .create-hub__studios {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -474,19 +447,10 @@
   .create-hub__grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-
-  .planned-preview {
-    grid-template-columns: 1fr;
-
-    &__media {
-      max-width: 240px;
-    }
-  }
 }
 
 @container (max-width: 540px) {
-  .create-hub__studios,
-  .create-hub__grid {
+  .create-hub__studios {
     grid-template-columns: 1fr;
   }
 }
