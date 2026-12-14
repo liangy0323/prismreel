@@ -158,7 +158,7 @@
       background-color var(--duration-fast) ease,
       border-color var(--duration-fast) ease;
 
-    &:hover {
+    &:hover:not(&--active) {
       background-color: var(--bg-hover);
       border-color: var(--border-strong);
     }
@@ -204,7 +204,7 @@
       border-color var(--duration-fast) ease,
       color var(--duration-fast) ease;
 
-    &:hover {
+    &:hover:not(&--active) {
       border-color: var(--border-strong);
       color: var(--text-primary);
     }
@@ -244,7 +244,7 @@
       border-color var(--duration-fast) ease,
       transform var(--duration-fast) ease;
 
-    &:hover {
+    &:hover:not(&--active) {
       border-color: var(--border-strong);
       transform: translateY(-1px);
     }

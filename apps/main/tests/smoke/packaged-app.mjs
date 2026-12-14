@@ -45,9 +45,16 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
     }
     const dialog = document.querySelector('[role="dialog"]')?.textContent.trim().slice(0, 110);
     const director = document.querySelector('.director-sidebar__row--director:last-child')?.textContent.trim();
+    const title = document.querySelector('.project-title__name')?.textContent.trim();
+    const toasts = [...document.querySelectorAll('[role="status"], [role="alert"], .base-toast')]
+      .map((el) => el.textContent.trim())
+      .filter(Boolean)
+      .join(' | ');
     throw new Error(
       '等待工作台状态超时：' +
         label +
+        (title ? '。工程：' + title : '') +
+        (toasts ? '。提示：' + toasts.slice(0, 160) : '') +
         (dialog ? '。弹窗：' + dialog : '') +
         (director ? '。导演：' + director.slice(0, 300) : '')
     );
@@ -173,6 +180,7 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
     30000
   );
   await click('.base-dialog__close');
+  await waitFor(() => !document.querySelector('.settings-dialog')?.getClientRects().length, '关闭初始设置弹窗');
 
   await waitFor(() => {
     const cards = [...document.querySelectorAll('.demo-card__img')];
@@ -188,7 +196,11 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
 
   const projectsBefore = await api.musicVisual.listProjects();
   await clickText('.demo-card', '海边落日');
-  await getVisible('.inspiration-preview canvas');
+  await waitFor(
+    () => visible(document.querySelector('.inspiration-preview canvas')),
+    '.inspiration-preview canvas',
+    30000
+  );
   await click('[aria-label="下一个灵感"]');
   await getVisible('.inspiration-preview__director textarea');
   await clickText('[aria-label="预览画幅"] [role="radio"]', '9:16');
@@ -1405,7 +1417,12 @@ const profile = await mkdtemp(fileURLToPath(new URL('../../../../release/prismre
 const env = { ...process.env, PRISMREEL_EXPORT_DIR: profile };
 delete env.ELECTRON_RUN_AS_NODE;
 
-const args = ['--remote-debugging-port=0', '--enable-logging=stderr', '--user-data-dir=' + profile];
+const args = [
+  '--remote-debugging-port=0',
+  '--enable-logging=stderr',
+  '--disable-backgrounding-occluded-windows',
+  '--user-data-dir=' + profile,
+];
 if (process.env.PRISMREEL_SMOKE_FORCE_CPU === '1') {
   args.push('--disable-gpu', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader');
 }

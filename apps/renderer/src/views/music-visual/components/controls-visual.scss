@@ -178,7 +178,7 @@
       background-color var(--duration-fast) ease,
       border-color var(--duration-fast) ease;
 
-    &:hover {
+    &:hover:not(&--active) {
       background-color: var(--bg-hover);
       border-color: var(--border-strong);
     }

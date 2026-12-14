@@ -41,6 +41,8 @@ export const useMusicImport = (
   const audioDurationSec = ref(0);
   const hasLocalAudio = ref(false);
   const audioFailed = ref(false);
+  const isLoadingAudio = ref(false);
+  const loadingAudioName = ref('');
   let companionLrc: File | undefined;
   let currentAudioFile: File | undefined;
   let currentAudioId: string | undefined;
@@ -126,6 +128,8 @@ export const useMusicImport = (
     player.clearTrack();
     pausePlayback();
     hasLocalAudio.value = false;
+    isLoadingAudio.value = false;
+    loadingAudioName.value = '';
     currentAudioFile = undefined;
     hooks.setEmbeddedCover?.();
     currentAudioId = undefined;
@@ -153,12 +157,16 @@ export const useMusicImport = (
     // 恢复时先沿用工程记录。换歌期间保留原音轨、封面和歌词，避免自动保存写入空音轨。
     if (savedAudioId) currentAudioId = savedAudioId;
     if (savedTrim) trim.value = { ...savedTrim };
-    waveformStatus.value = '正在分析音频…';
+    isLoadingAudio.value = true;
+    loadingAudioName.value = source instanceof File ? source.name : '';
+    waveformStatus.value = source instanceof File ? '正在解析音轨与波形…' : '正在读取本地音轨…';
     let failureMessage = savedAudioId ? '无法恢复本地音频。' : '无法读取所选音频。';
 
     const load = async () => {
       const file = await source;
       if (generation !== audioGeneration) return;
+      loadingAudioName.value = file.name;
+      waveformStatus.value = '正在解析音轨与波形…';
       const bytes = await file.arrayBuffer();
       if (generation !== audioGeneration) return;
       const activate = await player.prepareAudioBytes(bytes, file.type);
@@ -166,6 +174,7 @@ export const useMusicImport = (
       let audioId = savedAudioId;
       if (!audioId && api?.musicVisual) {
         failureMessage = '无法保存所选音频，请检查本地存储空间。';
+        waveformStatus.value = '正在写入工程素材…';
         const sourcePath = api.file.getPathForFile(file);
         audioId = (
           await api.musicVisual.importAudioAsset({
@@ -186,6 +195,8 @@ export const useMusicImport = (
       audioName.value = file.name;
       audioFailed.value = false;
       hasLocalAudio.value = true;
+      isLoadingAudio.value = false;
+      loadingAudioName.value = '';
       if (!savedTrim) {
         resetTrackCover();
         if (lyricRevision === previousLyricRevision) {
@@ -248,6 +259,8 @@ export const useMusicImport = (
       if (generation !== audioGeneration) return;
       player.cancelPendingLoad();
       rejectedGeneration = generation;
+      isLoadingAudio.value = false;
+      loadingAudioName.value = '';
       audioFailed.value = !player.hasLoadedTrack;
       waveformStatus.value = player.hasLoadedTrack && !waveformPeaks.value.length ? '离线波形分析不可用' : '';
       toast.error(failureMessage);
@@ -353,6 +366,8 @@ export const useMusicImport = (
     audioDurationSec,
     hasLocalAudio,
     audioFailed,
+    isLoadingAudio,
+    loadingAudioName,
     waveformPeaks,
     waveformStatus,
     lyrics,

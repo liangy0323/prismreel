@@ -23,9 +23,16 @@
     <!-- Tab 1：AI 导演 -->
     <template v-if="props.activeTab === 'director'">
       <div class="director-sidebar__audio-strip">
-        <div class="director-sidebar__audio-card">
+        <div
+          class="director-sidebar__audio-card"
+          :class="{ 'director-sidebar__audio-card--loading': props.isLoadingAudio }"
+          :aria-busy="props.isLoadingAudio || undefined"
+        >
+          <span v-if="props.isLoadingAudio" class="director-sidebar__audio-icon" aria-hidden="true">
+            <base-loading :size="15" />
+          </span>
           <img
-            v-if="coverPreview"
+            v-else-if="coverPreview"
             :src="coverPreview"
             class="director-sidebar__audio-cover"
             alt="音频内嵌封面"
@@ -36,10 +43,15 @@
           </span>
           <div class="director-sidebar__audio-meta">
             <span class="director-sidebar__audio-title" :title="props.audioTitle">{{ props.audioTitle }}</span>
-            <span class="director-sidebar__audio-sub u-tabular">{{ props.audioSubtitle }}</span>
+            <span
+              class="director-sidebar__audio-sub u-tabular"
+              :class="{ 'director-sidebar__audio-sub--loading': props.isLoadingAudio }"
+            >
+              {{ props.audioSubtitle }}
+            </span>
           </div>
           <base-button
-            v-if="coverPreview && props.embeddedCover"
+            v-if="!props.isLoadingAudio && coverPreview && props.embeddedCover"
             variant="ghost"
             size="xs"
             :disabled="props.isGenerating"
@@ -48,6 +60,7 @@
             封面作背景
           </base-button>
           <base-button variant="secondary" size="xs" @click="emits('pick-audio')">更换音频</base-button>
+          <span v-if="props.isLoadingAudio" class="director-sidebar__audio-progress" aria-hidden="true" />
         </div>
 
         <div class="director-sidebar__session-bar">
@@ -288,6 +301,11 @@ interface Props {
    * 绑定音频规格副标
    */
   audioSubtitle: string;
+
+  /**
+   * 是否正在解析或写入新选择的本地音频
+   */
+  isLoadingAudio?: boolean;
 
   /**
    * 本地音频附带的封面，用户选用时才写入工程图片库

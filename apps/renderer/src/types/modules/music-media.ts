@@ -235,6 +235,14 @@ export interface MusicImportController {
    */
   audioFailed: Ref<boolean>;
   /**
+   * 是否正在读取、解码或入库本地音频
+   */
+  isLoadingAudio: Ref<boolean>;
+  /**
+   * 当前正在解析的新音频文件名，解析完成后清空
+   */
+  loadingAudioName: Ref<string>;
+  /**
    * 时间轴绘制所需的波形峰值
    */
   waveformPeaks: Ref<number[]>;

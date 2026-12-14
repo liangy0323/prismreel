@@ -37,8 +37,9 @@
           type="button"
           class="stage-timeline__play-btn"
           :class="{ 'stage-timeline__play-btn--playing': props.isPlaying }"
-          :title="props.isPlaying ? '暂停预览（Space）' : '播放预览（Space）'"
-          :aria-label="props.isPlaying ? '暂停预览' : '播放预览'"
+          :disabled="props.isLoading"
+          :title="props.isLoading ? '正在解析音轨…' : props.isPlaying ? '暂停预览（Space）' : '播放预览（Space）'"
+          :aria-label="props.isLoading ? '正在解析音轨' : props.isPlaying ? '暂停预览' : '播放预览'"
           :aria-pressed="props.isPlaying"
           @click="emits('toggle-play')"
         >
@@ -75,8 +76,11 @@
           <base-icon icon="Music" :size="12" aria-hidden="true" />
           <span>{{ props.audioName }}</span>
         </span>
-        <span class="stage-timeline__meta-pill u-tabular" :class="{ 'stage-timeline__meta-pill--accent': isTrimmed }">
-          {{ trimBadgeLabel }}
+        <span
+          class="stage-timeline__meta-pill u-tabular"
+          :class="{ 'stage-timeline__meta-pill--accent': isTrimmed || props.isLoading }"
+        >
+          {{ props.isLoading ? '解析中…' : trimBadgeLabel }}
         </span>
       </div>
     </div>
@@ -85,10 +89,12 @@
     <div
       ref="trackBoxRef"
       class="stage-timeline__wave-track"
+      :class="{ 'stage-timeline__wave-track--loading': props.isLoading }"
       role="slider"
       @keydown.space.stop.prevent="emits('toggle-play')"
       tabindex="0"
       aria-label="音频波形时间轴"
+      :aria-busy="props.isLoading || undefined"
       :aria-valuemin="0"
       :aria-valuemax="Math.round(safeDuration)"
       :aria-valuenow="Math.round(props.currentTimeSec)"
@@ -98,18 +104,31 @@
       @pointercancel="handlePointerUp"
     >
       <canvas ref="waveCanvasRef" class="stage-timeline__canvas" />
-      <span v-if="props.waveformStatus" class="stage-timeline__wave-status" role="status">{{
+      <transition name="stage-timeline-fade">
+        <div v-if="props.isLoading" class="stage-timeline__wave-loading" role="status" aria-live="polite">
+          <div class="stage-timeline__wave-loading-pill">
+            <base-loading :size="14" />
+            <span>{{ props.waveformStatus || '正在解析音轨与波形…' }}</span>
+          </div>
+        </div>
+      </transition>
+      <span v-if="!props.isLoading && props.waveformStatus" class="stage-timeline__wave-status" role="status">{{
         props.waveformStatus
       }}</span>
 
       <div
-        v-if="isTrimmed"
+        v-if="!props.isLoading && isTrimmed"
         class="stage-timeline__trim-bounds"
         :style="{ left: `${trimStartPct}%`, width: `${Math.max(1, trimEndPct - trimStartPct)}%` }"
         aria-hidden="true"
       />
 
-      <div class="stage-timeline__playhead" :style="{ left: `${playheadPct}%` }" aria-hidden="true" />
+      <div
+        v-if="!props.isLoading"
+        class="stage-timeline__playhead"
+        :style="{ left: `${playheadPct}%` }"
+        aria-hidden="true"
+      />
     </div>
   </div>
 </template>
@@ -163,6 +182,11 @@ interface Props {
    * 波形分析及显示状态
    */
   waveformStatus: string;
+
+  /**
+   * 是否正在解码或写入新选择的音频
+   */
+  isLoading?: boolean;
 
   /**
    * 是否展示整曲情绪分镜带
@@ -285,7 +309,7 @@ const drawWaveform = (): void => {
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, logicalW, logicalH);
-  if (!peaks.length && props.waveformStatus) {
+  if (!peaks.length && props.waveformStatus && !props.isLoading) {
     ctx.restore();
     return;
   }
@@ -336,6 +360,7 @@ const seekFromPointer = (clientX: number): void => {
 };
 
 const handlePointerDown = (event: PointerEvent): void => {
+  if (props.isLoading) return;
   const box = trackBoxRef.value;
   if (!box) return;
   isScrubbing = true;
@@ -360,6 +385,7 @@ watch(
   () => [
     props.waveformPeaks,
     props.waveformStatus,
+    props.isLoading,
     props.currentTimeSec,
     props.trim.startSec,
     props.trim.endSec,

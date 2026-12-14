@@ -56,7 +56,7 @@
       border-color var(--duration-fast) ease,
       color var(--duration-fast) ease;
 
-    &:hover {
+    &:hover:not(&--active) {
       background-color: var(--bg-hover);
       color: var(--text-primary);
     }
@@ -149,6 +149,12 @@
 
     &:active {
       transform: scale(0.94);
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      transform: none;
     }
 
     &--playing {
@@ -256,6 +262,16 @@
     cursor: pointer;
     user-select: none;
     touch-action: none;
+    transition: border-color var(--duration-fast) ease;
+
+    &--loading {
+      cursor: progress;
+      border-color: var(--color-primary-border);
+
+      .stage-timeline__canvas {
+        opacity: 0.24;
+      }
+    }
   }
 
   &__canvas {
@@ -263,6 +279,47 @@
     width: 100%;
     height: 100%;
     pointer-events: none;
+    transition: opacity var(--duration-normal) ease;
+  }
+
+  &__wave-loading {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    pointer-events: none;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      width: 45%;
+      background: linear-gradient(
+        90deg,
+        transparent,
+        color-mix(in srgb, var(--color-primary) 13%, transparent),
+        transparent
+      );
+      animation: stage-timeline-sweep 1.25s ease-in-out infinite;
+    }
+  }
+
+  &__wave-loading-pill {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 12px;
+    border-radius: var(--radius-pill);
+    background-color: var(--bg-surface-elevated);
+    border: 1px solid var(--border-default);
+    box-shadow: var(--shadow-card);
+    color: var(--text-primary);
+    font-size: var(--font-size-sm);
+    font-weight: 500;
   }
 
   &__wave-status {
@@ -305,5 +362,31 @@
       background-color: var(--color-primary);
       transform: translate(-50%, -25%);
     }
+  }
+}
+
+.stage-timeline-fade-enter-active,
+.stage-timeline-fade-leave-active {
+  transition: opacity var(--duration-normal) ease;
+}
+
+.stage-timeline-fade-enter-from,
+.stage-timeline-fade-leave-to {
+  opacity: 0;
+}
+
+@keyframes stage-timeline-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(320%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-timeline__wave-loading::before {
+    animation: none;
   }
 }

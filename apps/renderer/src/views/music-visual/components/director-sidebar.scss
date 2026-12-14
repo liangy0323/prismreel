@@ -66,6 +66,8 @@
   }
 
   &__audio-card {
+    position: relative;
+    overflow: hidden;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -73,6 +75,32 @@
     border-radius: var(--radius-md);
     background-color: var(--bg-subtle);
     border: 1px solid var(--border-subtle);
+    transition: border-color var(--duration-fast) ease;
+
+    &--loading {
+      border-color: var(--color-primary-border);
+    }
+  }
+
+  &__audio-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background-color: color-mix(in srgb, var(--color-primary) 16%, transparent);
+    overflow: hidden;
+    pointer-events: none;
+
+    &::after {
+      content: '';
+      display: block;
+      width: 42%;
+      height: 100%;
+      border-radius: var(--radius-pill);
+      background-color: var(--color-primary);
+      animation: director-audio-sweep 1.05s ease-in-out infinite alternate;
+    }
   }
 
   &__audio-cover {
@@ -118,6 +146,10 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+
+    &--loading {
+      color: var(--color-primary);
+    }
   }
 
   &__scroll {
@@ -288,5 +320,21 @@
   summary {
     cursor: pointer;
     color: var(--text-secondary);
+  }
+}
+
+@keyframes director-audio-sweep {
+  from {
+    transform: translateX(-20%);
+  }
+
+  to {
+    transform: translateX(158%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .director-sidebar__audio-progress::after {
+    animation: none;
   }
 }

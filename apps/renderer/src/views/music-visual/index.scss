@@ -202,4 +202,44 @@
     height: 100%;
     pointer-events: none;
   }
+
+  &__audio-loading {
+    position: absolute;
+    left: 50%;
+    bottom: 16px;
+    z-index: 4;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100% - 32px);
+    padding: 7px 14px;
+    border-radius: var(--radius-pill);
+    background-color: rgba(16, 18, 22, 0.86);
+    border: 1px solid var(--stage-edge);
+    box-shadow: var(--shadow-card);
+    color: #f4f6fa;
+    font-size: var(--font-size-sm);
+    font-weight: 500;
+    pointer-events: none;
+  }
+
+  &__audio-loading-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.stage-loading-fade-enter-active,
+.stage-loading-fade-leave-active {
+  transition:
+    opacity var(--duration-normal) ease,
+    transform var(--duration-normal) var(--ease-out);
+}
+
+.stage-loading-fade-enter-from,
+.stage-loading-fade-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 6px);
 }

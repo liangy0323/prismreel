@@ -24,8 +24,9 @@
       :session="props.session"
       :active-tab="activePanelTab"
       :active-control-section="activeControlSection"
-      :audio-title="audioName"
+      :audio-title="displayAudioName"
       :audio-subtitle="audioSubtitle"
+      :is-loading-audio="isLoadingAudio"
       :embedded-cover="embeddedCover"
       :messages="messages"
       :active-version-id="activeVersionId"
@@ -237,6 +238,17 @@
             "
           />
           <safe-area-overlay v-else :preset="stageParams.safeAreaPreset" />
+          <transition name="stage-loading-fade">
+            <div
+              v-if="showPreview && isLoadingAudio"
+              class="project-editor__audio-loading"
+              role="status"
+              aria-live="polite"
+            >
+              <base-loading :size="14" />
+              <span class="project-editor__audio-loading-text">{{ stageAudioLoadingLabel }}</span>
+            </div>
+          </transition>
         </div>
       </div>
 
@@ -244,9 +256,10 @@
       <stage-timeline
         :is-playing="isPlaying"
         :is-muted="isMuted"
+        :is-loading="isLoadingAudio"
         :current-time-sec="currentTimeSec"
         :duration-sec="audioDurationSec"
-        :audio-name="audioName"
+        :audio-name="displayAudioName"
         :effective-rate="
           hasLocalAudio ? resolveEffectivePlaybackRate(stageParams.audioFxPreset, stageParams.playbackRate) : 1
         "
@@ -374,6 +387,8 @@ const {
   audioDurationSec,
   hasLocalAudio,
   audioFailed,
+  isLoadingAudio,
+  loadingAudioName,
   waveformPeaks,
   waveformStatus,
   lyrics,
@@ -457,7 +472,15 @@ const stageFrameRatioClass = computed(() => {
   return 'project-editor__stage-frame--landscape';
 });
 
+const displayAudioName = computed(() => (isLoadingAudio.value && loadingAudioName.value) || audioName.value);
+
+const stageAudioLoadingLabel = computed(() => {
+  const status = waveformStatus.value || '正在解析音轨与波形…';
+  return loadingAudioName.value ? `${status.replace(/…$/, '')}「${loadingAudioName.value}」…` : status;
+});
+
 const audioSubtitle = computed(() => {
+  if (isLoadingAudio.value) return waveformStatus.value || '正在解析音轨与波形…';
   if (audioFailed.value) return '无法解码此音频';
   if (!hasLocalAudio.value) return '未导入音频';
   if (!audioDurationSec.value) return '正在读取音轨…';
@@ -728,7 +751,8 @@ const showPreview = computed(() => hasVisual.value && engine.renderedFrame.value
 const stageLoadingLabel = computed(() => {
   if (engine.renderError.value) return '';
   if (hasVisual.value) return '正在加载舞台…';
-  return isGenerating.value ? generatingTitle.value : '';
+  if (isGenerating.value) return generatingTitle.value;
+  return isLoadingAudio.value ? waveformStatus.value || '正在解析音轨与波形…' : '';
 });
 let attachmentRevision = 0;
 const handleDirectorSubmit = (payload: ComposerSubmitPayload): void => {
