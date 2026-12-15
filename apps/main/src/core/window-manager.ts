@@ -111,7 +111,13 @@ export const createMainWindow = (): BrowserWindow => {
     }
   }
 
-  // 工作台的 Preload 仅服务当前窗口，拦截网页发起的新窗口与离开工作台的导航。
+  // 工作台的 Preload 仅服务当前窗口，拦截网页发起的新窗口、离开工作台的导航与非白名单设备权限。
+  win.webContents.session.setPermissionRequestHandler((_webContents, permission, callback) => {
+    callback(permission === 'clipboard-sanitized-write');
+  });
+  win.webContents.session.setPermissionCheckHandler((_webContents, permission) => {
+    return permission === 'clipboard-sanitized-write';
+  });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (event) => {
     if (!isTrustedRendererUrl(event.url)) event.preventDefault();

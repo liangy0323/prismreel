@@ -123,16 +123,20 @@ const handleOpenSession = async (id: string) => {
     await router.push({ name: 'music-editor', params: { sessionId: id } });
 };
 const handleRemoveProject = async (id: string) => {
+  const hasPendingExports = exportTasks.hasPendingTasksForProject(id);
   if (
     !(await confirmDialog({
       title: '删除本地作品',
-      message: '工程、对话记录及该工程的素材将一并删除。',
+      message: hasPendingExports
+        ? '该作品仍有正在进行的导出任务，删除将同时取消导出，并一并清除工程、对话记录与素材。'
+        : '工程、对话记录及该工程的素材将一并删除。',
       type: 'danger',
       confirmText: '删除',
     }))
   )
     return;
   try {
+    await exportTasks.cancelTasksForProject(id);
     await projects.remove(id);
     if (route.params.sessionId === id) handleEnterHub();
   } catch (error) {

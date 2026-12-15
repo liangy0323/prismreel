@@ -61,20 +61,32 @@ function parseReleaseHighlights(rawHighlights) {
     .slice(0, 12);
 }
 
+const WORKSPACE_PACKAGE_FILES = [
+  'package.json',
+  'apps/main/package.json',
+  'apps/renderer/package.json',
+  'packages/preload/package.json',
+  'packages/shared/package.json',
+];
+
 /**
- * 校验发版标签与根目录、主进程版本号一致性，并将解析结果输出到 GitHub Actions `GITHUB_OUTPUT`。
+ * 校验发版标签与全仓 5 个工作区 package.json 版本号一致性，并将解析结果输出到 GitHub Actions `GITHUB_OUTPUT`。
  */
 function verifyReleaseMetadata() {
-  const rootPkg = JSON.parse(readFileSync(resolve('package.json'), 'utf8'));
-  const mainPkg = JSON.parse(readFileSync(resolve('apps/main/package.json'), 'utf8'));
+  const pkgVersions = WORKSPACE_PACKAGE_FILES.map((filePath) => {
+    const parsed = JSON.parse(readFileSync(resolve(filePath), 'utf8'));
+    return { filePath, version: String(parsed.version ?? '').trim() };
+  });
 
-  if (rootPkg.version !== mainPkg.version) {
-    throw new Error(`版本号不一致：package.json (${rootPkg.version}) != apps/main/package.json (${mainPkg.version})`);
-  }
-
-  const pkgVersion = String(rootPkg.version ?? '').trim();
+  const pkgVersion = pkgVersions[0]?.version ?? '';
   if (!pkgVersion) {
     throw new Error('package.json 缺少有效的 version 字段。');
+  }
+
+  const mismatched = pkgVersions.filter((entry) => entry.version !== pkgVersion);
+  if (mismatched.length > 0) {
+    const detail = mismatched.map((entry) => `${entry.filePath} (${entry.version || '空'})`).join('、');
+    throw new Error(`版本号不一致：package.json (${pkgVersion}) != ${detail}`);
   }
 
   const eventName = process.env.EVENT_NAME ?? '';

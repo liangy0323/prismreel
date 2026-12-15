@@ -253,6 +253,8 @@ export const createUpdateManager = (deps: UpdateManagerDeps): UpdateManager => {
   let latestManifest: UpdateManifest | null = null;
   let readyPackage: ReadyLocalPackageRecord | null = null;
   let inFlightCheckPromise: Promise<UpdateStateSnapshot> | null = null;
+  let inFlightDownloadPromise: Promise<UpdateStateSnapshot> | null = null;
+  let inFlightInstallPromise: Promise<UpdateInstallResult> | null = null;
   let activeDownloadAbort: AbortController | null = null;
   let startupTimer: ReturnType<typeof setTimeout> | null = null;
   let cachedPrereleaseApiEtag = '';
@@ -804,6 +806,18 @@ export const createUpdateManager = (deps: UpdateManagerDeps): UpdateManager => {
       });
     };
 
+    const rawContentLen = Number(response.getHeader('content-length') ?? '');
+    if (
+      expectedTotalBytes > 0 &&
+      Number.isFinite(rawContentLen) &&
+      rawContentLen > 0 &&
+      initialBytes + rawContentLen > expectedTotalBytes
+    ) {
+      await reader.cancel().catch(() => undefined);
+      writer.destroy();
+      throw new Error('下载响应声明体积超出更新清单预期，已中止写入。');
+    }
+
     emitProgress(true);
 
     try {
@@ -816,6 +830,9 @@ export const createUpdateManager = (deps: UpdateManagerDeps): UpdateManager => {
           break;
         }
         if (value && value.byteLength > 0) {
+          if (expectedTotalBytes > 0 && transferredBytes + value.byteLength > expectedTotalBytes) {
+            throw new Error('下载体积超出更新清单声明大小，已中止写入。');
+          }
           await writeChunk(value);
           transferredBytes += value.byteLength;
           emitProgress(false);
@@ -834,32 +851,10 @@ export const createUpdateManager = (deps: UpdateManagerDeps): UpdateManager => {
     }
   };
 
-  /**
-   * 下载当前匹配平台的安装包，支持断点续传、磁盘空间预检与全量 SHA-256 核验
-   */
-  const downloadUpdate = async (): Promise<UpdateStateSnapshot> => {
-    if (snapshot.status === 'downloading' || snapshot.status === 'verifying' || snapshot.status === 'installing') {
-      return cloneSnapshot();
-    }
-
-    const release = snapshot.release;
-    const asset = release?.matchedAsset;
-    if (!release || !asset) {
-      return commitState({
-        status: 'error',
-        errorCode: 'ASSET_NOT_FOUND',
-        message: '当前平台暂无可自动下载的安装包，请前往 GitHub Releases 页面手动下载。',
-      });
-    }
-
-    if (!isSafeAssetFileName(asset.fileName)) {
-      return commitState({
-        status: 'error',
-        errorCode: 'MANIFEST_INVALID',
-        message: '更新包文件名未通过安全校验，已中止下载。',
-      });
-    }
-
+  const runDownloadUpdate = async (
+    release: NonNullable<UpdateStateSnapshot['release']>,
+    asset: NonNullable<NonNullable<UpdateStateSnapshot['release']>['matchedAsset']>
+  ): Promise<UpdateStateSnapshot> => {
     // 若本地缓存已存在且哈希完整一致，直接复用避免重复拉取上百 MB 文件。
     const reused = await tryReuseVerifiedCache(release.version, asset);
     if (reused) {
@@ -916,11 +911,11 @@ export const createUpdateManager = (deps: UpdateManagerDeps): UpdateManager => {
       let existingPartSize = 0;
       if (existsSync(partPath)) {
         const info = await stat(partPath).catch(() => null);
-        if (info && info.isFile() && info.size > 0 && info.size < asset.size) {
+        if (info && info.isFile() && info.size > 0 && info.size <= asset.size) {
           existingPartSize = info.size;
-        } else if (info && info.size >= asset.size) {
-          // 若此前恰好下载完但尚未改名，先尝试直接校验。
-          existingPartSize = info.size;
+        } else if (info && info.size > asset.size) {
+          // 超过预期体积的残片必然已损坏，清理后重新拉取。
+          await rm(partPath, { force: true }).catch(() => undefined);
         }
       }
 
@@ -1033,6 +1028,46 @@ export const createUpdateManager = (deps: UpdateManagerDeps): UpdateManager => {
   };
 
   /**
+   * 下载当前匹配平台的安装包（入口单飞锁保护，避免并发写同一 .part 分片）
+   */
+  const downloadUpdate = async (): Promise<UpdateStateSnapshot> => {
+    if (inFlightDownloadPromise) {
+      return inFlightDownloadPromise;
+    }
+    if (
+      inFlightInstallPromise ||
+      snapshot.status === 'downloading' ||
+      snapshot.status === 'verifying' ||
+      snapshot.status === 'installing'
+    ) {
+      return cloneSnapshot();
+    }
+
+    const release = snapshot.release;
+    const asset = release?.matchedAsset;
+    if (!release || !asset) {
+      return commitState({
+        status: 'error',
+        errorCode: 'ASSET_NOT_FOUND',
+        message: '当前平台暂无可自动下载的安装包，请前往 GitHub Releases 页面手动下载。',
+      });
+    }
+
+    if (!isSafeAssetFileName(asset.fileName)) {
+      return commitState({
+        status: 'error',
+        errorCode: 'MANIFEST_INVALID',
+        message: '更新包文件名未通过安全校验，已中止下载。',
+      });
+    }
+
+    inFlightDownloadPromise = runDownloadUpdate(release, asset).finally(() => {
+      inFlightDownloadPromise = null;
+    });
+    return inFlightDownloadPromise;
+  };
+
+  /**
    * 取消当前正在进行的下载任务
    */
   const cancelDownload = (): UpdateStateSnapshot => {
@@ -1051,10 +1086,89 @@ export const createUpdateManager = (deps: UpdateManagerDeps): UpdateManager => {
     return cloneSnapshot();
   };
 
+  const runInstallUpdate = async (targetPackage: ReadyLocalPackageRecord): Promise<UpdateInstallResult> => {
+    // 安装执行前再次校验一次本地文件完整性，防御落盘后被外部进程修改。
+    const recheckedSha256 = await computeFileSha256(targetPackage.filePath).catch(() => null);
+    if (!recheckedSha256 || recheckedSha256 !== targetPackage.sha256) {
+      if (!targetPackage.isManual) {
+        await rm(targetPackage.filePath, { force: true }).catch(() => undefined);
+      }
+      readyPackage = null;
+      commitState({
+        status: 'error',
+        downloadedFileName: null,
+        downloadedSha256: null,
+        isLocalManualPackage: false,
+        errorCode: 'CHECKSUM_MISMATCH',
+        message: '安装前二次校验失败，本地安装包已被修改或损坏，已安全中止安装。',
+      });
+      return {
+        ok: false,
+        mode: 'blocked',
+        code: 'CHECKSUM_MISMATCH',
+        message: '安装前二次校验失败，已安全中止安装。',
+      };
+    }
+
+    commitState({
+      status: 'installing',
+      errorCode: null,
+      message: '正在准备启动本地安装引导…',
+    });
+
+    try {
+      const result = await deps.launchLocalPackage(targetPackage);
+      if (!result.ok) {
+        commitState({
+          status: 'ready',
+          errorCode: result.code ?? 'INSTALL_FAILED',
+          message: result.message,
+        });
+        return result;
+      }
+
+      commitState({
+        status: result.mode === 'launched-installer' ? 'installing' : 'ready',
+        errorCode: null,
+        message: result.message,
+      });
+      return result;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : '唤起本地安装程序失败。';
+      commitState({
+        status: 'ready',
+        errorCode: 'INSTALL_FAILED',
+        message: detail,
+      });
+      return {
+        ok: false,
+        mode: 'blocked',
+        code: 'INSTALL_FAILED',
+        message: detail,
+      };
+    }
+  };
+
   /**
-   * 按当前运行形态执行已通过校验的本地安装包安装引导（先拦截开发态与活跃视频导出任务）
+   * 按当前运行形态执行已通过校验的本地安装包安装引导（带入口单飞锁，先拦截开发态与活跃视频导出任务）
    */
   const installUpdate = async (): Promise<UpdateInstallResult> => {
+    if (inFlightInstallPromise) {
+      return {
+        ok: false,
+        mode: 'blocked',
+        code: 'INSTALL_FAILED',
+        message: '正在执行本地安装引导，请勿重复操作。',
+      };
+    }
+    if (inFlightDownloadPromise) {
+      return {
+        ok: false,
+        mode: 'blocked',
+        code: 'INSTALL_FAILED',
+        message: '更新包正在下载或校验中，请等待完成后再安装。',
+      };
+    }
     if (!readyPackage || !existsSync(readyPackage.filePath)) {
       readyPackage = null;
       commitState({
@@ -1091,66 +1205,11 @@ export const createUpdateManager = (deps: UpdateManagerDeps): UpdateManager => {
       };
     }
 
-    // 安装执行前再次校验一次本地文件完整性，防御落盘后被外部进程修改。
-    const recheckedSha256 = await computeFileSha256(readyPackage.filePath).catch(() => null);
-    if (!recheckedSha256 || recheckedSha256 !== readyPackage.sha256) {
-      if (!readyPackage.isManual) {
-        await rm(readyPackage.filePath, { force: true }).catch(() => undefined);
-      }
-      readyPackage = null;
-      commitState({
-        status: 'error',
-        downloadedFileName: null,
-        downloadedSha256: null,
-        isLocalManualPackage: false,
-        errorCode: 'CHECKSUM_MISMATCH',
-        message: '安装前二次校验失败，本地安装包已被修改或损坏，已安全中止安装。',
-      });
-      return {
-        ok: false,
-        mode: 'blocked',
-        code: 'CHECKSUM_MISMATCH',
-        message: '安装前二次校验失败，已安全中止安装。',
-      };
-    }
-
-    commitState({
-      status: 'installing',
-      errorCode: null,
-      message: '正在准备启动本地安装引导…',
+    const targetPackage = readyPackage;
+    inFlightInstallPromise = runInstallUpdate(targetPackage).finally(() => {
+      inFlightInstallPromise = null;
     });
-
-    try {
-      const result = await deps.launchLocalPackage(readyPackage);
-      if (!result.ok) {
-        commitState({
-          status: 'ready',
-          errorCode: result.code ?? 'INSTALL_FAILED',
-          message: result.message,
-        });
-        return result;
-      }
-
-      commitState({
-        status: result.mode === 'launched-installer' ? 'installing' : 'ready',
-        errorCode: null,
-        message: result.message,
-      });
-      return result;
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : '唤起本地安装程序失败。';
-      commitState({
-        status: 'ready',
-        errorCode: 'INSTALL_FAILED',
-        message: detail,
-      });
-      return {
-        ok: false,
-        mode: 'blocked',
-        code: 'INSTALL_FAILED',
-        message: detail,
-      };
-    }
+    return inFlightInstallPromise;
   };
 
   /**
@@ -1384,6 +1443,11 @@ export const createUpdateManager = (deps: UpdateManagerDeps): UpdateManager => {
       message: `本地安装包 ${fileName} 已通过 SHA-256 校验，可安全引导安装。`,
     });
 
+    const verifiedMessage =
+      expectedSource === 'checksum-file'
+        ? '校验通过（与同目录 SHA256SUMS.txt 一致，请确认校验文件来源可信），可点击「安装更新」开始本地引导安装。'
+        : '校验通过（SHA-256 核验一致），可点击「安装更新」开始本地引导安装。';
+
     return {
       canceled: false,
       fileName,
@@ -1393,7 +1457,7 @@ export const createUpdateManager = (deps: UpdateManagerDeps): UpdateManager => {
       expectedSource,
       matched: true,
       readyForInstall: true,
-      message: `校验通过（SHA-256 与官方一致），可点击「安装更新」开始本地引导安装。`,
+      message: verifiedMessage,
     };
   };
 

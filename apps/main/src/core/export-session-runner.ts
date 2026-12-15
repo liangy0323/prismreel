@@ -450,6 +450,7 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
           await audioWrite?.catch(() => undefined);
           await cleanupTaskTempFiles(session.tempAudioPath, session.tempVideoPath, session.tempOutputPath);
         })().finally(() => {
+          safePostPortMessage(session.port, { type: 'canceled' });
           try {
             session.port?.close();
           } finally {
@@ -624,6 +625,7 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
           return;
         }
         session.phase = 'committing';
+        safePostPortMessage(session.port, { type: 'committing' });
         retiring = (async () => {
           try {
             await cleanupTaskTempFiles(session.tempAudioPath, session.tempVideoPath);

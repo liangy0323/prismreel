@@ -193,7 +193,10 @@ describe('主进程导出会话生命周期与安全回归（export-session-runn
 
       assert.equal(await readFile(targetMp4, 'utf8'), 'NEW-ENCODED-MP4-DATA');
       assert.equal(existsSync(tempOutPath), false, '成功替换后不应残留 .tmp.mp4 文件');
-      const doneMsg = mockPort.sent.find((item) => item.type === 'done');
+      const committingIdx = mockPort.sent.findIndex((item) => item.type === 'committing');
+      const doneIdx = mockPort.sent.findIndex((item) => item.type === 'done');
+      assert.ok(committingIdx >= 0 && doneIdx > committingIdx, '进入原子替换前应先下发 committing 再下发 done');
+      const doneMsg = mockPort.sent[doneIdx];
       assert.ok(doneMsg, '应向渲染端发送 done 消息');
       assert.equal(doneMsg.outputPath, targetMp4);
       assert.equal(doneMsg.fileSizeBytes, 'NEW-ENCODED-MP4-DATA'.length);
@@ -598,6 +601,11 @@ describe('导出帧协议边界', () => {
         mockPort.sent.some((msg) => msg.type === 'done'),
         false,
         '校验期间取消绝不能发送 done'
+      );
+      assert.equal(
+        mockPort.sent.some((msg) => msg.type === 'canceled'),
+        true,
+        '校验期间取消应向渲染端显式下发 canceled 终态'
       );
       assert.equal(mockWin.listeners.size, 0);
     } finally {

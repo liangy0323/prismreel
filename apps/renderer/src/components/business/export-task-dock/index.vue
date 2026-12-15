@@ -63,10 +63,12 @@
                       variant="ghost"
                       size="xs"
                       class="export-task-dock__cancel-btn"
-                      :disabled="Boolean(cancelingMap[task.id])"
+                      :disabled="Boolean(cancelingMap[task.id]) || task.progress?.phase === 'committing'"
                       @click="handleCancelTask(task.id)"
                     >
-                      {{ cancelingMap[task.id] ? '取消中…' : '取消' }}
+                      {{
+                        task.progress?.phase === 'committing' ? '写入中…' : cancelingMap[task.id] ? '取消中…' : '取消'
+                      }}
                     </base-button>
 
                     <base-button
@@ -330,6 +332,7 @@ const resolveQueuePosition = (taskId: string): number => {
 const resolveActiveDetail = (task: ExportTaskItem): string => {
   const progress = task.progress;
   if (!progress || progress.phase === 'preparing-audio') return '正在准备场景与离线混流音频…';
+  if (progress.phase === 'committing') return '正在写入最终成片文件…';
   if (progress.phase === 'finalizing') return '正在封装 MP4 与写入快启索引…';
   const speedText = progress.fpsAchieved > 0 ? ` · ${progress.fpsAchieved.toFixed(1)} fps` : '';
   return `${progress.encodedFrames} / ${progress.totalFrames} 帧${speedText}`;

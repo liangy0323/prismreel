@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, rs } from '@rstest/core';
+import { IPC_CHANNELS, PORT_BRIDGE_TAG } from '@prismreel/shared';
+import type { ExportMainMessage, ExportRendererMessage } from '@prismreel/shared';
 import { createPinia, setActivePinia } from 'pinia';
 
-import { ExportCanceledError } from '../../src/engine/export/mp4-session';
+import { ExportCanceledError, runMp4Export } from '../../src/engine/export/mp4-session';
 import { MAX_PENDING_EXPORT_TASKS, useExportTasksStore } from '../../src/stores';
 import type { ExportProgressSnapshot, ExportRunResult, ExportTaskHandle, ExportTaskMeta } from '../../src/types';
 
@@ -192,5 +194,125 @@ describe('全局后台导出队列 Store（useExportTasksStore）', () => {
     store.clearFinished();
     expect(store.hasTasks).toBe(false);
     expect(store.isPanelOpen).toBe(false);
+  });
+
+  it('删除作品前可按 projectId 取消该工程全部排队与导出中任务，不影响其他工程', async () => {
+    const store = useExportTasksStore();
+    const p1Active = createDeferredTask();
+    const p2Queued = createDeferredTask();
+    const p1Queued = createDeferredTask();
+
+    store.enqueueTask({ ...createMeta(1), projectId: 'proj-A' }, p1Active.factory);
+    store.enqueueTask({ ...createMeta(2), projectId: 'proj-B' }, p2Queued.factory);
+    store.enqueueTask({ ...createMeta(3), projectId: 'proj-A' }, p1Queued.factory);
+
+    expect(store.hasPendingTasksForProject('proj-A')).toBe(true);
+    expect(store.hasPendingTasksForProject('proj-B')).toBe(true);
+    expect(store.hasPendingTasksForProject('proj-C')).toBe(false);
+
+    await store.cancelTasksForProject('proj-A');
+    await flushMicrotasks();
+
+    expect(p1Active.canceled).toBe(true);
+    expect(p1Queued.started).toBe(false);
+    expect(store.hasPendingTasksForProject('proj-A')).toBe(false);
+    expect(p2Queued.started).toBe(true);
+    expect(store.activeTask?.projectId).toBe('proj-B');
+  });
+});
+
+describe('MP4 导出会话终态协议（runMp4Export）', () => {
+  afterEach(() => {
+    rs.unstubAllGlobals();
+  });
+
+  it('已进入 committing 提交窗口后触发取消，仍以主进程 done 终态完成而非误报已取消', async () => {
+    const listeners = new Set<(event: MessageEvent) => void>();
+    const channel = new MessageChannel();
+    const hostPort = channel.port1;
+    const rendererPort = channel.port2;
+    let resolveHostCancel!: () => void;
+    const hostCancelDone = new Promise<void>((resolve) => {
+      resolveHostCancel = resolve;
+    });
+    const progressPhases: string[] = [];
+
+    const mockWindow = {
+      addEventListener: (_type: string, fn: (event: MessageEvent) => void) => listeners.add(fn),
+      removeEventListener: (_type: string, fn: (event: MessageEvent) => void) => listeners.delete(fn),
+      electronAPI: {
+        export: {
+          start: async () => {
+            queueMicrotask(() => {
+              for (const fn of listeners) {
+                fn({
+                  source: mockWindow,
+                  data: { tag: PORT_BRIDGE_TAG, channel: IPC_CHANNELS.EXPORT_PORT },
+                  ports: [rendererPort],
+                } as unknown as MessageEvent);
+              }
+            });
+            return {
+              ok: true,
+              encoder: { codec: 'libx264', label: 'CPU · libx264', isHardware: false },
+            };
+          },
+          cancel: async () => {
+            // 模拟主进程已处于 committing：忽略取消、完成原子替换并下发 done。
+            hostPort.postMessage({
+              type: 'done',
+              outputPath: 'C:\\Exports\\committed.mp4',
+              durationMs: 1200,
+              fileSizeBytes: 512_000,
+            } satisfies ExportMainMessage);
+            resolveHostCancel();
+          },
+        },
+      },
+    };
+    rs.stubGlobal('window', mockWindow);
+
+    let finishReceived!: () => void;
+    const waitFinish = new Promise<void>((resolve) => {
+      finishReceived = resolve;
+    });
+
+    hostPort.onmessage = ({ data }: MessageEvent<ExportRendererMessage>) => {
+      if (data.type === 'frame') {
+        hostPort.postMessage({ type: 'ack', seq: data.seq, encodedFrames: data.seq + 1 } satisfies ExportMainMessage);
+      } else if (data.type === 'finish') {
+        hostPort.postMessage({ type: 'finalizing' } satisfies ExportMainMessage);
+        hostPort.postMessage({ type: 'committing' } satisfies ExportMainMessage);
+        finishReceived();
+      }
+    };
+    hostPort.start();
+
+    const handle = runMp4Export({
+      start: {
+        width: 320,
+        height: 180,
+        fps: 30,
+        quality: 'standard',
+        durationSec: 1 / 30,
+        pixelFormat: 'rgba',
+        preferHardwareEncoder: false,
+      },
+      produceFrame: async () => new ArrayBuffer(320 * 180 * 4),
+      onProgress: (p) => progressPhases.push(p.phase),
+    });
+
+    // 等通道就绪后下发 ready
+    await flushMicrotasks();
+    hostPort.postMessage({ type: 'ready', initialCredits: 2 } satisfies ExportMainMessage);
+
+    await waitFinish;
+    await handle.cancel();
+    await hostCancelDone;
+
+    const result = await handle.promise;
+    expect(result.outputPath).toBe('C:\\Exports\\committed.mp4');
+    expect(progressPhases).toContain('committing');
+    hostPort.close();
   });
 });

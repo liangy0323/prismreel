@@ -14,7 +14,6 @@ import {
   formatPreciseTimecode,
   formatTimecode,
   parseDurationLabel,
-  resolvePromptAspectRatio,
 } from '../../src/views/music-visual/data/preview';
 import { measureWaveformPeaks } from '../../src/views/music-visual/data/waveform';
 import { findLyricIndex, parseLrc } from '../../src/views/music-visual/data/lyrics';
@@ -93,11 +92,6 @@ it('从多声道 PCM 得到静音和强弱不同的波形峰值', () => {
   expect(measureWaveformPeaks([left, right], 3)).toEqual([0, 0.25, 1]);
   expect(measureWaveformPeaks([new Float32Array(6)], 3)).toEqual([0, 0, 0]);
   expect(measureWaveformPeaks([], 3)).toEqual([]);
-});
-
-it('立项时只采纳无冲突的明确画幅', () => {
-  expect(resolvePromptAspectRatio('适配 9：16 竖屏')).toBe('9:16');
-  expect(resolvePromptAspectRatio('同时支持 9:16 和 16:9')).toBeUndefined();
 });
 
 it('同一毫秒出现的原文与译文在同一字幕提示中保存，空行不会覆盖原文', () => {

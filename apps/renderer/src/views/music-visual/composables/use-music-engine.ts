@@ -84,22 +84,42 @@ export const useMusicEngine = (options: {
   const renderError = ref('');
   let preparedShader: string | undefined;
   let preparedFrom: string | undefined;
+  let failedPrepareSignature = '';
+
+  const buildPrepareSignature = (
+    scene: MusicVisualScene,
+    transition: ShaderTransitionSpec | null | undefined
+  ): string =>
+    [
+      scene.shaderId,
+      scene.shaderId === 'image-backdrop' ? (scene.backgroundImage?.assetId ?? '') : '',
+      transition?.fromScene.shaderId ?? '',
+      transition?.fromScene.shaderId === 'image-backdrop' ? (transition.fromScene.backgroundImage?.assetId ?? '') : '',
+    ].join('|');
+
   const prepare = (scene: MusicVisualScene, transition: ShaderTransitionSpec | null | undefined) => {
     if (!engine) return;
     const request = ++preparation;
+    const signature = buildPrepareSignature(scene, transition);
     ready = false;
     renderError.value = '';
+    failedPrepareSignature = '';
     preparingImages = true;
     void Promise.all([engine.prepareScene(scene, transition), images.prepare(scene, transition)])
       .then(() => {
         if (preparation !== request) return;
         preparingImages = false;
+        failedPrepareSignature = '';
         gpuReady.value = true;
         ready = true;
         lastTime = Number.NaN;
       })
       .catch(() => {
         if (preparation === request) {
+          preparingImages = false;
+          failedPrepareSignature = signature;
+          preparedShader = undefined;
+          preparedFrom = undefined;
           gpuReady.value = false;
           renderError.value = '舞台加载失败，请切换画面或重新生成。';
         }
@@ -109,11 +129,13 @@ export const useMusicEngine = (options: {
   watchEffect(() => {
     const input = options.stage.value;
     currentFrameReady.value = false;
+    failedPrepareSignature = '';
     state = input.shaderId ? toIpcPayload(toVisualScene(input)) : undefined;
     evaluateScene = state && createStoryboardEvaluator(state);
     if (!state) {
       engine?.clearScene();
       preparation++;
+      preparingImages = false;
       ready = false;
       preparedShader = undefined;
       preparedFrom = undefined;
@@ -154,10 +176,12 @@ export const useMusicEngine = (options: {
     const time = options.time();
     if (engine && evaluateScene && lastTime !== time) {
       const { activeScene, transition } = evaluateScene(time);
+      const signature = buildPrepareSignature(activeScene, transition);
       if (
-        preparedShader !== activeScene.shaderId ||
-        preparedFrom !== transition?.fromScene.shaderId ||
-        (!preparingImages && !images.matches(activeScene, transition))
+        signature !== failedPrepareSignature &&
+        (preparedShader !== activeScene.shaderId ||
+          preparedFrom !== transition?.fromScene.shaderId ||
+          (!preparingImages && !images.matches(activeScene, transition)))
       ) {
         preparedShader = activeScene.shaderId;
         preparedFrom = transition?.fromScene.shaderId;

@@ -18,6 +18,7 @@ export const useMusicPersistence = (
   let baseline = '';
   let queued = 0;
   let revision = 0;
+  let unmounted = false;
   const snapshot = () => {
     const patch = read();
     return toIpcPayload({ ...patch, stage: patch.stage ? persistentStage(patch.stage) : undefined });
@@ -26,12 +27,14 @@ export const useMusicPersistence = (
   const flush = async (force = false) => {
     clearTimeout(timer);
     const request = ++revision;
+    // 在任何 await 之前同步抓取快照，避免卸载时 releaseLocalAudio() 等清理步骤把 audioId 置空。
+    const preWaitData = snapshot();
     saving.value = true;
     saveError.value = '';
     try {
       const pending = wait();
       if (pending) await pending;
-      const data = snapshot();
+      const data = unmounted ? preWaitData : snapshot();
       const key = JSON.stringify(data);
       // 写入中撤销到旧值时仍需排队覆盖，不能拿旧基线跳过。
       if (!force && !queued && key === baseline) return;
@@ -75,6 +78,7 @@ export const useMusicPersistence = (
     window.addEventListener('beforeunload', beforeUnload);
   };
   onBeforeUnmount(() => {
+    unmounted = true;
     window.removeEventListener('beforeunload', beforeUnload);
     clearTimeout(timer);
   });

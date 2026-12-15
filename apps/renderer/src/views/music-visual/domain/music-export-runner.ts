@@ -348,7 +348,10 @@ export const startMusicExportTask = (
         return await runAttempt('webcodecs');
       } catch (cause) {
         if (!shouldFallbackToRaw(cause, outerAbort.signal.aborted)) {
-          throw outerAbort.signal.aborted ? new ExportCanceledError() : cause;
+          if (cause instanceof WebCodecsFallbackError && outerAbort.signal.aborted) {
+            throw new ExportCanceledError();
+          }
+          throw cause;
         }
       }
     }

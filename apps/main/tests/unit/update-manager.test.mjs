@@ -167,6 +167,49 @@ describe('更新清单校验、安装形态识别与安全白名单（update-man
       parseSha256SumsText(`${hash}  PrismReel-0.1.2-win-x64-setup.exe\n`, 'PrismReel-0.1.2-win-x64-setup.exe'),
       hash
     );
+
+    // 合法域名不因 fc/fd 前缀被误杀，私网/回环与 IPv4-mapped IPv6 必须拦截
+    assert.equal(normalizeMirrorBaseUrl('https://fc-mirror.example.com').ok, true);
+    assert.equal(normalizeMirrorBaseUrl('https://fd-cdn.example.com').ok, true);
+    assert.equal(normalizeMirrorBaseUrl('https://[::ffff:127.0.0.1]').ok, false);
+    assert.equal(normalizeMirrorBaseUrl('https://[::ffff:7f00:1]').ok, false);
+    assert.equal(normalizeMirrorBaseUrl('https://[::]').ok, false);
+    assert.equal(normalizeMirrorBaseUrl('https://[fc00::1]').ok, false);
+  });
+
+  it('release-helper.mjs verify 强校验全部 5 个工作区 package.json 版本一致', () => {
+    const tempWorkDir = mkdtempSync(join(tmpdir(), 'prismreel-release-verify-'));
+    try {
+      const writePkg = (relPath, version) => {
+        const full = join(tempWorkDir, relPath);
+        mkdirSync(join(full, '..'), { recursive: true });
+        writeFileSync(full, JSON.stringify({ name: relPath, version }, null, 2));
+      };
+      writePkg('package.json', '0.1.3');
+      writePkg('apps/main/package.json', '0.1.3');
+      writePkg('apps/renderer/package.json', '0.1.3');
+      writePkg('packages/preload/package.json', '0.1.3');
+      writePkg('packages/shared/package.json', '0.1.2');
+
+      const scriptPath = resolve(import.meta.dirname, '../../../../scripts/release-helper.mjs');
+      const mismatched = spawnSync(process.execPath, [scriptPath, 'verify'], {
+        cwd: tempWorkDir,
+        env: { ...process.env, EVENT_NAME: 'push', REF_NAME: 'v0.1.3' },
+        encoding: 'utf8',
+      });
+      assert.notEqual(mismatched.status, 0, '任一子包版本漂移必须导致 verify 失败');
+      assert.match(mismatched.stderr + mismatched.stdout, /packages\/shared\/package\.json/);
+
+      writePkg('packages/shared/package.json', '0.1.3');
+      const aligned = spawnSync(process.execPath, [scriptPath, 'verify'], {
+        cwd: tempWorkDir,
+        env: { ...process.env, EVENT_NAME: 'push', REF_NAME: 'v0.1.3' },
+        encoding: 'utf8',
+      });
+      assert.equal(aligned.status, 0, `5 包版本一致时 verify 应通过: ${aligned.stderr}`);
+    } finally {
+      rmSync(tempWorkDir, { recursive: true, force: true });
+    }
   });
 
   it('release-helper.mjs prepare-notes 生成的 latest.json 能被主进程 parseUpdateManifest 无损解析', () => {
@@ -562,6 +605,155 @@ describe('本地受控更新状态机（update-runner）', () => {
       assert.equal(checked.status, 'up-to-date');
       assert.equal(checked.errorCode, null);
       assert.ok(checked.message.includes('v0.1.1'));
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('下载流超出清单声明大小时立即中止写入；并发 downloadUpdate 与 installUpdate 均受单飞锁保护', async () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'prismreel-update-guards-'));
+    try {
+      const payload = Buffer.from('VALID-INSTALLER-PAYLOAD-1234567890');
+      const payloadHash = sha256Of(payload);
+      const manifest = {
+        schemaVersion: 1,
+        version: '0.1.3',
+        tag: 'v0.1.3',
+        publishedAt: '2026-12-10T00:00:00.000Z',
+        prerelease: false,
+        releaseUrl: 'https://github.com/liangy0323/prismreel/releases/tag/v0.1.3',
+        highlights: [],
+        assets: [
+          {
+            platform: 'win32',
+            arch: 'x64',
+            packageKind: 'nsis',
+            fileName: 'PrismReel-0.1.3-win-x64-setup.exe',
+            size: payload.byteLength,
+            sha256: payloadHash,
+          },
+        ],
+      };
+
+      let oversizeMode = true;
+      let downloadFetchCount = 0;
+      let releaseLaunch = () => undefined;
+      const launchGate = new Promise((resolve) => {
+        releaseLaunch = resolve;
+      });
+      let launchCount = 0;
+
+      const manager = createUpdateManager({
+        currentVersion: '0.1.2',
+        platform: 'win32',
+        arch: 'x64',
+        installFlavor: 'nsis',
+        isRosettaTranslated: false,
+        updatesRootDir: join(tempRoot, 'updates'),
+        readPreferences: () => ({
+          autoCheck: true,
+          includePrerelease: false,
+          skippedVersion: '',
+          mirrorBaseUrl: '',
+          lastCheckedAt: 0,
+        }),
+        persistPreferences: () => undefined,
+        emitStateChanged: () => undefined,
+        hasActiveExport: () => false,
+        fetchUrl: async (url) => {
+          if (url.endsWith('latest.json')) {
+            return createMockResponse({ status: 200, text: JSON.stringify(manifest) });
+          }
+          downloadFetchCount += 1;
+          if (oversizeMode) {
+            return createMockResponse({
+              status: 200,
+              body: createByteStream(Buffer.concat([payload, Buffer.from('EXTRA-BYTES')])),
+            });
+          }
+          return createMockResponse({ status: 200, body: createByteStream(payload) });
+        },
+        getAvailableDiskBytes: async () => 500 * 1024 * 1024,
+        launchLocalPackage: async () => {
+          launchCount += 1;
+          await launchGate;
+          return { ok: true, mode: 'launched-installer', message: '已启动安装器' };
+        },
+        openExternalReleaseUrl: async () => true,
+        revealLocalFile: async () => true,
+        pickLocalPackageFile: async () => null,
+      });
+
+      await manager.checkForUpdates({ manual: true });
+
+      // 1. 超出清单声明体积的响应流必须中止报错
+      const oversized = await manager.downloadUpdate();
+      assert.equal(oversized.status, 'error');
+      assert.match(oversized.message, /超出/);
+
+      // 2. 并发两次 downloadUpdate 仅触发一次下载请求
+      oversizeMode = false;
+      downloadFetchCount = 0;
+      const [d1, d2] = await Promise.all([manager.downloadUpdate(), manager.downloadUpdate()]);
+      assert.equal(downloadFetchCount, 1);
+      assert.equal(d1.status, 'ready');
+      assert.equal(d2.status, 'ready');
+
+      // 3. 并发两次 installUpdate，第二次被单飞锁拦截，不会重复唤起安装器
+      const firstInstall = manager.installUpdate();
+      const secondInstall = await manager.installUpdate();
+      assert.equal(secondInstall.ok, false);
+      assert.match(secondInstall.message, /重复/);
+      releaseLaunch();
+      const firstResult = await firstInstall;
+      assert.equal(firstResult.ok, true);
+      assert.equal(launchCount, 1);
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('同目录 SHA256SUMS.txt 离线核验文案明确标注本地校验文件而非官方一致', async () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'prismreel-update-local-msg-'));
+    try {
+      const localDir = join(tempRoot, 'downloads');
+      mkdirSync(localDir, { recursive: true });
+      const localBin = Buffer.from('Local Installer Bytes');
+      const localHash = sha256Of(localBin);
+      const localFilePath = join(localDir, 'PrismReel-0.1.3-win-x64-setup.exe');
+      writeFileSync(localFilePath, localBin);
+      writeFileSync(join(localDir, 'SHA256SUMS.txt'), `${localHash}  PrismReel-0.1.3-win-x64-setup.exe\n`);
+
+      const manager = createUpdateManager({
+        currentVersion: '0.1.2',
+        platform: 'win32',
+        arch: 'x64',
+        installFlavor: 'dev',
+        isRosettaTranslated: false,
+        updatesRootDir: join(tempRoot, 'updates'),
+        readPreferences: () => ({
+          autoCheck: true,
+          includePrerelease: false,
+          skippedVersion: '',
+          mirrorBaseUrl: '',
+          lastCheckedAt: 0,
+        }),
+        persistPreferences: () => undefined,
+        emitStateChanged: () => undefined,
+        hasActiveExport: () => false,
+        fetchUrl: async () => createMockResponse({ status: 404, text: 'Not Found' }),
+        getAvailableDiskBytes: async () => 500 * 1024 * 1024,
+        launchLocalPackage: async () => ({ ok: true, mode: 'launched-installer', message: 'ok' }),
+        openExternalReleaseUrl: async () => true,
+        revealLocalFile: async () => true,
+        pickLocalPackageFile: async () => localFilePath,
+      });
+
+      const verified = await manager.verifyLocalFile();
+      assert.equal(verified.matched, true);
+      assert.equal(verified.expectedSource, 'checksum-file');
+      assert.ok(verified.message.includes('同目录 SHA256SUMS.txt'));
+      assert.equal(verified.message.includes('与官方一致'), false);
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }

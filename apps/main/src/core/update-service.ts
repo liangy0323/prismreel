@@ -211,6 +211,13 @@ const fetchWithTrustedRedirects = (
           return typeof raw === 'string' ? raw : null;
         },
         text: async () => {
+          const MAX_TEXT_BYTES = 2 * 1024 * 1024;
+          const rawLen = res.headers['content-length'];
+          const declaredLen = Number(Array.isArray(rawLen) ? rawLen[0] : rawLen);
+          if (Number.isFinite(declaredLen) && declaredLen > MAX_TEXT_BYTES) {
+            await body.cancel().catch(() => undefined);
+            throw new Error('更新元信息响应体积超出安全上限。');
+          }
           const reader = body.getReader();
           const chunks: Uint8Array[] = [];
           let totalLength = 0;
@@ -219,8 +226,12 @@ const fetchWithTrustedRedirects = (
               const { done, value } = await reader.read();
               if (done) break;
               if (value) {
-                chunks.push(value);
                 totalLength += value.byteLength;
+                if (totalLength > MAX_TEXT_BYTES) {
+                  await reader.cancel().catch(() => undefined);
+                  throw new Error('更新元信息响应体积超出安全上限。');
+                }
+                chunks.push(value);
               }
             }
           } finally {

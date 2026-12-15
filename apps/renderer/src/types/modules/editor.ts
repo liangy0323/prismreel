@@ -355,7 +355,7 @@ export interface ExportProgressSnapshot {
   /**
    * 当前导出阶段
    */
-  phase: 'preparing-audio' | 'encoding' | 'finalizing';
+  phase: 'preparing-audio' | 'encoding' | 'finalizing' | 'committing';
   /**
    * 导出完成百分比
    */

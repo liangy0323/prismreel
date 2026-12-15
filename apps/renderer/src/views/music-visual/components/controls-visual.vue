@@ -250,7 +250,8 @@
                 </span>
               </span>
               <span class="controls-visual__sb-style">{{
-                availableShaders.find((item) => item.value === sec.visualStyle)?.label ?? '延续当前舞台'
+                availableShaders.find((item) => item.value === sec.visualStyle)?.label ??
+                (sec.visualStyle || '延续当前舞台')
               }}</span>
             </span>
           </button>

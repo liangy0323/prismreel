@@ -53,7 +53,7 @@
 import PromptComposer from '@/components/business/prompt-composer/index.vue';
 import { MUSIC_STUDIO_QUICK_PROMPTS } from '@/data/showcase';
 
-import { MUSIC_PREVIEW_ACCEPT, resolvePromptAspectRatio } from '../music-visual/data/preview';
+import { MUSIC_PREVIEW_ACCEPT } from '../music-visual/data/preview';
 import type { AspectRatio, ComposerSubmitPayload } from '@/types';
 
 interface Emits {
@@ -79,7 +79,7 @@ const handleComposerSubmit = (payload: ComposerSubmitPayload): void => {
   emits('submit-prompt', {
     ...payload,
     prompt: summary,
-    aspectRatio: resolvePromptAspectRatio(payload.prompt) ?? '16:9',
+    aspectRatio: '16:9',
   });
 };
 </script>

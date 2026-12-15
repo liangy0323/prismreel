@@ -196,6 +196,9 @@ export const runWebCodecsMp4Export = (options: WebCodecsMp4ExportOptions): Expor
   let encodedFrames = 0;
   let encoderInfo: ExportVideoEncoderInfo | undefined;
   let hasStarted = false;
+  let awaitingFinalOutcome = false;
+  let terminalSettled = false;
+  let settleCancelFallback: (() => void) | undefined;
   let port: MessagePort | null = null;
   let hostCancel: Promise<unknown> | undefined;
 
@@ -219,11 +222,13 @@ export const runWebCodecsMp4Export = (options: WebCodecsMp4ExportOptions): Expor
     const elapsedSec = Math.max(0.05, (now - startedAt) / 1000);
     const fpsAchieved = encodedFrames / elapsedSec;
     const ratio =
-      phase === 'finalizing'
-        ? 0.99
-        : phase === 'preparing-audio'
-          ? 0.02
-          : Math.min(0.98, 0.03 + (encodedFrames / totalFrames) * 0.95);
+      phase === 'committing'
+        ? 0.995
+        : phase === 'finalizing'
+          ? 0.99
+          : phase === 'preparing-audio'
+            ? 0.02
+            : Math.min(0.98, 0.03 + (encodedFrames / totalFrames) * 0.95);
     options.onProgress?.({
       phase,
       encodedFrames,
@@ -322,7 +327,17 @@ export const runWebCodecsMp4Export = (options: WebCodecsMp4ExportOptions): Expor
         notifyWaiters();
       };
 
-      onAbort = () => fail(signal.reason instanceof Error ? signal.reason : new ExportCanceledError());
+      settleCancelFallback = () => {
+        if (!terminalSettled) {
+          terminalSettled = true;
+          fail(new ExportCanceledError());
+        }
+      };
+
+      onAbort = () => {
+        if (awaitingFinalOutcome) return;
+        fail(signal.reason instanceof Error ? signal.reason : new ExportCanceledError());
+      };
       signal.addEventListener('abort', onAbort, { once: true });
       readyTimer = setTimeout(
         () => fail(new WebCodecsFallbackError('等待导出封装通道就绪超时。')),
@@ -349,7 +364,15 @@ export const runWebCodecsMp4Export = (options: WebCodecsMp4ExportOptions): Expor
           case 'finalizing':
             report('finalizing', true);
             break;
+          case 'committing':
+            report('committing', true);
+            break;
+          case 'canceled':
+            terminalSettled = true;
+            fail(new ExportCanceledError());
+            break;
           case 'done':
+            terminalSettled = true;
             encodedFrames = totalFrames;
             done.resolve({
               outputPath: data.outputPath,
@@ -362,6 +385,7 @@ export const runWebCodecsMp4Export = (options: WebCodecsMp4ExportOptions): Expor
             });
             break;
           case 'error':
+            terminalSettled = true;
             fail(new Error(data.message || '导出封装过程中发生错误。'));
             break;
         }
@@ -500,15 +524,19 @@ export const runWebCodecsMp4Export = (options: WebCodecsMp4ExportOptions): Expor
       if (fault) throw fault;
       signal.throwIfAborted();
 
+      awaitingFinalOutcome = true;
       port.postMessage({ type: 'finish' } satisfies ExportRendererMessage);
       return await done.promise;
     } catch (error) {
-      await stopHost();
+      if (!terminalSettled) {
+        await stopHost();
+      }
       throw error;
     } finally {
       clearTimeout(readyTimer);
       handoff.dispose();
       if (onAbort) signal.removeEventListener('abort', onAbort);
+      settleCancelFallback = undefined;
       if (videoEncoder) {
         try {
           if (videoEncoder.state !== 'closed') videoEncoder.close();
@@ -529,6 +557,10 @@ export const runWebCodecsMp4Export = (options: WebCodecsMp4ExportOptions): Expor
     cancel: async () => {
       control.abort(new ExportCanceledError());
       await stopHost();
+      if (awaitingFinalOutcome && !terminalSettled) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 20));
+        settleCancelFallback?.();
+      }
     },
   };
 };

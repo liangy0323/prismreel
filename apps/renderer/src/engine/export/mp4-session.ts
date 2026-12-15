@@ -94,6 +94,9 @@ export const runMp4Export = (options: Mp4ExportOptions): ExportTaskHandle => {
   let encodedFrames = 0;
   let encoder: ExportVideoEncoderInfo | undefined;
   let hasStarted = false;
+  let awaitingFinalOutcome = false;
+  let terminalSettled = false;
+  let settleCancelFallback: (() => void) | undefined;
   let port: MessagePort | null = null;
   let hostCancel: Promise<unknown> | undefined;
 
@@ -128,11 +131,13 @@ export const runMp4Export = (options: Mp4ExportOptions): ExportTaskHandle => {
     const elapsedSec = Math.max(0.05, (now - startedAt) / 1000);
     const fpsAchieved = encodedFrames / elapsedSec;
     const ratio =
-      phase === 'finalizing'
-        ? 0.99
-        : phase === 'preparing-audio'
-          ? 0.02
-          : Math.min(0.98, 0.03 + (encodedFrames / totalFrames) * 0.95);
+      phase === 'committing'
+        ? 0.995
+        : phase === 'finalizing'
+          ? 0.99
+          : phase === 'preparing-audio'
+            ? 0.02
+            : Math.min(0.98, 0.03 + (encodedFrames / totalFrames) * 0.95);
     options.onProgress?.({
       phase,
       encodedFrames,
@@ -183,7 +188,17 @@ export const runMp4Export = (options: Mp4ExportOptions): ExportTaskHandle => {
         done.reject(error);
         wakeCreditWaiter?.();
       };
-      onAbort = () => fail(signal.reason);
+      settleCancelFallback = () => {
+        if (!terminalSettled) {
+          terminalSettled = true;
+          fail(new ExportCanceledError());
+        }
+      };
+      onAbort = () => {
+        // 全部帧发出后主进程可能已进入不可逆 committing，等待主进程权威终态（done / error / canceled）。
+        if (awaitingFinalOutcome) return;
+        fail(signal.reason instanceof Error ? signal.reason : new ExportCanceledError());
+      };
       signal.addEventListener('abort', onAbort, { once: true });
       readyTimer = setTimeout(() => fail(new Error('等待 FFmpeg 编码器就绪超时。')), HANDSHAKE_TIMEOUT_MS);
 
@@ -203,7 +218,15 @@ export const runMp4Export = (options: Mp4ExportOptions): ExportTaskHandle => {
           case 'finalizing':
             report('finalizing', true);
             break;
+          case 'committing':
+            report('committing', true);
+            break;
+          case 'canceled':
+            terminalSettled = true;
+            fail(new ExportCanceledError());
+            break;
           case 'done':
+            terminalSettled = true;
             encodedFrames = totalFrames;
             done.resolve({
               outputPath: data.outputPath,
@@ -216,6 +239,7 @@ export const runMp4Export = (options: Mp4ExportOptions): ExportTaskHandle => {
             });
             break;
           case 'error':
+            terminalSettled = true;
             fail(new Error(data.message || 'FFmpeg 导出过程中发生错误。'));
             break;
         }
@@ -251,15 +275,19 @@ export const runMp4Export = (options: Mp4ExportOptions): ExportTaskHandle => {
       // 最后一帧让出事件循环时，用户仍可能取消或收到编码错误。
       if (fault) throw fault;
       signal.throwIfAborted();
+      awaitingFinalOutcome = true;
       port.postMessage({ type: 'finish' } satisfies ExportRendererMessage);
       return await done.promise;
     } catch (error) {
-      await stopHost();
+      if (!terminalSettled) {
+        await stopHost();
+      }
       throw error;
     } finally {
       clearTimeout(readyTimer);
       handoff.dispose();
       if (onAbort) signal.removeEventListener('abort', onAbort);
+      settleCancelFallback = undefined;
       yielder.port1.close();
       yielder.port2.close();
       port?.close();
@@ -273,6 +301,11 @@ export const runMp4Export = (options: Mp4ExportOptions): ExportTaskHandle => {
     cancel: async () => {
       control.abort(new ExportCanceledError());
       await stopHost();
+      if (awaitingFinalOutcome && !terminalSettled) {
+        // 等待同轮事件循环中可能仍在传输的端口终态消息（done / error / canceled）先行落地。
+        await new Promise<void>((resolve) => setTimeout(resolve, 20));
+        settleCancelFallback?.();
+      }
     },
   };
 };

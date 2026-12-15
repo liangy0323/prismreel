@@ -218,6 +218,36 @@ export const useExportTasksStore = defineStore('exportTasks', () => {
   };
 
   /**
+   * 检查指定工程是否仍有正在导出或排队中的后台任务。
+   */
+  const hasPendingTasksForProject = (projectId: string): boolean =>
+    tasks.value.some(
+      (item) => item.projectId === projectId && (item.status === 'exporting' || item.status === 'queued')
+    );
+
+  /**
+   * 取消并移除指定工程名下全部待完成导出任务（用于删除工程前释放素材占用）。
+   */
+  const cancelTasksForProject = async (projectId: string): Promise<void> => {
+    const queuedIds = tasks.value
+      .filter((item) => item.projectId === projectId && item.status === 'queued')
+      .map((item) => item.id);
+    if (queuedIds.length > 0) {
+      const dropSet = new Set(queuedIds);
+      for (const id of queuedIds) {
+        pendingFactories.delete(id);
+      }
+      tasks.value = tasks.value.filter((item) => !dropSet.has(item.id));
+    }
+
+    const active = tasks.value.find((item) => item.projectId === projectId && item.status === 'exporting');
+    if (active && activeExecution?.id === active.id) {
+      await activeExecution.handle.cancel();
+    }
+    syncEmptyPanel();
+  };
+
+  /**
    * 从面板移除单条已完成或失败的记录。
    */
   const dismissTask = (taskId: string): void => {
@@ -277,6 +307,8 @@ export const useExportTasksStore = defineStore('exportTasks', () => {
     enqueueTask,
     enqueueMusicExport,
     cancelTask,
+    hasPendingTasksForProject,
+    cancelTasksForProject,
     dismissTask,
     clearFinished,
     revealTaskFile,

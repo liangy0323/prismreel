@@ -4,7 +4,7 @@ import {
   MUSIC_VISUAL_ARCHIVED_SHADER_IDS,
 } from '@prismreel/shared';
 import type { MusicVisualShaderId } from '@prismreel/shared';
-import type { AspectRatio, MusicAudioFxPreset, MusicCoverAnchor, MusicCoverStyle, MusicScenePalette } from '@/types';
+import type { MusicAudioFxPreset, MusicCoverAnchor, MusicCoverStyle, MusicScenePalette } from '@/types';
 
 /**
  * 将秒数格式化为 mm:ss
@@ -88,17 +88,6 @@ export const resolveDefaultPalette = (shaderId: MusicVisualShaderId | null): Mus
         c2: '#747687',
         accent: '#d3d4dd',
       };
-};
-
-/**
- * 只在指令明确且无冲突时给出目标画幅。
- */
-export const resolvePromptAspectRatio = (prompt: string): AspectRatio | undefined => {
-  const portrait = /9\s*[:：]\s*16|竖屏|抖音/.test(prompt);
-  const landscape = /16\s*[:：]\s*9|横屏/.test(prompt);
-  const square = /1\s*[:：]\s*1|方屏/.test(prompt);
-  if (Number(portrait) + Number(landscape) + Number(square) !== 1) return undefined;
-  return portrait ? '9:16' : landscape ? '16:9' : '1:1';
 };
 
 /**

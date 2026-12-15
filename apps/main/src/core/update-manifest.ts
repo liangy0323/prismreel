@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { dirname, join } from 'node:path';
 import {
   UPDATE_GITHUB_LATEST_MANIFEST_URL,
@@ -57,32 +58,56 @@ export const normalizeSha256 = (raw: unknown): string | null => {
 };
 
 /**
+ * 判断 IPv4 四段地址是否属于回环、未指定或私网/链路本地网段
+ */
+const isPrivateOrLoopbackIpv4Octets = (a: number, b: number): boolean => {
+  if (a === 127 || a === 10 || a === 0) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  return false;
+};
+
+/**
  * 判断主机名是否属于本地回环或私有内网网段，避免用户误填或诱导 SSRF 访问内网服务
  */
 const isPrivateOrLoopbackHost = (hostname: string): boolean => {
   const lower = hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (
     lower === 'localhost' ||
-    lower === '::1' ||
-    lower === '0.0.0.0' ||
+    lower.endsWith('.localhost') ||
     lower.endsWith('.local') ||
     lower.endsWith('.internal')
   ) {
     return true;
   }
 
-  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(lower);
-  if (!ipv4Match) {
-    return lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('fe80:');
+  const ipVersion = isIP(lower);
+  if (ipVersion === 0) {
+    return false;
   }
 
-  const a = Number(ipv4Match[1]);
-  const b = Number(ipv4Match[2]);
-  if (a === 127 || a === 10 || a === 0) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  return false;
+  if (ipVersion === 4) {
+    const octets = lower.split('.').map(Number);
+    return isPrivateOrLoopbackIpv4Octets(octets[0]!, octets[1]!);
+  }
+
+  // IPv6：拦截回环、未指定地址、ULA（fc00::/7）、链路本地（fe80::/10）及 IPv4-mapped 私网地址。
+  const normalizedV6 = lower.split('%')[0] ?? lower;
+  if (normalizedV6 === '::' || normalizedV6 === '::1' || /^0(?::0)+$/.test(normalizedV6)) {
+    return true;
+  }
+  const mappedDotted = /^::ffff:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(normalizedV6);
+  if (mappedDotted) {
+    return isPrivateOrLoopbackIpv4Octets(Number(mappedDotted[1]), Number(mappedDotted[2]));
+  }
+  const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(normalizedV6);
+  if (mappedHex) {
+    const hi = parseInt(mappedHex[1]!, 16);
+    return isPrivateOrLoopbackIpv4Octets((hi >> 8) & 0xff, hi & 0xff);
+  }
+  return /^f[cd][0-9a-f]{2}:/.test(normalizedV6) || /^fe[89ab][0-9a-f]:/.test(normalizedV6);
 };
 
 /**

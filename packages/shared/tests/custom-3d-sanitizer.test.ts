@@ -34,6 +34,31 @@ it('标出越界、资源地址、保留键及循环结构的字段路径', () =
   expect(validateMusicFragment(shader + 'void main(){ while(true){} }')).toContain('循环');
 });
 
+it('GLSL 静态校验拒绝递减/零步进/循环体改写变量/超限嵌套循环，同时放行合法固定递增循环', () => {
+  const header = '#version 300 es\nprecision highp float;\nout vec4 outColor;\n';
+  const wrap = (body: string) => `${header}void main(){ float a = 0.0; ${body} outColor = vec4(a); }`;
+
+  // 合法固定递增循环与合理规模嵌套循环（16x16 = 256）
+  expect(validateMusicFragment(wrap('for (int i = 0; i < 16; i++) { a += float(i); }'))).toBeUndefined();
+  expect(validateMusicFragment(wrap('for (int i = 1; i <= 64; i += 2) { a += float(i); }'))).toBeUndefined();
+  expect(
+    validateMusicFragment(wrap('for (int x = 0; x < 16; x++) { for (int y = 0; y < 16; y++) { a += 0.01; } }'))
+  ).toBeUndefined();
+
+  // 非终止或超限循环绕过用例
+  expect(validateMusicFragment(wrap('for (int i = 0; i < 10; i--) { a += 1.0; }'))).toBeDefined();
+  expect(validateMusicFragment(wrap('for (int i = 0; i < 10; --i) { a += 1.0; }'))).toBeDefined();
+  expect(validateMusicFragment(wrap('for (int i = 0; i < 10; i += 0) { a += 1.0; }'))).toBeDefined();
+  expect(validateMusicFragment(wrap('for (int i = 0; i < 10; i++) { i = 0; }'))).toBeDefined();
+  expect(validateMusicFragment(wrap('for (int i = 0; i < 10; i++) { i--; }'))).toBeDefined();
+  expect(
+    validateMusicFragment(wrap('for (int x = 0; x < 32; x++) { for (int y = 0; y < 32; y++) { a += 0.01; } }'))
+  ).toContain('嵌套');
+  expect(validateMusicFragment(wrap('for (int x = 0; x < 32; x++) for (int y = 0; y < 32; y++) a += 0.01;'))).toContain(
+    '嵌套'
+  );
+});
+
 it('规范化生成模型的雾密度、环绕镜头和零厚度平面，持久化后再次校验无损', () => {
   const result = sanitizeCustom3DScene({
     environment: { preset: 'soft-dusk', fog: { color: '#112233', density: 0.03 } },

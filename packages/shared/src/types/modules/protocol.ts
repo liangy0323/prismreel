@@ -147,6 +147,18 @@ export type ExportMainMessage =
     }
   | {
       /**
+       * 成片已通过验收并进入不可撤销的原子文件替换阶段，不再接受取消
+       */
+      type: 'committing';
+    }
+  | {
+      /**
+       * 主进程已确认中止本次导出并清理临时文件，目标文件未被替换
+       */
+      type: 'canceled';
+    }
+  | {
+      /**
        * 视频合成导出完成
        */
       type: 'done';

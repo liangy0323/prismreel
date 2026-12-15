@@ -1,6 +1,6 @@
 import { afterEach, expect, it, rs } from '@rstest/core';
 import { createPinia } from 'pinia';
-import { createSSRApp, nextTick, ref } from 'vue';
+import { createRenderer, createSSRApp, nextTick, onBeforeUnmount, ref } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { useMusicPersistence } from '../../src/views/music-visual/composables/use-music-persistence';
 
@@ -69,4 +69,71 @@ it('失败时保留原因和待保存数据，重试成功才清除失败状态'
   await flush(true);
   expect(saveError.value).toBe('');
   expect(saving.value).toBe(false);
+});
+
+it('卸载时 waitForCommit 挂起期间本地音频状态被清空，仍保留卸载前抓取的 audioId 写入', async () => {
+  const writes: Array<{ title?: string; audioId?: string | null }> = [];
+  rs.stubGlobal('window', {
+    electronAPI: {
+      musicVisual: {
+        saveProject: async (_id: string, patch: { title?: string; audioId?: string | null }) => {
+          writes.push(patch);
+          return patch;
+        },
+      },
+    },
+    addEventListener: rs.fn(),
+    removeEventListener: rs.fn(),
+  });
+
+  let releaseCommit!: () => void;
+  const pendingCommit = new Promise<void>((resolve) => {
+    releaseCommit = resolve;
+  });
+
+  const title = ref('初始标题');
+  let audioId: string | undefined = 'audio-track-1';
+  let flushPromise: Promise<void> | undefined;
+
+  const headless = createRenderer<Record<string, never>, Record<string, never>>({
+    patchProp: () => {},
+    insert: () => {},
+    remove: () => {},
+    createElement: () => ({}),
+    createText: () => ({}),
+    createComment: () => ({}),
+    setText: () => {},
+    setElementText: () => {},
+    parentNode: () => null,
+    nextSibling: () => null,
+  });
+
+  const app = headless.createApp({
+    setup() {
+      const persistence = useMusicPersistence(
+        'project-unmount',
+        () => ({ title: title.value, audioId: audioId ?? null }),
+        () => pendingCommit
+      );
+      persistence.start();
+      onBeforeUnmount(() => {
+        flushPromise = persistence.flush();
+        // 模拟制作台卸载时紧随其后执行的 releaseLocalAudio() 清空 audioId
+        audioId = undefined;
+      });
+      return () => null;
+    },
+  });
+  app.use(createPinia());
+  app.mount({});
+
+  title.value = '卸载前改名';
+  await nextTick();
+  app.unmount();
+
+  releaseCommit();
+  await flushPromise;
+
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({ title: '卸载前改名', audioId: 'audio-track-1' });
 });
