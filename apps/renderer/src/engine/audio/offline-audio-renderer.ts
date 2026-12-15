@@ -1,36 +1,57 @@
-import { EXPORT_MAX_RENDERED_WAV_BYTES } from '@prismreel/shared';
+import {
+  EXPORT_AUDIO_SAMPLE_RATE,
+  EXPORT_AUDIO_WAV_BITS_PER_SAMPLE,
+  EXPORT_MAX_RENDERED_WAV_BYTES,
+  estimateRenderedWavBytes,
+  isIdentityAudioDsp,
+  resolveAudioTiming,
+} from '@prismreel/shared';
 import type { OfflineAudioRenderOptions } from '@/types';
 
-import {
-  AudioFxProcessorChain,
-  computeAudioFxDspParameters,
-  resolveAudioFxState,
-  resolveExportedClipDurationSec,
-} from './audio-fx-graph';
+import { AudioFxProcessorChain, audioFxStateToDspSpec, resolveAudioFxState } from './audio-fx-graph';
 import { resolveEffectiveClipBounds } from './clip-bounds';
 
-/**
- * 离线导出立体声 WAV 默认采样率（与 FFmpeg AAC 44.1kHz 输出匹配）
- */
-const OFFLINE_EXPORT_SAMPLE_RATE = 44_100;
+const PEAK_GUARD_KNEE_START = 0.85;
+const PEAK_GUARD_CEILING = 0.891;
 
 /**
- * 将双声道浮点 PCM 样本（[-1, 1]）编码为标准 16-bit Little-Endian 立体声 RIFF WAV 字节流
+ * 仅对已激活声场处理后的极少数超阈值瞬态应用透明软天花板保护，避免数字硬削波。
+ * 恒等原声路径绝不调用此函数，保持原曲样本完整不变。
+ */
+const applySoftPeakGuard = (sample: number): number => {
+  if (!Number.isFinite(sample)) return 0;
+  const abs = Math.abs(sample);
+  if (abs <= PEAK_GUARD_KNEE_START) return sample;
+  const headroom = PEAK_GUARD_CEILING - PEAK_GUARD_KNEE_START;
+  const excess = (abs - PEAK_GUARD_KNEE_START) / headroom;
+  const shaped = PEAK_GUARD_KNEE_START + headroom * Math.tanh(excess);
+  return sample < 0 ? -shaped : shaped;
+};
+
+const clampFiniteUnit = (sample: number): number => {
+  if (!Number.isFinite(sample)) return 0;
+  return Math.max(-1, Math.min(1, sample));
+};
+
+/**
+ * 将双声道浮点 PCM 样本（[-1, 1]）编码为标准 Little-Endian 立体声 RIFF WAV 字节流（默认 24-bit，兼容 16-bit）。
  *
  * 纯数学编码函数，零浏览器环境依赖，可供离线导出与单元测试直接调用。
  *
  * @param left 左声道浮点 PCM 数组
  * @param right 右声道浮点 PCM 数组
- * @param sampleRate 采样率（Hz）
+ * @param sampleRate 采样率（Hz，默认 48000）
+ * @param bitsPerSample PCM 位深（默认 24-bit，兼容 16-bit）
  */
 export const encodePcmChannelsToWav = (
   left: Float32Array,
   right: Float32Array,
-  sampleRate = OFFLINE_EXPORT_SAMPLE_RATE
+  sampleRate = EXPORT_AUDIO_SAMPLE_RATE,
+  bitsPerSample: 16 | 24 = EXPORT_AUDIO_WAV_BITS_PER_SAMPLE
 ): Uint8Array => {
   const numChannels = 2;
-  const bitsPerSample = 16;
-  const blockAlign = (numChannels * bitsPerSample) / 8;
+  const bytesPerSample = bitsPerSample / 8;
+  const blockAlign = numChannels * bytesPerSample;
   const frameCount = Math.min(left.length, right.length);
   const dataSize = frameCount * blockAlign;
   const buffer = new ArrayBuffer(44 + dataSize);
@@ -57,31 +78,51 @@ export const encodePcmChannelsToWav = (
   view.setUint32(40, dataSize, true);
 
   let byteOffset = 44;
-  for (let i = 0; i < frameCount; i += 1) {
-    const lSample = Math.max(-1, Math.min(1, left[i] ?? 0));
-    const rSample = Math.max(-1, Math.min(1, right[i] ?? 0));
-    view.setInt16(byteOffset, lSample < 0 ? Math.round(lSample * 32768) : Math.round(lSample * 32767), true);
-    view.setInt16(byteOffset + 2, rSample < 0 ? Math.round(rSample * 32768) : Math.round(rSample * 32767), true);
-    byteOffset += 4;
+  if (bitsPerSample === 16) {
+    for (let i = 0; i < frameCount; i += 1) {
+      const lSample = clampFiniteUnit(left[i] ?? 0);
+      const rSample = clampFiniteUnit(right[i] ?? 0);
+      view.setInt16(byteOffset, lSample < 0 ? Math.round(lSample * 32768) : Math.round(lSample * 32767), true);
+      view.setInt16(byteOffset + 2, rSample < 0 ? Math.round(rSample * 32768) : Math.round(rSample * 32767), true);
+      byteOffset += 4;
+    }
+  } else {
+    const out = new Uint8Array(buffer);
+    const writeInt24 = (offset: number, sample: number): void => {
+      const scaled = sample < 0 ? Math.round(sample * 8388608) : Math.round(sample * 8388607);
+      const clamped = Math.max(-8388608, Math.min(8388607, scaled));
+      const unsigned = clamped < 0 ? clamped + 0x1000000 : clamped;
+      out[offset] = unsigned & 0xff;
+      out[offset + 1] = (unsigned >> 8) & 0xff;
+      out[offset + 2] = (unsigned >> 16) & 0xff;
+    };
+    for (let i = 0; i < frameCount; i += 1) {
+      writeInt24(byteOffset, clampFiniteUnit(left[i] ?? 0));
+      writeInt24(byteOffset + 3, clampFiniteUnit(right[i] ?? 0));
+      byteOffset += 6;
+    }
   }
 
   return new Uint8Array(buffer);
 };
 
 /**
- * 将 `AudioBuffer` 转为标准立体声 16-bit PCM WAV 字节流（单声道自动镜像至双声道）
+ * 将 `AudioBuffer` 转为标准立体声 PCM WAV 字节流（单声道自动镜像至双声道，默认 24-bit）
  */
-export const encodeAudioBufferToWav = (audioBuffer: AudioBuffer): Uint8Array => {
+export const encodeAudioBufferToWav = (
+  audioBuffer: AudioBuffer,
+  bitsPerSample: 16 | 24 = EXPORT_AUDIO_WAV_BITS_PER_SAMPLE
+): Uint8Array => {
   const left = audioBuffer.getChannelData(0);
   const right = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : left;
-  return encodePcmChannelsToWav(left, right, audioBuffer.sampleRate);
+  return encodePcmChannelsToWav(left, right, audioBuffer.sampleRate, bitsPerSample);
 };
 
 /**
- * 使用 `OfflineAudioContext` 与实时同构 `AudioFxProcessorChain` 离线渲染多声场立体声 WAV
+ * 使用 `OfflineAudioContext` 与实时同构 `AudioFxProcessorChain` 离线渲染立体声 WAV（默认 48 kHz / 24-bit）。
  *
- * 完整支持 7 态声场（含 Slowed + Reverb 降速时长重映射、Live 场馆、黑胶 Lo-Fi、隔壁房间闷响与超重低音），
- * 确保导出 MP4 与实时预览 100% 听感一致、歌词与鼓点零漂移。
+ * - 恒等原声态彻底旁路声场处理链且不附加软削波，仅执行必要的裁剪、重采样与淡入淡出；
+ * - 启用声场或变速时复用统一 `AudioFxProcessorChain`，输出前对超阈值瞬态做透明保护，避免数字硬削波。
  *
  * @param options 离线音频渲染配置
  */
@@ -90,8 +131,10 @@ export const renderOfflineMusicAudioWav = async (
   signal?: AbortSignal
 ): Promise<Uint8Array> => {
   signal?.throwIfAborted();
-  const sampleRate = options.sampleRate ?? OFFLINE_EXPORT_SAMPLE_RATE;
+  const sampleRate = options.sampleRate ?? EXPORT_AUDIO_SAMPLE_RATE;
+  const bitsPerSample = options.bitsPerSample ?? EXPORT_AUDIO_WAV_BITS_PER_SAMPLE;
   const fxState = resolveAudioFxState({
+    audioDsp: options.audioDsp,
     preset: options.fxPreset,
     enable8D: options.enable8D,
     intensity: options.fxIntensity,
@@ -99,21 +142,23 @@ export const renderOfflineMusicAudioWav = async (
     panSpeedHz: options.panSpeedHz,
     reverbMix: options.reverbMix,
   });
+  const dspSpec = audioFxStateToDspSpec(fxState);
 
   const bounds = resolveEffectiveClipBounds(options.sourceBuffer.duration, options.trim);
-  const outputDurationSec = resolveExportedClipDurationSec(
-    bounds.trimStartSec,
-    bounds.trimEndSec,
-    fxState.preset,
-    fxState.playbackRate
-  );
+  const timing = resolveAudioTiming(bounds.trimStartSec, bounds.trimEndSec, dspSpec.time.playbackRate);
+  const outputDurationSec = timing.outputDurationSec;
   const totalSamples = Math.max(1, Math.ceil(outputDurationSec * sampleRate));
+  const estimatedBytes = estimateRenderedWavBytes(outputDurationSec, sampleRate, bitsPerSample);
 
-  if (44 + totalSamples * 4 > EXPORT_MAX_RENDERED_WAV_BYTES) throw new Error('离线 WAV 超过 160 MiB，请缩短导出片段。');
+  if (estimatedBytes > EXPORT_MAX_RENDERED_WAV_BYTES) {
+    const limitMb = Math.round(EXPORT_MAX_RENDERED_WAV_BYTES / (1024 * 1024));
+    throw new Error(`离线 WAV 超过 ${limitMb} MiB 上限，请缩短导出片段或切换原声高保真直出。`);
+  }
+
   const offlineCtx = new OfflineAudioContext(2, totalSamples, sampleRate);
   const source = offlineCtx.createBufferSource();
   source.buffer = options.sourceBuffer;
-  source.playbackRate.setValueAtTime(fxState.playbackRate, 0);
+  source.playbackRate.setValueAtTime(dspSpec.time.playbackRate, 0);
 
   const fadeGain = offlineCtx.createGain();
   const maxFade = outputDurationSec * 0.35;
@@ -133,28 +178,22 @@ export const renderOfflineMusicAudioWav = async (
     fadeGain.gain.linearRampToValueAtTime(0.001, outputDurationSec);
   }
 
-  const fxChain = new AudioFxProcessorChain(offlineCtx);
-  const dspParams = computeAudioFxDspParameters(fxState);
-  fxChain.applyState(fxState, false);
+  const identity = isIdentityAudioDsp({ spec: dspSpec });
 
-  if (dspParams.spatialPanDepth > 0.001) {
-    const stepSec = 1 / 30;
-    const initialPan = Math.sin(bounds.trimStartSec * Math.PI * 2 * fxState.panSpeedHz) * dspParams.spatialPanDepth;
-    fxChain.pannerNode.pan.setValueAtTime(initialPan, 0);
-    for (let t = stepSec; t <= outputDurationSec; t += stepSec) {
-      const songTime = bounds.trimStartSec + t * fxState.playbackRate;
-      const panVal = Math.sin(songTime * Math.PI * 2 * fxState.panSpeedHz) * dspParams.spatialPanDepth;
-      fxChain.pannerNode.pan.linearRampToValueAtTime(panVal, Math.min(outputDurationSec, t));
-    }
+  let fxChain: AudioFxProcessorChain | null = null;
+  if (identity) {
+    source.connect(fadeGain);
+    fadeGain.connect(offlineCtx.destination);
+  } else {
+    fxChain = new AudioFxProcessorChain(offlineCtx);
+    fxChain.applyDspSpec(dspSpec, false);
+    fxChain.scheduleDynamicAutomation(dspSpec, 0, outputDurationSec, 0, 1 / 30);
+    fxChain.syncAmbienceLayers(dspSpec, 0, 0);
+
+    source.connect(fxChain.inputNode);
+    fxChain.outputNode.connect(fadeGain);
+    fadeGain.connect(offlineCtx.destination);
   }
-
-  if (dspParams.vinylNoiseGain > 0.001) {
-    fxChain.ensureVinylNoiseRunning(0);
-  }
-
-  source.connect(fxChain.inputNode);
-  fxChain.outputNode.connect(fadeGain);
-  fadeGain.connect(offlineCtx.destination);
 
   try {
     // 输出样本数已限定墙钟时长；源从裁剪点按实际速率播放至离线上下文结束。
@@ -171,13 +210,22 @@ export const renderOfflineMusicAudioWav = async (
         offlineCtx.startRendering().then(resolve, reject);
       });
       signal?.throwIfAborted();
-      return encodeAudioBufferToWav(rendered);
+      if (identity) {
+        return encodeAudioBufferToWav(rendered, bitsPerSample);
+      }
+      const left = rendered.getChannelData(0);
+      const right = rendered.numberOfChannels > 1 ? rendered.getChannelData(1) : left;
+      const guardedL = new Float32Array(left.length);
+      const guardedR = new Float32Array(right.length);
+      for (let i = 0; i < left.length; i += 1) {
+        guardedL[i] = applySoftPeakGuard(left[i] ?? 0);
+        guardedR[i] = applySoftPeakGuard(right[i] ?? 0);
+      }
+      return encodePcmChannelsToWav(guardedL, guardedR, rendered.sampleRate, bitsPerSample);
     } finally {
       if (stop) signal?.removeEventListener('abort', stop);
     }
   } finally {
-    fxChain.dispose();
-    source.disconnect();
-    fadeGain.disconnect();
+    fxChain?.dispose();
   }
 };

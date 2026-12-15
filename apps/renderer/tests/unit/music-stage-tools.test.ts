@@ -254,10 +254,44 @@ it('切换后期与声场按预设初始化，显式值优先且引擎实际启�
   expect(edit.draft).toMatchObject({ audioFxIntensity: 0, playbackRate: 1 });
   const invalid = await edit.execute([
     call('set_stage_params', { exposure: 31 }),
-    call('set_audio_fx', { playbackRate: 1.4 }),
+    call('set_audio_fx', { playbackRate: 1.8 }),
     call('set_storyboard', { enabled: true }),
   ]);
   expect(invalid.every((r) => !r.ok)).toBe(true);
+
+  // 开放声场：自由组合 1.15x 加速 + 10s 环绕 + 雨声 + 人声 EQ，再通过 inspect_stage('audio') 完整回读
+  const openRes = await edit.execute([
+    call('set_audio_fx', {
+      preset: '8d-orbit',
+      playbackRate: 1.15,
+      patch: {
+        spatial: { periodSec: 10 },
+        eq: { add: [{ id: 'vocal', type: 'peaking', freqHz: 3200, gainDb: 2, q: 1.2 }] },
+        ambience: {
+          add: [
+            {
+              id: 'rain',
+              kind: 'rain-window',
+              levelDb: -26,
+              lowCutHz: 180,
+              highCutHz: 9000,
+              stereoWidth: 0.9,
+              seed: 7,
+            },
+          ],
+        },
+      },
+    }),
+    call('inspect_stage', { parts: ['audio'] }),
+  ]);
+  expect(openRes.every((r) => r.ok)).toBe(true);
+  expect(edit.draft.playbackRate).toBe(1.15);
+  expect(edit.draft.audioDsp?.spatial.periodSec).toBe(10);
+  expect(edit.draft.audioDsp?.eq.some((b) => b.id === 'vocal')).toBe(true);
+  expect(edit.draft.audioDsp?.ambience.some((a) => a.id === 'rain')).toBe(true);
+  const inspectedAudio = (openRes[1]?.data as Record<string, unknown>)?.audio as Record<string, unknown>;
+  expect(inspectedAudio?.isIdentityBypass).toBe(false);
+  expect((inspectedAudio?.telemetry as Record<string, unknown>)?.status).toBe('unmeasured');
 });
 
 it('手动锚点覆盖旧的智能位置，同轮隐藏声场光轨与开启 8D 不依赖顺序', async () => {
@@ -332,4 +366,85 @@ it('频谱、空间游标和实际音效三个开关互相独立，纯净预设�
     postFx: createPostFxForPreset('clean'),
   });
   expect(toVisualScene(edit.draft).foregroundMode).toBe('sound-rail');
+});
+
+it('程序化 3D 工具支持新建、受控纹理槽校验、版本化参数与源码局部修改及 script 相机保护', async () => {
+  const { edit } = setup(aurora, {
+    images: [
+      { assetId: 'img-cover', name: 'cover.png', role: 'auto' },
+      { assetId: 'img-ref', name: 'ref.png', role: 'reference' },
+    ],
+    context: {
+      imageAssets: [photo('img-cover'), photo('img-ref')],
+    },
+  });
+
+  const code = [
+    'function build(api) {',
+    "  const tex = api.useTextureSlot('cover');",
+    '  const g = api.createSphereGeometry({ radius: 1 });',
+    '  const m = api.createStandardMaterial({ map: tex });',
+    "  api.addMesh({ id: 'orb', geometry: g, material: m });",
+    '  return { update(frame) { api.setTransform("orb", { rotation: [0, frame.time, 0] }); } };',
+    '}',
+  ].join('\n');
+
+  // 1. 严禁把 role="reference" 图片绑定到 3D 纹理槽
+  const refBlocked = await edit.execute([
+    call('set_custom_3d_scene', {
+      code,
+      textureSlots: { cover: 'img-ref' },
+    }),
+  ]);
+  expect(refBlocked[0]?.ok).toBe(false);
+  expect(refBlocked[0]?.error).toMatch(/参考图/);
+
+  // 2. 使用合法素材槽创建程序化 3D 作品，清除旧 JSON 载荷
+  const created = await edit.execute([
+    call('set_custom_3d_scene', {
+      code,
+      seed: 17,
+      parameters: { strandLength: { type: 'number', value: 1.0, min: 0.4, max: 2.5 } },
+      textureSlots: { cover: 'img-cover' },
+      cameraControl: 'host',
+    }),
+  ]);
+  expect(created[0]?.ok).toBe(true);
+  expect(edit.draft.shaderId).toBe('custom-3d');
+  expect(edit.draft.custom3dScene).toBeUndefined();
+  const rev1 = edit.draft.custom3dProgram!.digest;
+
+  // 3. 按行范围 inspect_stage 回读源码与参数
+  const inspected = await edit.execute([call('inspect_stage', { parts: ['scene3d'], lineStart: 2, lineEnd: 4 })]);
+  expect(inspected[0]?.ok).toBe(true);
+  const scene3dData = (inspected[0]?.data as Record<string, unknown>)?.scene3d as Record<string, unknown>;
+  expect(scene3dData?.revision).toBe(rev1);
+  expect(scene3dData?.lineRange).toEqual([2, 4]);
+  expect(String(scene3dData?.code)).toContain("useTextureSlot('cover')");
+
+  // 4. 版本化局部参数微调保留源码与纹理槽不变，且 host 模式支持 patch_3d_camera
+  const patched = await edit.execute([
+    call('set_custom_3d_scene', {
+      baseRevision: rev1,
+      patch: { parameters: { strandLength: 1.4 } },
+    }),
+    call('patch_3d_camera', { position: [0, 2, 7], fov: 38 }),
+  ]);
+  expect(patched.every((r) => r.ok)).toBe(true);
+  expect(edit.draft.custom3dProgram!.parameters.strandLength!.value).toBe(1.4);
+  expect(edit.draft.custom3dProgram!.code).toBe(code);
+  expect(edit.draft.camera3dPatch?.fov).toBe(38);
+
+  // 5. 切换为 script 相机控制权后，patch_3d_camera 必须明确拒绝而非谎报成功
+  const rev2 = edit.draft.custom3dProgram!.digest;
+  const toScript = await edit.execute([
+    call('set_custom_3d_scene', {
+      baseRevision: rev2,
+      patch: { cameraControl: 'script' },
+    }),
+    call('patch_3d_camera', { fov: 50 }),
+  ]);
+  expect(toScript[0]?.ok).toBe(true);
+  expect(toScript[1]?.ok).toBe(false);
+  expect(toScript[1]?.error).toMatch(/cameraControl="script"/);
 });

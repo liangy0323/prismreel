@@ -45,8 +45,28 @@ export class MusicVisualEngine {
     this.bgRenderer.clearScene();
   }
 
-  public prepareScene(scene: MusicVisualScene, transition?: ShaderTransitionSpec | null): Promise<void> {
-    return this.bgRenderer.prepareScene(scene, transition);
+  public prepareScene(
+    scene: MusicVisualScene,
+    transition?: ShaderTransitionSpec | null,
+    slotImages?: Record<string, TexImageSource | null>,
+    fromSlotImages?: Record<string, TexImageSource | null>
+  ): Promise<void> {
+    return this.bgRenderer.prepareScene(scene, transition, slotImages, fromSlotImages);
+  }
+
+  /**
+   * 异步准备当前帧的程序化 3D 沙箱状态；普通 2D、旗舰与旧版 3D 场景直接零开销返回。
+   */
+  public prepareFrame(
+    timeSec: number,
+    audioFrame: EngineAudioFrame,
+    scene: MusicVisualScene,
+    devicePixelRatio = 2,
+    transition?: ShaderTransitionSpec | null
+  ): Promise<void> {
+    if (this.isDisposed) return Promise.resolve();
+    const size = resolveStageResolution(scene.aspectRatio, devicePixelRatio);
+    return this.bgRenderer.prepareFrame(scene, timeSec, audioFrame, size.bgWidth, size.bgHeight, transition);
   }
 
   /**
@@ -133,13 +153,15 @@ export class MusicVisualEngine {
   }
 
   /**
-   * 在当前舞台的实际背景管线上校验独立 3D 场景。
+   * 在当前舞台的实际背景管线上校验独立 3D 场景（同时支持旧版声明式 JSON 与新版程序化 3D 沙箱试绘）。
    */
   public compileCustom3DScene(
     scene: MusicVisualScene,
-    meta?: Pick<ForegroundOverlayContext, 'trackTitle' | 'artist'>
+    meta?: Pick<ForegroundOverlayContext, 'trackTitle' | 'artist'>,
+    slotImages?: Record<string, TexImageSource | null>,
+    clipDurationSec?: number
   ): Promise<ShaderCompileResult> {
-    return this.bgRenderer.compileCustom3DScene(scene, meta);
+    return this.bgRenderer.compileCustom3DScene(scene, meta, slotImages, clipDurationSec);
   }
 
   /**

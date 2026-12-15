@@ -8,7 +8,10 @@ import {
   MUSIC_VISUAL_LYRIC_STYLES,
   MUSIC_VISUAL_SAFE_AREA_PRESETS,
   MUSIC_POST_FX_PRESET_IDS,
+  normalizeAudioDsp,
   sanitizeCustom3DScene,
+  validateAudioDsp,
+  validateCustom3DProgram,
   validateMusicFragment,
 } from '@prismreel/shared';
 import type {
@@ -151,7 +154,27 @@ export const checkStage = (stage: MusicStageParams): MusicStageParams => {
   numberIn(safe.playbackRate, 0.25, 4);
   numberIn(safe.cover.scale, 0.1, 4);
   for (const value of [safe.audioFxIntensity, safe.postFx.bloom, safe.postFx.grain]) numberIn(value, 0, 1);
-  if (safe.custom3dScene || safe.shaderId === 'custom-3d') {
+  if (safe.audioDsp !== undefined) {
+    const audioIssues = validateAudioDsp(safe.audioDsp);
+    if (audioIssues.length > 0) invalid('开放声场：' + audioIssues[0]!.field);
+    safe.audioDsp = normalizeAudioDsp(safe.audioDsp);
+  }
+  if (safe.custom3dProgram !== undefined) {
+    const programResult = validateCustom3DProgram(safe.custom3dProgram);
+    if (!programResult.program || programResult.diagnostics.length) {
+      invalid('程序化 3D 舞台：' + (programResult.diagnostics[0] ?? '格式无效'));
+    }
+    safe.custom3dProgram = programResult.program!;
+  }
+  if (safe.shaderId === 'custom-3d') {
+    if (safe.custom3dProgram && safe.custom3dScene) {
+      invalid('3D 舞台载荷互斥：custom3dProgram 与 custom3dScene 不可同时生效');
+    }
+    if (!safe.custom3dProgram && !safe.custom3dScene) {
+      invalid('3D 舞台');
+    }
+  }
+  if (safe.custom3dScene) {
     const result = sanitizeCustom3DScene(safe.custom3dScene);
     if (!result.scene || result.diagnostics.length) invalid('3D 舞台');
     safe.custom3dScene = result.scene!;

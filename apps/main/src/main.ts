@@ -10,6 +10,7 @@ import { createMainWindow, getMainWindow } from '@/core/window-manager';
 import { registerIpcHandlers } from '@/ipc';
 import { isDev } from '@/utils';
 import { registerMusicVisualStudio } from '@/studios/music-visual';
+import { disposeThreeSandboxProcess } from '@/studios/music-visual/three-sandbox-bridge';
 
 app.setAppUserModelId(isDev() ? DEV_APP_USER_MODEL_ID : PROD_APP_USER_MODEL_ID);
 
@@ -42,6 +43,7 @@ if (!gotTheLock) {
     }
     disposeUpdateService();
     disposeAgentProcess();
+    disposeThreeSandboxProcess();
     closeDatabase();
   });
 

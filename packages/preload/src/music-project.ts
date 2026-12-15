@@ -21,4 +21,5 @@ export const musicProjectBridge: MusicProjectsAPI = {
   saveTemplate: (...args) => ipcRenderer.invoke(IPC_CHANNELS.MUSIC_TEMPLATE_SAVE, ...args),
   applyTemplate: (...args) => ipcRenderer.invoke(IPC_CHANNELS.MUSIC_TEMPLATE_APPLY, ...args),
   deleteTemplate: (...args) => ipcRenderer.invoke(IPC_CHANNELS.MUSIC_TEMPLATE_DELETE, ...args),
+  connect3DSandbox: () => ipcRenderer.invoke(IPC_CHANNELS.MUSIC_THREE_SANDBOX_CONNECT),
 };

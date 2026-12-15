@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 
 const require = createRequire(import.meta.url);
 const {
+  buildFfmpegCompressedMuxArgs,
   buildFfmpegExportArgs,
   buildVideoEncoderArgs,
   getVideoEncoderInfo,
@@ -72,14 +73,17 @@ describe('主进程 FFmpeg 导出参数与路径解析（ffmpeg-args）', () => 
     assert.ok(wavMuxArgs.includes('1080x1920'));
     assert.ok(wavMuxArgs.includes('C:\\tmp\\mixed.wav'));
     assert.ok(wavMuxArgs.includes('aac'));
+    assert.ok(wavMuxArgs.includes('320k'));
+    assert.ok(wavMuxArgs.includes('48000'));
     assert.ok(wavMuxArgs.includes('-shortest'));
+    assert.ok(!wavMuxArgs.includes('-af'), 'rendered-wav 不应叠加重复淡化或滤镜');
     assert.ok(wavMuxArgs.includes('16'));
     assert.ok(wavMuxArgs.includes('-maxrate') && wavMuxArgs.includes('20000k'));
     assert.ok(wavMuxArgs.includes('-g') && wavMuxArgs.includes('60'));
     assert.ok(!wavMuxArgs.includes('-an'));
   });
 
-  it('构建 source-file 兜底模式的裁剪、通用滤镜与首尾淡入淡出参数', () => {
+  it('构建 source-file 原声直读模式的裁剪、结构化首尾淡入淡出与双路径统一 48 kHz / AAC 码率', () => {
     const args = buildFfmpegExportArgs({
       width: 1280,
       height: 720,
@@ -92,7 +96,6 @@ describe('主进程 FFmpeg 导出参数与路径解析（ffmpeg-args）', () => 
       clipDurationSec: 15,
       fadeInSec: 2,
       fadeOutSec: 2,
-      audioFilters: ['  volume=0.8  ', '', '  ', 'lowpass=f=3000'],
     });
     const ssIdx = args.indexOf('-ss');
     const audioInputIdx = args.indexOf('D:\\media\\track.mp3');
@@ -100,7 +103,25 @@ describe('主进程 FFmpeg 导出参数与路径解析（ffmpeg-args）', () => 
     const afIdx = args.indexOf('-af');
     assert.ok(afIdx > 0);
     const filterChain = args[afIdx + 1];
-    assert.equal(filterChain, 'volume=0.8,lowpass=f=3000,afade=t=in:st=0:d=2.000,afade=t=out:st=13.000:d=2.000');
+    assert.equal(filterChain, 'afade=t=in:st=0:d=2.000,afade=t=out:st=13.000:d=2.000');
+    assert.equal(args[args.indexOf('-b:a') + 1], '256k');
+    assert.equal(args[args.indexOf('-ar') + 1], '48000');
+
+    const muxArgs = buildFfmpegCompressedMuxArgs({
+      videoInputPath: 'D:\\tmp\\video.mp4',
+      outputPath: 'D:\\out\\mux.mp4',
+      quality: 'high',
+      audioMode: 'source-file',
+      audioInputPath: 'D:\\media\\track.flac',
+      trimStartSec: 12.5,
+      clipDurationSec: 15,
+      fadeInSec: 2,
+      fadeOutSec: 2,
+    });
+    assert.equal(muxArgs[muxArgs.indexOf('-af') + 1], 'afade=t=in:st=0:d=2.000,afade=t=out:st=13.000:d=2.000');
+    assert.equal(muxArgs[muxArgs.indexOf('-b:a') + 1], '320k');
+    assert.equal(muxArgs[muxArgs.indexOf('-ar') + 1], '48000');
+    assert.equal(muxArgs.includes('-shortest'), false);
     assert.deepEqual(resolveVideoQualityFlags('standard'), { preset: 'superfast', crf: '22' });
     assert.deepEqual(resolveVideoQualityFlags('high'), { preset: 'veryfast', crf: '19' });
     assert.deepEqual(resolveVideoQualityFlags('master'), { preset: 'medium', crf: '16' });

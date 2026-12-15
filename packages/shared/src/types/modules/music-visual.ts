@@ -1,5 +1,5 @@
 import type { MUSIC_FOREGROUND_LAYERS, MUSIC_FOREGROUND_SWITCHES } from '../../constants/modules/music-visual';
-import type { AspectRatio, Custom3DCameraPatch, Custom3DSceneSpec, ThemePalette } from './scene';
+import type { AspectRatio, Custom3DCameraPatch, Custom3DProgramSpec, Custom3DSceneSpec, ThemePalette } from './scene';
 
 /**
  * 导演支持控制的全部前景图层。
@@ -1025,9 +1025,14 @@ export interface MusicVisualScene {
   customFragmentShader?: string;
 
   /**
-   * 由宿主校验的声明式 3D 舞台。
+   * 由宿主校验的旧版声明式 3D 舞台（与 `custom3dProgram` 互斥）。
    */
   custom3dScene?: Custom3DSceneSpec;
+
+  /**
+   * 由宿主校验并在隔离沙箱运行的开放程序化 3D 舞台（与 `custom3dScene` 互斥）。
+   */
+  custom3dProgram?: Custom3DProgramSpec;
 
   /**
    * 时间轴求值产生的当前段 3D 镜头覆盖，持久化使用段落内的原始参数。

@@ -87,10 +87,12 @@ export const applySectionPatchToScene = (
   const overlay = wantsImage && overlayOpacity > 0 ? baseScene.customFragmentShader : undefined;
   const requestedShader: MusicVisualShaderId = wantsImage ? 'image-backdrop' : (patch.shaderId ?? baseScene.shaderId);
   const threeScene = storyboard?.custom3dScene ?? baseScene.custom3dScene;
+  const threeProgram = baseScene.custom3dProgram;
+  const hasThree = Boolean(threeProgram || threeScene);
   const nextShaderId =
     (requestedShader === 'custom' && !customSource) ||
     (requestedShader === 'image-backdrop' && !mergedImage) ||
-    (requestedShader === 'custom-3d' && !threeScene)
+    (requestedShader === 'custom-3d' && !hasThree)
       ? 'prism-aurora'
       : requestedShader;
   const nextPostFx = patch.postFxPreset
@@ -118,11 +120,17 @@ export const applySectionPatchToScene = (
   } else {
     delete merged.customFragmentShader;
   }
-  if (nextShaderId === 'custom-3d' && threeScene) {
+  if (nextShaderId === 'custom-3d' && threeProgram) {
+    merged.custom3dProgram = threeProgram;
+    delete merged.custom3dScene;
+    merged.camera3dPatch = patch.camera3dPatch ?? baseScene.camera3dPatch;
+  } else if (nextShaderId === 'custom-3d' && threeScene) {
     merged.custom3dScene = threeScene;
+    delete merged.custom3dProgram;
     merged.camera3dPatch = patch.camera3dPatch;
   } else {
     delete merged.custom3dScene;
+    delete merged.custom3dProgram;
     delete merged.camera3dPatch;
   }
   if (nextShaderId === 'image-backdrop' && mergedImage) {
@@ -146,7 +154,7 @@ export const buildRuleBasedStoryboard = (
 ): MusicVisualStoryboard => {
   const keepImage = baseScene.shaderId === 'image-backdrop' && Boolean(baseScene.backgroundImage);
   const keepCustom = baseScene.shaderId === 'custom' && Boolean(baseScene.customFragmentShader);
-  const keepThree = baseScene.shaderId === 'custom-3d' && Boolean(baseScene.custom3dScene);
+  const keepThree = baseScene.shaderId === 'custom-3d' && Boolean(baseScene.custom3dProgram || baseScene.custom3dScene);
   const baseBuiltin =
     baseScene.shaderId === 'custom' || baseScene.shaderId === 'custom-3d' || baseScene.shaderId === 'image-backdrop'
       ? 'prism-aurora'

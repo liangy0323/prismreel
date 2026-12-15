@@ -1,8 +1,11 @@
 import type {
+  Custom3DTrialDiagnostics,
   DedicatedMusicShaderId,
   MusicTransitionStyle,
   MusicVisualScene,
   MusicVisualShaderId,
+  ThreeSandboxRequest,
+  ThreeSandboxResponse,
 } from '@prismreel/shared';
 
 /**
@@ -245,10 +248,25 @@ export interface ShaderCompileResult {
   ok: boolean;
 
   /**
-   * 失败时返回的 GLSL 编译器诊断信息
+   * 失败时返回的 GLSL 或程序化 3D 诊断信息
    */
   error?: string;
+
+  /**
+   * 程序化 3D 试绘探针产出的客观指标与非阻断观察提示
+   */
+  trialDiagnostics?: Custom3DTrialDiagnostics;
 }
+
+/**
+ * 渲染端工作台注入的隔离 3D 沙箱 MessagePort 连接函数（保持渲染内核零 Electron 依赖）
+ */
+export type ThreeSandboxPortConnector = () => Promise<MessagePort>;
+
+/**
+ * 单测或离屏测试可注入的进程内沙箱直接处理器
+ */
+export type ThreeSandboxDirectHandler = (request: ThreeSandboxRequest) => Promise<ThreeSandboxResponse>;
 
 /**
  * 双着色器转场帧的确定性混合曲线参数

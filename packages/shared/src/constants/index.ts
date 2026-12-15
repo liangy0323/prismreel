@@ -1,4 +1,6 @@
 export * from './modules/director';
+export * from './modules/audio-dsp';
+export * from './modules/custom-3d-program';
 export * from './modules/export';
 export * from './modules/ipc';
 export * from './modules/model';

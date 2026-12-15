@@ -3,8 +3,10 @@ import {
   MUSIC_AUDIO_FX_PRESETS,
   MUSIC_VISUAL_FLAGSHIPS,
   MUSIC_VISUAL_FLAGSHIP_SHADER_IDS,
+  applyAudioDspPatch,
+  resolveEffectiveAudioDsp,
 } from '@prismreel/shared';
-import type { MusicVisualScene } from '@prismreel/shared';
+import type { AudioDspMutationInput, AudioDspSpec, MusicVisualScene } from '@prismreel/shared';
 
 import type { MusicStageParams } from '@/types';
 import { createPostFxForPreset } from '@/engine/webgl/post-fx';
@@ -23,20 +25,53 @@ export const changePostFx = (
 };
 
 /**
- * 切换声场时同时更新强度和倍速。关闭音效时零强度也是有效的默认值。
+ * 将展开后的 `AudioDspSpec` 投影回兼容展示字段，保证手调面板、历史列表与导演共享唯一真相源。
+ */
+export const projectAudioDspToStageFields = (
+  spec: AudioDspSpec
+): Pick<MusicStageParams, 'audioFxPreset' | 'audioFxIntensity' | 'playbackRate' | 'audioDsp'> => ({
+  audioFxPreset: spec.recipe === 'custom' ? 'off' : spec.recipe,
+  audioFxIntensity: spec.intensity,
+  playbackRate: spec.time.playbackRate,
+  audioDsp: spec,
+});
+
+/**
+ * 切换声场或局部修改开放 DSP 机架。同时更新 `audioDsp` 与兼容摘要字段；
+ * 在已自定义声场上仅调整配方强度时，保留用户/导演追加的独立频段、调制与环境声。
  */
 export const changeAudioFx = (
   state: MusicStageParams,
-  patch: Partial<Pick<MusicStageParams, 'audioFxPreset' | 'audioFxIntensity' | 'playbackRate'>>
-): Pick<MusicStageParams, 'audioFxPreset' | 'audioFxIntensity' | 'playbackRate'> => {
-  const preset = patch.audioFxPreset ?? state.audioFxPreset;
-  const defaults =
-    preset === state.audioFxPreset ? undefined : MUSIC_AUDIO_FX_PRESETS.find((item) => item.id === preset);
-  return {
-    audioFxPreset: preset,
-    audioFxIntensity: patch.audioFxIntensity ?? defaults?.defaultIntensity ?? state.audioFxIntensity,
-    playbackRate: patch.playbackRate ?? defaults?.defaultPlaybackRate ?? state.playbackRate,
-  };
+  patch: Partial<Pick<MusicStageParams, 'audioFxPreset' | 'audioFxIntensity' | 'playbackRate' | 'audioDsp'>> & {
+    mutation?: AudioDspMutationInput;
+  }
+): Pick<MusicStageParams, 'audioFxPreset' | 'audioFxIntensity' | 'playbackRate' | 'audioDsp'> => {
+  if (patch.audioDsp) {
+    return projectAudioDspToStageFields(patch.audioDsp);
+  }
+  const currentDsp = resolveEffectiveAudioDsp(state);
+  if (patch.mutation) {
+    const nextDsp = applyAudioDspPatch(currentDsp, patch.mutation);
+    return projectAudioDspToStageFields(nextDsp);
+  }
+  const presetChanged =
+    patch.audioFxPreset !== undefined &&
+    (patch.audioFxPreset !== state.audioFxPreset || currentDsp.recipe === 'custom');
+  const defaults = presetChanged ? MUSIC_AUDIO_FX_PRESETS.find((item) => item.id === patch.audioFxPreset) : undefined;
+  const nextDsp = applyAudioDspPatch(currentDsp, {
+    ...(presetChanged ? { preset: patch.audioFxPreset } : {}),
+    ...(patch.audioFxIntensity !== undefined
+      ? { intensity: patch.audioFxIntensity }
+      : defaults
+        ? { intensity: defaults.defaultIntensity }
+        : {}),
+    ...(patch.playbackRate !== undefined
+      ? { playbackRate: patch.playbackRate }
+      : defaults
+        ? { playbackRate: defaults.defaultPlaybackRate }
+        : {}),
+  });
+  return projectAudioDspToStageFields(nextDsp);
 };
 
 /**
@@ -81,6 +116,7 @@ export const toVisualScene = (stage: MusicStageParams): MusicVisualScene => {
     shaderId: stage.shaderId,
     customFragmentShader: stage.customFragmentShader,
     custom3dScene: stage.custom3dScene,
+    custom3dProgram: stage.custom3dProgram,
     camera3dPatch: stage.camera3dPatch,
     backgroundImage: stage.backgroundImage,
     palette: { c3: stage.palette.c3 ?? stage.palette.c2, ...stage.palette },
@@ -126,7 +162,9 @@ export const reduceStage = (state: MusicStageParams, patch: Partial<MusicStagePa
     next.shaderId !== state.shaderId ||
     (next.shaderId === 'image-backdrop' && next.backgroundImage?.assetId !== state.backgroundImage?.assetId) ||
     (next.shaderId === 'custom' && next.customFragmentShader !== state.customFragmentShader) ||
-    (next.shaderId === 'custom-3d' && next.custom3dScene?.nodes !== state.custom3dScene?.nodes);
+    (next.shaderId === 'custom-3d' &&
+      (next.custom3dScene?.nodes !== state.custom3dScene?.nodes ||
+        next.custom3dProgram?.digest !== state.custom3dProgram?.digest));
   // 只有保留旧分镜且显式替换了主舞台时才暂停旧分镜；本轮同时新建或更新的分镜绝不误杀。
   if (
     board === state.storyboard &&

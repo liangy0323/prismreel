@@ -1,5 +1,6 @@
+import type { AudioDspSpec } from './audio-dsp';
 import type { DirectorActionTraceItem } from './director';
-import type { AspectRatio, Custom3DCameraPatch, Custom3DSceneSpec } from './scene';
+import type { AspectRatio, Custom3DCameraPatch, Custom3DProgramSpec, Custom3DSceneSpec } from './scene';
 import type {
   AudioTrimRange,
   LyricLine,
@@ -136,9 +137,13 @@ export interface MusicStageParams {
    */
   customFragmentShader?: string;
   /**
-   * 自定义三维舞台的受限场景描述
+   * 自定义三维舞台的旧版受限声明式场景描述（与 `custom3dProgram` 互斥）
    */
   custom3dScene?: Custom3DSceneSpec;
+  /**
+   * 自定义三维舞台的开放程序化作品载荷（与 `custom3dScene` 互斥）
+   */
+  custom3dProgram?: Custom3DProgramSpec;
   /**
    * 在原有三维镜头上应用的局部调整
    */
@@ -244,6 +249,10 @@ export interface MusicStageParams {
    * 相对于原曲的播放速度
    */
   playbackRate: number;
+  /**
+   * 开放式可组合声学 DSP 完整展开配置（存在时为试听、导出与导演读写的唯一真相源；旧工程省略时按历史预设无损推导）
+   */
+  audioDsp?: AudioDspSpec;
   /**
    * 由渲染宿主统一执行的画面后期配置
    */
@@ -517,4 +526,8 @@ export interface MusicProjectsAPI {
    * 移除个人模板及其独立保存的素材
    */
   deleteTemplate(templateId: string): Promise<void>;
+  /**
+   * 按需懒启动并连接隔离的程序化 3D 沙箱进程（经受控 MessagePort 交付渲染端）
+   */
+  connect3DSandbox(): Promise<boolean>;
 }

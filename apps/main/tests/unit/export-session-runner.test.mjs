@@ -412,6 +412,17 @@ describe('主进程导出会话生命周期与安全回归（export-session-runn
       assert.equal(unsafeFilters.ok, false);
       assert.match(unsafeFilters.reason, /音频滤镜/);
 
+      const invalidWav = await manager.startExportSession(mockWin.adapter, {
+        width: 1280,
+        height: 720,
+        fps: 30,
+        durationSec: 1 / 30,
+        quality: 'high',
+        audio: { mode: 'rendered-wav', wavBytes: new Uint8Array(128) },
+      });
+      assert.equal(invalidWav.ok, false);
+      assert.match(invalidWav.reason ?? '', /WAV/);
+
       const outsideTarget = join(tmpdir(), 'unapproved-arbitrary-target.mp4');
       const unapproved = await manager.startExportSession(mockWin.adapter, {
         width: 1280,

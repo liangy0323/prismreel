@@ -1,4 +1,4 @@
-import type { AudioTrimRange, MusicAudioFxPreset } from '@prismreel/shared';
+import type { AudioDspSpec, AudioTrimRange, MusicAudioFxPreset } from '@prismreel/shared';
 
 /**
  * 离线 PCM/FFT/节拍分析产出结构（全部使用紧凑 TypedArray，支持零拷贝跨线程 Transfer）
@@ -171,12 +171,29 @@ export interface AudioFxState {
    * 8D 兼容混响干湿基数（0~1）
    */
   reverbMix: number;
+
+  /**
+   * 开放式可组合声学 DSP 完整展开配置（存在时为运行时唯一真相源）
+   */
+  audioDsp?: AudioDspSpec;
 }
 
 /**
  * 由纯函数计算得出的各 Web Audio DSP 节点参数快照（零浏览器依赖，可直接单测）
  */
 export interface AudioFxDspParameters {
+  /**
+   * 是否处于恒等原声真旁路状态（为 true 时完全绕过滤波器、混响、声像与限幅器）
+   */
+  bypass: boolean;
+  /**
+   * 效果支路前置动态余量增益（线性倍率，避免高响度母带进入 EQ/混响后提前削波）
+   */
+  preHeadroomGain: number;
+  /**
+   * 混响发送端高通低切频率（Hz，过滤低频防止混响浑浊）
+   */
+  reverbLowCutHz: number;
   /**
    * 混响脉冲响应预设
    */
@@ -296,9 +313,19 @@ export interface OfflineAudioRenderOptions {
   reverbMix?: number;
 
   /**
-   * 目标输出采样率（默认 44100）
+   * 开放式可组合声学 DSP 完整展开配置（存在时优先于旧版预设字段）
+   */
+  audioDsp?: AudioDspSpec;
+
+  /**
+   * 目标输出采样率（默认 48000）
    */
   sampleRate?: number;
+
+  /**
+   * 目标输出 PCM 位深（默认 24-bit）
+   */
+  bitsPerSample?: 16 | 24;
 }
 
 /**
@@ -329,4 +356,58 @@ export interface UpdateAudioFxInput {
    * 混响与干声混合比例
    */
   reverbMix?: number;
+  /**
+   * 开放式可组合声学 DSP 完整展开配置
+   */
+  audioDsp?: AudioDspSpec;
+}
+
+/**
+ * 在指定成片墙钟时刻计算出的确定性 3D / 8D 空间坐标与声像标量
+ */
+export interface SpatialPoseSample {
+  /**
+   * 归一化左右声像标量（-1 最左，0 居中，+1 最右），同时驱动 StereoPanner 与画面光向游标
+   */
+  panScalar: number;
+
+  /**
+   * 单声源 HRTF 3D 位置 [x, y, z]（Listener 位于原点，朝向 -z）
+   */
+  monoPos: readonly [number, number, number];
+
+  /**
+   * 双声源立体声 HRTF 左声道虚拟位置 [x, y, z]
+   */
+  leftPos: readonly [number, number, number];
+
+  /**
+   * 双声源立体声 HRTF 右声道虚拟位置 [x, y, z]
+   */
+  rightPos: readonly [number, number, number];
+}
+
+/**
+ * 音频处理图中单条运行态程序化环境氛围层节点句柄
+ */
+export interface ActiveAmbienceHandle {
+  /**
+   * 确定性循环噪声源节点
+   */
+  source: AudioBufferSourceNode;
+
+  /**
+   * 低切高通滤波器
+   */
+  lowCut: BiquadFilterNode;
+
+  /**
+   * 高切低通滤波器
+   */
+  highCut: BiquadFilterNode;
+
+  /**
+   * 该层输出声级增益节点
+   */
+  gain: GainNode;
 }

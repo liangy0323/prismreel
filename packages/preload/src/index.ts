@@ -31,6 +31,7 @@ const forwardPortChannel = (channel: string): void => {
 
 forwardPortChannel(IPC_CHANNELS.EXPORT_PORT);
 forwardPortChannel(IPC_CHANNELS.AGENT_PORT);
+forwardPortChannel(IPC_CHANNELS.MUSIC_THREE_SANDBOX_PORT);
 
 /**
  * 暴露给渲染进程的安全 IPC 桥接对象

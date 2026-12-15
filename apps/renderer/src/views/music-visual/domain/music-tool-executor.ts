@@ -1,4 +1,7 @@
 import {
+  AUDIO_DSP_LIMITS,
+  CUSTOM_3D_PROGRAM_FORMAT_VERSION,
+  CUSTOM_3D_RUNTIME_VERSION,
   DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS,
   DEFAULT_MUSIC_STORYBOARD,
   MUSIC_AUDIO_FX_PRESET_IDS,
@@ -10,14 +13,26 @@ import {
   MUSIC_TRANSITION_STYLES,
   MUSIC_VISUAL_LYRIC_STYLES,
   MUSIC_VISUAL_SAFE_AREA_PRESETS,
+  applyAudioDspPatch,
+  applyCustom3DProgramPatch,
+  isIdentityAudioDsp,
+  resolveAudioTiming,
+  resolveEffectiveAudioDsp,
   sanitizeCustom3DCameraPatch,
   sanitizeCustom3DScene,
+  summarizeActiveAudioModules,
+  validateCustom3DProgram,
   validateMusicFragment,
 } from '@prismreel/shared';
 import type {
+  AudioDspMutationInput,
+  AudioDspPatch,
+  Custom3DProgramPatchInput,
+  Custom3DTrialDiagnostics,
   DirectorActionTraceItem,
   DirectorSessionCall,
   DirectorToolResult,
+  MusicAudioFxPreset,
   MusicBackgroundImagePatch,
   MusicStoryboardSection,
   MusicTransitionStyle,
@@ -188,14 +203,27 @@ export const createMusicToolExecutor = (setup: MusicToolSetup): MusicToolExecuto
   };
 
   let draft: MusicStageParams = base;
+  let last3DTrialDiagnostics: Custom3DTrialDiagnostics | undefined;
+
+  const assertTextureSlotsAuthorized = (slots: Record<string, string>): void => {
+    for (const [slot, assetId] of Object.entries(slots)) {
+      requireProjectAssetId(assetId);
+      if (isReferenceImage(assetId)) {
+        throw new Error(
+          `3D 纹理槽位「${slot}」绑定了仅作参考的图片（${assetId}，role="reference"），参考图仅可用于 inspect_stage 取色，禁止进入 3D 作品。`
+        );
+      }
+    }
+  };
 
   const inspect = async (
     args: Record<string, unknown>
   ): Promise<{ data: Record<string, unknown>; label: string; detail: string; summary: string }> => {
-    requireAllowedKeys(args, ['parts', 'assetId']);
-    const { parts = [], assetId } = args;
+    requireAllowedKeys(args, ['parts', 'assetId', 'lineStart', 'lineEnd']);
+    const { parts = [], assetId, lineStart, lineEnd } = args;
     const allowedParts = [
       'assets',
+      'audio',
       'lyrics',
       'shader',
       'overlayShader',
@@ -230,7 +258,35 @@ export const createMusicToolExecutor = (setup: MusicToolSetup): MusicToolExecuto
       detailItems.push('叠加光效源码');
     }
     if (parts.includes('scene3d')) {
-      data.scene3d = draft.shaderId === 'custom-3d' ? (draft.custom3dScene ?? null) : null;
+      if (draft.shaderId === 'custom-3d' && draft.custom3dProgram) {
+        const prog = draft.custom3dProgram;
+        const allLines = prog.code.split('\n');
+        const start =
+          typeof lineStart === 'number' && Number.isInteger(lineStart) && lineStart >= 1
+            ? Math.min(allLines.length, lineStart)
+            : 1;
+        const end =
+          typeof lineEnd === 'number' && Number.isInteger(lineEnd) && lineEnd >= start
+            ? Math.min(allLines.length, lineEnd)
+            : allLines.length;
+        const sliced = allLines.slice(start - 1, end).join('\n');
+        data.scene3d = {
+          format: 'program',
+          formatVersion: prog.formatVersion,
+          runtimeVersion: prog.runtimeVersion,
+          revision: prog.digest,
+          seed: prog.seed,
+          cameraControl: prog.cameraControl,
+          parameters: prog.parameters,
+          textureSlots: prog.textureSlots,
+          totalLines: allLines.length,
+          lineRange: [start, end],
+          code: sliced,
+          ...(last3DTrialDiagnostics ? { lastTrialDiagnostics: last3DTrialDiagnostics } : {}),
+        };
+      } else {
+        data.scene3d = draft.shaderId === 'custom-3d' ? (draft.custom3dScene ?? null) : null;
+      }
       detailItems.push('三维场景结构');
     }
     if (parts.includes('storyboard')) {
@@ -240,6 +296,28 @@ export const createMusicToolExecutor = (setup: MusicToolSetup): MusicToolExecuto
     if (parts.includes('assets')) {
       data.projectImages = initialContext.projectImages;
       detailItems.push('工程图库');
+    }
+    if (parts.includes('audio')) {
+      const audioDsp = resolveEffectiveAudioDsp(draft);
+      const trackInfo = isPlain(initialContext.track) ? initialContext.track : undefined;
+      const trackDuration =
+        typeof trackInfo?.durationSec === 'number' && Number.isFinite(trackInfo.durationSec)
+          ? trackInfo.durationSec
+          : undefined;
+      data.audio = {
+        audioDsp,
+        isIdentityBypass: isIdentityAudioDsp({ spec: audioDsp }),
+        activeModules: summarizeActiveAudioModules(audioDsp),
+        hasTrack: Boolean(trackInfo?.hasAudio ?? trackDuration),
+        ...(trackDuration !== undefined
+          ? { timing: resolveAudioTiming(0, trackDuration, audioDsp.time.playbackRate) }
+          : {}),
+        telemetry: {
+          status: 'unmeasured',
+          note: '当前未运行音频响度/真峰值实测探针，仅返回实际生效配置。',
+        },
+      };
+      detailItems.push('声场与音频配置');
     }
     if (assetId !== undefined) {
       const id = requireProjectAssetId(assetId);
@@ -319,6 +397,7 @@ export const createMusicToolExecutor = (setup: MusicToolSetup): MusicToolExecuto
     return reduceStage(draft, {
       shaderId: 'image-backdrop',
       custom3dScene: undefined,
+      custom3dProgram: undefined,
       camera3dPatch: undefined,
       backgroundImage: finalImage,
       customFragmentShader: current ? draft.customFragmentShader : undefined,
@@ -584,6 +663,7 @@ export const createMusicToolExecutor = (setup: MusicToolSetup): MusicToolExecuto
           backgroundImage: undefined,
           customFragmentShader: undefined,
           custom3dScene: undefined,
+          custom3dProgram: undefined,
           camera3dPatch: undefined,
         });
       }
@@ -598,35 +678,123 @@ export const createMusicToolExecutor = (setup: MusicToolSetup): MusicToolExecuto
           shaderId: 'custom',
           customFragmentShader: source,
           custom3dScene: undefined,
+          custom3dProgram: undefined,
           camera3dPatch: undefined,
           backgroundImage: undefined,
         });
       }
       case 'set_custom_3d_scene': {
-        requireAllowedKeys(args, ['scene']);
-        const checked = sanitizeCustom3DScene(args.scene);
-        if (!checked.scene || checked.diagnostics.length) {
-          throw new Error(checked.diagnostics.join('；') || '缺少有效的三维场景节点。');
+        requireAllowedKeys(args, [
+          'scene',
+          'code',
+          'seed',
+          'parameters',
+          'textureSlots',
+          'cameraControl',
+          'baseRevision',
+          'patch',
+        ]);
+        const hasLegacy = args.scene !== undefined;
+        const hasCode = args.code !== undefined;
+        const hasPatch = args.baseRevision !== undefined || args.patch !== undefined;
+        const modeCount = Number(hasLegacy) + Number(hasCode) + Number(hasPatch);
+        if (modeCount !== 1) {
+          throw new Error(
+            'set_custom_3d_scene 必须且只能选择一种模式：新建程序（code）、版本化局部修改（baseRevision + patch）或旧版声明式场景（scene）。'
+          );
         }
+
+        if (hasLegacy) {
+          const checked = sanitizeCustom3DScene(args.scene);
+          if (!checked.scene || checked.diagnostics.length) {
+            throw new Error(checked.diagnostics.join('；') || '缺少有效的三维场景节点。');
+          }
+          const next = reduceStage(draft, {
+            shaderId: 'custom-3d',
+            custom3dScene: checked.scene,
+            custom3dProgram: undefined,
+            camera3dPatch: undefined,
+            backgroundImage: undefined,
+            customFragmentShader: undefined,
+          });
+          const result = await compile.scene(next);
+          if (!result.ok) throw new Error(result.error ?? '3D 场景未通过试绘。');
+          last3DTrialDiagnostics = undefined;
+          return next;
+        }
+
+        if (hasCode) {
+          const validated = validateCustom3DProgram({
+            formatVersion: CUSTOM_3D_PROGRAM_FORMAT_VERSION,
+            runtimeVersion: CUSTOM_3D_RUNTIME_VERSION,
+            code: args.code,
+            seed: args.seed,
+            parameters: args.parameters,
+            textureSlots: args.textureSlots,
+            cameraControl: args.cameraControl,
+          });
+          if (!validated.program || validated.diagnostics.length) {
+            throw new Error(validated.diagnostics.join('；'));
+          }
+          assertTextureSlotsAuthorized(validated.program.textureSlots);
+          const next = reduceStage(draft, {
+            shaderId: 'custom-3d',
+            custom3dProgram: validated.program,
+            custom3dScene: undefined,
+            camera3dPatch: undefined,
+            backgroundImage: undefined,
+            customFragmentShader: undefined,
+          });
+          const result = await compile.scene(next);
+          last3DTrialDiagnostics = result.trialDiagnostics;
+          if (!result.ok) throw new Error(result.error ?? '程序化 3D 舞台未通过隔离试绘。');
+          return next;
+        }
+
+        // 版本化局部修改（baseRevision + patch）
+        if (draft.shaderId !== 'custom-3d' || !draft.custom3dProgram) {
+          throw new Error('当前舞台不是程序化 3D 作品，无法执行版本化局部 patch，请先传入 code 创建。');
+        }
+        if (typeof args.baseRevision !== 'string' || !args.baseRevision.trim() || !isPlain(args.patch)) {
+          throw new Error('版本化局部修改必须同时提供字符串 baseRevision 与对象 patch。');
+        }
+        const patched = applyCustom3DProgramPatch(draft.custom3dProgram, {
+          baseRevision: args.baseRevision,
+          ...(args.patch as Omit<Custom3DProgramPatchInput, 'baseRevision'>),
+        });
+        assertTextureSlotsAuthorized(patched.textureSlots);
         const next = reduceStage(draft, {
           shaderId: 'custom-3d',
-          custom3dScene: checked.scene,
-          camera3dPatch: undefined,
-          backgroundImage: undefined,
-          customFragmentShader: undefined,
+          custom3dProgram: patched,
+          custom3dScene: undefined,
         });
         const result = await compile.scene(next);
-        if (!result.ok) throw new Error(result.error ?? '3D 场景未通过试绘。');
+        last3DTrialDiagnostics = result.trialDiagnostics;
+        if (!result.ok) throw new Error(result.error ?? '局部修改后的程序化 3D 舞台未通过试绘。');
         return next;
       }
       case 'patch_3d_camera': {
-        if (draft.shaderId !== 'custom-3d' || !draft.custom3dScene) {
+        if (draft.shaderId !== 'custom-3d' || (!draft.custom3dScene && !draft.custom3dProgram)) {
           throw new Error('当前不是自定义 3D 舞台，无法调整 3D 镜头。');
         }
         const camera = sanitizeCustom3DCameraPatch(args);
         if (!camera || !Object.keys(camera).length) throw new Error('3D 镜头参数无效。');
+        if (draft.custom3dProgram) {
+          if (draft.custom3dProgram.cameraControl === 'script') {
+            throw new Error(
+              '当前 3D 作品由脚本自主控制镜头（cameraControl="script"），宿主镜头覆盖不会生效；请改用 set_custom_3d_scene 的参数或源码局部修改调整镜头，或将 cameraControl 切换为 "host"。'
+            );
+          }
+          const next = reduceStage(draft, {
+            camera3dPatch: { ...draft.camera3dPatch, ...camera },
+          });
+          const result = await compile.scene(next);
+          last3DTrialDiagnostics = result.trialDiagnostics;
+          if (!result.ok) throw new Error(result.error ?? '3D 镜头未通过试绘。');
+          return next;
+        }
         const next = reduceStage(draft, {
-          custom3dScene: { ...draft.custom3dScene, camera: { ...draft.custom3dScene.camera, ...camera } },
+          custom3dScene: { ...draft.custom3dScene!, camera: { ...draft.custom3dScene!.camera, ...camera } },
         });
         const result = await compile.scene(next);
         if (!result.ok) throw new Error(result.error ?? '3D 镜头未通过试绘。');
@@ -700,12 +868,20 @@ export const createMusicToolExecutor = (setup: MusicToolSetup): MusicToolExecuto
         return reduceStage(draft, changePostFx(draft, patch));
       }
       case 'set_audio_fx': {
-        requireAllowedKeys(args, ['preset', 'intensity', 'playbackRate']);
-        if (!Object.keys(args).length) throw new Error('请指定声场预设、强度或播放倍速。');
+        requireAllowedKeys(args, ['reset', 'preset', 'intensity', 'playbackRate', 'patch']);
+        if (!Object.keys(args).length) throw new Error('请指定 reset、preset、intensity、playbackRate 或 patch。');
+        const reset =
+          args.reset !== undefined
+            ? typeof args.reset === 'boolean'
+              ? args.reset
+              : (() => {
+                  throw new Error('reset 必须为布尔值。');
+                })()
+            : undefined;
         const preset =
           args.preset !== undefined
             ? isOneOf(args.preset, MUSIC_AUDIO_FX_PRESET_IDS)
-              ? args.preset
+              ? (args.preset as MusicAudioFxPreset)
               : (() => {
                   throw new Error('声场预设无效。');
                 })()
@@ -720,25 +896,30 @@ export const createMusicToolExecutor = (setup: MusicToolSetup): MusicToolExecuto
             : undefined;
         const playbackRate =
           args.playbackRate !== undefined
-            ? isNum(args.playbackRate, 0.78, 1)
+            ? isNum(args.playbackRate, AUDIO_DSP_LIMITS.minPlaybackRate, AUDIO_DSP_LIMITS.maxPlaybackRate)
               ? args.playbackRate
               : (() => {
-                  throw new Error('playbackRate 应在 0.78 到 1 之间。');
+                  throw new Error(
+                    `playbackRate 应在 ${AUDIO_DSP_LIMITS.minPlaybackRate} 到 ${AUDIO_DSP_LIMITS.maxPlaybackRate} 之间。`
+                  );
                 })()
             : undefined;
-        const slow = playbackRate !== undefined && playbackRate !== 1;
-        if (slow && (playbackRate > 0.94 || (preset && preset !== 'slowed-reverb'))) {
-          throw new Error('仅 slowed-reverb 支持慢放倍速（0.78 至 0.94）。');
+        if (args.patch !== undefined && !isPlain(args.patch)) {
+          throw new Error('patch 必须为对象。');
         }
-        if (preset === 'slowed-reverb' && playbackRate === 1) {
-          throw new Error('slowed-reverb 慢放不能同时设为原速 1。');
+        const mutation: AudioDspMutationInput = {
+          ...(reset ? { reset: true } : {}),
+          ...(preset !== undefined ? { preset } : {}),
+          ...(intensity !== undefined ? { intensity } : {}),
+          ...(playbackRate !== undefined ? { playbackRate } : {}),
+          ...(args.patch ? { patch: args.patch as AudioDspPatch } : {}),
+        };
+        if (preset === 'off' && intensity && !args.patch) {
+          throw new Error('请先选择声场预设或通过 patch 配置开放模块，再调整强度。');
         }
-        const restore = playbackRate === 1 && draft.audioFxPreset === 'slowed-reverb';
-        const audioFxPreset = preset ?? (slow ? 'slowed-reverb' : restore ? 'off' : draft.audioFxPreset);
-        if (audioFxPreset === 'off' && intensity) {
-          throw new Error('请先选择声场预设再调整强度。');
-        }
-        return reduceStage(draft, changeAudioFx(draft, { audioFxPreset, audioFxIntensity: intensity, playbackRate }));
+        const currentDsp = resolveEffectiveAudioDsp(draft);
+        const nextDsp = applyAudioDspPatch(currentDsp, mutation);
+        return reduceStage(draft, changeAudioFx(draft, { audioDsp: nextDsp }));
       }
       case 'set_lyrics_style': {
         requireAllowedKeys(args, ['style', 'scale', 'offsetSec', 'enableLyricGuard']);
@@ -877,6 +1058,9 @@ export const createMusicToolExecutor = (setup: MusicToolSetup): MusicToolExecuto
           changed,
           stage: describeToolStage(draft, lines),
           ...(tool === 'set_storyboard' ? { storyboard: describeStoryboardSummary(draft.storyboard) } : {}),
+          ...((tool === 'set_custom_3d_scene' || tool === 'patch_3d_camera') && last3DTrialDiagnostics
+            ? { trialDiagnostics: last3DTrialDiagnostics }
+            : {}),
         },
       };
     } catch (reason) {
@@ -905,12 +1089,18 @@ export const createMusicToolExecutor = (setup: MusicToolSetup): MusicToolExecuto
       ) {
         return false;
       }
+      if (
+        draft.custom3dProgram &&
+        Object.values(draft.custom3dProgram.textureSlots).some((id) => isReferenceImage(id))
+      ) {
+        return false;
+      }
       if (draft.shaderId) return true;
       // 空舞台下允许仅保存画幅、声场或前景开关偏好，等待后续生成画面生效。
       return modified.every(
         (field) =>
           field.startsWith('foreground.') ||
-          ['aspectRatio', 'audioFxPreset', 'audioFxIntensity', 'playbackRate'].includes(field)
+          ['aspectRatio', 'audioFxPreset', 'audioFxIntensity', 'playbackRate', 'audioDsp'].includes(field)
       );
     },
     execute: async (calls) => {

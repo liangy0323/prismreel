@@ -139,10 +139,19 @@ it('交错分片按索引执行，透传实时思考，并在重开工程时按�
 });
 
 it('全场景开放正交扁平工具，移除防贼锁，镜头工具仅对 custom-3d 开放', async (t) => {
-  const requests = mockModel(t, reply({ content: '空舞台' }), reply({ content: '三维舞台' }));
+  const requests = mockModel(
+    t,
+    reply({ content: '空舞台' }),
+    reply({ content: '三维舞台' }),
+    reply({ content: '脚本控制相机' })
+  );
   const session = createToolSession(musicToolStudio);
   await run(session, accept, { ...input, context: { stage: { mode: null } } });
   await run(session, accept, { ...input, context: { stage: { mode: 'custom-3d' } } });
+  await run(session, accept, {
+    ...input,
+    context: { stage: { mode: 'custom-3d', scene3d: { format: 'program', cameraControl: 'script' } } },
+  });
 
   const schema = Object.fromEntries(requests[0].tools.map(({ function: fn }) => [fn.name, fn.parameters]));
   // 空舞台也开放全部主舞台与时间轴工具（无 allowPresets 隐藏、无空舞台禁 3D/分镜）
@@ -166,11 +175,15 @@ it('全场景开放正交扁平工具，移除防贼锁，镜头工具仅对 cus
   assert.deepEqual(board.transition.enum, MUSIC_TRANSITION_STYLES);
   assert.deepEqual(board.sections.items.properties.kind.enum, MUSIC_SECTION_KINDS);
   assert.deepEqual(board.sections.items.properties.visual.properties.type.enum, ['image', 'builtin', 'inherit']);
-  // 3D 动效规范完整保留
+  // 开放程序化 3D 与版本化局部修改字段就绪，旧版动效说明保留
+  assert.ok(schema.set_custom_3d_scene.properties.code);
+  assert.ok(schema.set_custom_3d_scene.properties.baseRevision);
+  assert.ok(schema.set_custom_3d_scene.properties.patch);
   assert.match(schema.set_custom_3d_scene.properties.scene.description, /"swayDeg":5,"swayFreq":0.3/);
   assert.match(schema.set_custom_3d_scene.properties.scene.description, /"riseSpeed":[^}]*"beatBurst":/);
-  // custom-3d 模式下开放 patch_3d_camera
+  // custom-3d 宿主控镜模式下开放 patch_3d_camera，脚本控镜模式下隐藏以避免无效操作
   assert.ok(requests[1].tools.some(({ function: fn }) => fn.name === 'patch_3d_camera'));
+  assert.ok(!requests[2].tools.some(({ function: fn }) => fn.name === 'patch_3d_camera'));
 });
 
 it('同批并行调用中单个参数损坏绝不连坐跳过其余合法工具，并过滤敏感路径与凭据', async (t) => {

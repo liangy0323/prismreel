@@ -555,7 +555,7 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
   );
   await sendPrompt(editorPrompt);
 
-  await getVisible('.project-editor__stage-frame--portrait');
+  await getVisible('.project-editor__stage-frame');
   await waitFor(
     () => document.querySelector('.director-sidebar__user-bubble')?.textContent.trim() === editorPrompt,
     '制作台保留起手提示词'
@@ -579,6 +579,7 @@ async function inspectWorkspace(modelBaseUrl, workspaceAudit, mediaAudit, fixtur
     () => document.querySelector('.director-sidebar__version-card--active')?.textContent.includes('构建三维舞台'),
     '工具自愈后提交三维场景'
   );
+  await getVisible('.project-editor__stage-frame--portrait');
   let drawn = await getVisible('.project-editor__engine-background[data-rendered="true"]');
   await waitFor(() => {
     const gl = drawn.getContext('webgl2');

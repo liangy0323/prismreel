@@ -71,10 +71,29 @@ export class OffscreenMusicCompositor {
   }
 
   /**
-   * 按需载入舞台资源，保证第零帧使用指定场景。
+   * 按需载入舞台资源，保证第零帧使用指定场景（含程序化 3D 沙箱与受控纹理槽绑定）。
    */
-  public prepareScene(scene: MusicVisualScene, transition?: ShaderTransitionSpec | null): Promise<void> {
-    return this.bgRenderer.prepareScene(scene, transition);
+  public prepareScene(
+    scene: MusicVisualScene,
+    transition?: ShaderTransitionSpec | null,
+    slotImages?: Record<string, TexImageSource | null>,
+    fromSlotImages?: Record<string, TexImageSource | null>
+  ): Promise<void> {
+    return this.bgRenderer.prepareScene(scene, transition, slotImages, fromSlotImages);
+  }
+
+  /**
+   * 离线逐帧导出前等待当前帧的程序化 3D 沙箱求值完成，严禁拿上一帧补位。
+   */
+  public prepareFrame(
+    timeSec: number,
+    audioFrame: EngineAudioFrame,
+    scene: MusicVisualScene,
+    dims: ExportCanvasDimensions,
+    transition?: ShaderTransitionSpec | null
+  ): Promise<void> {
+    if (this.isDisposed) return Promise.resolve();
+    return this.bgRenderer.prepareFrame(scene, timeSec, audioFrame, dims.width, dims.height, transition);
   }
 
   /**

@@ -10,11 +10,13 @@
     "test": "pnpm build && node --test tests/unit/*.test.mjs"
   },
   "dependencies": {
+    "@jitl/quickjs-ng-wasmfile-release-sync": "catalog:",
     "@prismreel/preload": "workspace:*",
     "@prismreel/shared": "workspace:*",
     "electron-store": "catalog:",
     "ffmpeg-static": "catalog:",
-    "music-metadata": "catalog:"
+    "music-metadata": "catalog:",
+    "quickjs-emscripten-core": "catalog:"
   },
   "devDependencies": {
     "electron": "catalog:",

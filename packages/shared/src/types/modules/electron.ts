@@ -300,12 +300,7 @@ export interface ExportAudioOptions {
   fadeOutSec?: number;
 
   /**
-   * 主进程允许的 FFmpeg 音频滤镜，按顺序应用，每项描述一个滤镜。
-   */
-  audioFilters?: string[];
-
-  /**
-   * mode 为 rendered-wav 时的 16-bit PCM 立体声 WAV 字节流
+   * mode 为 rendered-wav 时的立体声 PCM WAV 字节流（默认 48 kHz / 24-bit，兼容 16-bit）
    */
   wavBytes?: Uint8Array;
 }

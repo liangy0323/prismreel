@@ -14,7 +14,13 @@ import type {
 import { createSilentAudioFrame } from '../audio/silent-frame';
 import { FlagshipSceneHost } from '../flagship/flagship-host';
 import { isFlagshipSceneId } from '../flagship/flagship-loader';
-import { getLoadedThreeModule, getLoadedThreeRenderer, loadThreeModule } from '../three/three-loader';
+import {
+  getLoadedThreeModule,
+  getLoadedThreeProgramRenderer,
+  getLoadedThreeRenderer,
+  loadThreeModule,
+} from '../three/three-loader';
+import type { ThreeProgramRenderer } from '../three/three-program-renderer';
 import type { ThreeSceneRenderer } from '../three/three-scene-renderer';
 import { hexToRgb01 } from './color';
 import { releaseRenderTarget, resizeRenderTarget } from './framebuffer';
@@ -64,6 +70,8 @@ export class WebGLShaderRenderer {
   private readonly flagshipFrom = new FlagshipSceneHost();
   private threeMain: ThreeSceneRenderer | null = null;
   private threeFrom: ThreeSceneRenderer | null = null;
+  private threeProgMain: ThreeProgramRenderer | null = null;
+  private threeProgFrom: ThreeProgramRenderer | null = null;
   private bgImageTexture: WebGLTexture | null = null;
   private bgImageSource: TexImageSource | null = null;
   private bgImageWidth = 0;
@@ -187,15 +195,28 @@ void main() {
   }
 
   /**
-   * 按需加载 3D 模块并试渲染。调用方只有在检查成功后才保存新舞台。
+   * 按需加载 3D 模块并试渲染（同时支持旧版声明式 JSON 与新版 QuickJS-NG 程序化 3D 舞台）。调用方只有在检查成功后才保存新舞台。
    */
   public async compileCustom3DScene(
     scene: MusicVisualScene,
-    meta?: Pick<ForegroundOverlayContext, 'trackTitle' | 'artist'>
+    meta?: Pick<ForegroundOverlayContext, 'trackTitle' | 'artist'>,
+    slotImages?: Record<string, TexImageSource | null>,
+    clipDurationSec?: number
   ): Promise<ShaderCompileResult> {
     try {
       const three = await loadThreeModule();
       if (this.isDisposed) return { ok: false, error: '舞台已关闭。' };
+      if (scene.custom3dProgram) {
+        const ProgramRenderer = getLoadedThreeProgramRenderer();
+        if (!ProgramRenderer) return { ok: false, error: '程序化 3D 宿主未就绪。' };
+        this.threeProgMain ??= new ProgramRenderer(three, 'trial');
+        const probe = await this.threeProgMain.runTrialProbe(scene, slotImages, clipDurationSec);
+        if (!probe.ok) {
+          return { ok: false, error: probe.error ?? '程序化 3D 试绘未通过。', trialDiagnostics: probe.diagnostics };
+        }
+        const compiled = this.compileProgram('custom-3d', THREE_CANVAS_FRAGMENT_SHADER);
+        return { ...compiled, trialDiagnostics: probe.diagnostics };
+      }
       const Renderer = getLoadedThreeRenderer();
       if (!Renderer) return { ok: false, error: '3D 渲染模块未就绪。' };
       this.threeMain ??= new Renderer(three);
@@ -262,6 +283,10 @@ void main() {
     this.threeMain = null;
     this.threeFrom?.dispose();
     this.threeFrom = null;
+    this.threeProgMain?.dispose();
+    this.threeProgMain = null;
+    this.threeProgFrom?.dispose();
+    this.threeProgFrom = null;
     if (this.gl) {
       this.syncBackgroundImageSlot(this.gl, 'main', null);
       this.syncBackgroundImageSlot(this.gl, 'from', null);
@@ -269,9 +294,14 @@ void main() {
   }
 
   /**
-   * 为离屏编码准备当前场景依赖。
+   * 为实时预览或离屏编码准备当前场景依赖（含程序化 3D 隔离沙箱构建与受控纹理绑定）。
    */
-  public async prepareScene(scene: MusicVisualScene, transition?: ShaderTransitionSpec | null): Promise<void> {
+  public async prepareScene(
+    scene: MusicVisualScene,
+    transition?: ShaderTransitionSpec | null,
+    slotImages?: Record<string, TexImageSource | null>,
+    fromSlotImages?: Record<string, TexImageSource | null>
+  ): Promise<void> {
     if (!this.isSupported) throw new Error('WebGL2 舞台不可用。');
     const overlay = this.compileImageOverlay(scene, 'custom');
     const from = transition && this.compileImageOverlay(transition.fromScene, 'custom-from');
@@ -281,13 +311,24 @@ void main() {
     if (!transition && this.fromBgImageTexture && this.gl) {
       this.syncBackgroundImageSlot(this.gl, 'from', null);
     }
-    if (this.threeMain && scene.shaderId !== 'custom-3d') {
+    if (this.threeMain && (scene.shaderId !== 'custom-3d' || scene.custom3dProgram)) {
       this.threeMain.dispose();
       this.threeMain = null;
     }
-    if (this.threeFrom && transition?.fromScene.shaderId !== 'custom-3d') {
+    if (this.threeFrom && (transition?.fromScene.shaderId !== 'custom-3d' || transition?.fromScene.custom3dProgram)) {
       this.threeFrom.dispose();
       this.threeFrom = null;
+    }
+    if (this.threeProgMain && (scene.shaderId !== 'custom-3d' || !scene.custom3dProgram)) {
+      this.threeProgMain.dispose();
+      this.threeProgMain = null;
+    }
+    if (
+      this.threeProgFrom &&
+      (transition?.fromScene.shaderId !== 'custom-3d' || !transition?.fromScene.custom3dProgram)
+    ) {
+      this.threeProgFrom.dispose();
+      this.threeProgFrom = null;
     }
     const customThree = scene.shaderId === 'custom-3d' || transition?.fromScene.shaderId === 'custom-3d';
     await Promise.all([
@@ -295,6 +336,51 @@ void main() {
       this.flagshipFrom.prepare(transition?.fromScene.shaderId),
       customThree ? loadThreeModule() : undefined,
     ]);
+
+    if (customThree && !this.isDisposed) {
+      const three = getLoadedThreeModule();
+      const ProgramRenderer = getLoadedThreeProgramRenderer();
+      if (scene.shaderId === 'custom-3d' && scene.custom3dProgram) {
+        if (!three || !ProgramRenderer) throw new Error('程序化 3D 渲染模块未就绪。');
+        this.threeProgMain ??= new ProgramRenderer(three, 'main');
+        await this.threeProgMain.prepareProgram(scene.custom3dProgram, scene.palette, slotImages);
+        const compiled = this.compileProgram('custom-3d', THREE_CANVAS_FRAGMENT_SHADER);
+        if (!compiled.ok) throw new Error(compiled.error ?? '3D 合成着色器编译失败。');
+      }
+      if (transition?.fromScene.shaderId === 'custom-3d' && transition.fromScene.custom3dProgram) {
+        if (!three || !ProgramRenderer) throw new Error('程序化 3D 转场模块未就绪。');
+        this.threeProgFrom ??= new ProgramRenderer(three, 'from');
+        await this.threeProgFrom.prepareProgram(
+          transition.fromScene.custom3dProgram,
+          transition.fromScene.palette,
+          fromSlotImages
+        );
+      }
+    }
+  }
+
+  /**
+   * 异步推进程序化 3D 沙箱当帧姿态与 Uniform；非程序化 3D 场景直接零开销返回。
+   */
+  public async prepareFrame(
+    scene: MusicVisualScene,
+    timeSec: number,
+    audio: ShaderAudioSample,
+    width: number,
+    height: number,
+    transition?: ShaderTransitionSpec | null
+  ): Promise<void> {
+    if (this.isDisposed) return;
+    const tasks: Array<Promise<void>> = [];
+    if (scene.shaderId === 'custom-3d' && scene.custom3dProgram && this.threeProgMain) {
+      tasks.push(this.threeProgMain.prepareFrame(scene, timeSec, audio, width, height));
+    }
+    if (transition?.fromScene.shaderId === 'custom-3d' && transition.fromScene.custom3dProgram && this.threeProgFrom) {
+      tasks.push(this.threeProgFrom.prepareFrame(transition.fromScene, timeSec, audio, width, height));
+    }
+    if (tasks.length) {
+      await Promise.all(tasks);
+    }
   }
 
   /**
@@ -478,6 +564,10 @@ void main() {
     this.threeFrom?.dispose();
     this.threeMain = null;
     this.threeFrom = null;
+    this.threeProgMain?.dispose();
+    this.threeProgFrom?.dispose();
+    this.threeProgMain = null;
+    this.threeProgFrom = null;
     if (this.isDisposed) {
       return;
     }
@@ -655,6 +745,15 @@ void main() {
     height: number,
     trackMeta?: Pick<ForegroundOverlayContext, 'trackTitle' | 'artist'>
   ): HTMLCanvasElement | null {
+    if (scene.custom3dProgram) {
+      const prog = slot === 'main' ? this.threeProgMain : this.threeProgFrom;
+      if (!prog || prog.currentDigest !== scene.custom3dProgram.digest) return null;
+      try {
+        return prog.renderPreparedSync(width, height);
+      } catch {
+        return null;
+      }
+    }
     const three = getLoadedThreeModule();
     const Renderer = getLoadedThreeRenderer();
     if (!three || !Renderer || !scene.custom3dScene) return null;

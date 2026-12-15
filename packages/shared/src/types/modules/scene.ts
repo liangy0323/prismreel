@@ -739,3 +739,225 @@ export interface SceneValidator {
    */
   position: SceneFieldValidator<number[]>;
 }
+
+/**
+ * 程序化 3D 作品暴露的单个可调参数定义（按稳定键名引用，供跨轮局部编辑与界面联动）。
+ */
+export interface Custom3DParameterDef {
+  /**
+   * 参数展示名称（可选）
+   */
+  label?: string;
+
+  /**
+   * 参数值类型
+   */
+  type: 'number' | 'color' | 'boolean';
+
+  /**
+   * 当前生效值
+   */
+  value: number | string | boolean;
+
+  /**
+   * 数值型参数下限（可选）
+   */
+  min?: number;
+
+  /**
+   * 数值型参数上限（可选）
+   */
+  max?: number;
+
+  /**
+   * 数值型参数建议步长（可选）
+   */
+  step?: number;
+
+  /**
+   * 物理或视觉语义单位（如 rad / m / x，可选）
+   */
+  unit?: string;
+}
+
+/**
+ * 程序化 3D 作品的相机控制权模式：
+ * - `host`：宿主可叠加 `camera3dPatch` 覆盖基础相机；
+ * - `script`：相机姿态完全由脚本按帧控制，宿主镜头覆盖不生效。
+ */
+export type Custom3DCameraControlMode = 'host' | 'script';
+
+/**
+ * 可持久化、版本化的程序化开放 3D 舞台作品载荷（与旧版 `Custom3DSceneSpec` 互斥并存）。
+ */
+export interface Custom3DProgramSpec {
+  /**
+   * 作品数据结构版本（首版固定为 1）
+   */
+  formatVersion: 1;
+
+  /**
+   * 目标隔离脚本运行时版本标识
+   */
+  runtimeVersion: 'quickjs-three-v1';
+
+  /**
+   * 运行于隔离 QuickJS-NG 沙箱内的程序化建模脚本源码（导出 `build(api)` 与可选 `update(frame)`）
+   */
+  code: string;
+
+  /**
+   * 固定确定性随机种子（保证实时、回跳与离线导出逐帧一致）
+   */
+  seed: number;
+
+  /**
+   * 作品主动声明的稳定可调参数表（键为稳定参数 ID，支持局部热改）
+   */
+  parameters: Record<string, Custom3DParameterDef>;
+
+  /**
+   * 受控用户图片纹理槽位映射（`slotName -> project assetId`，严格禁止绑定 `reference` 角色图片）
+   */
+  textureSlots: Record<string, string>;
+
+  /**
+   * 相机控制权归属（默认 `host`，脚本逐帧驱动镜头时应设为 `script`）
+   */
+  cameraControl: Custom3DCameraControlMode;
+
+  /**
+   * 由宿主基于规范化内容计算的确定性内容摘要（用于缓存、修订版本校验与冲突检测）
+   */
+  digest: string;
+}
+
+/**
+ * 程序化 3D 作品校验结果（纯数据校验，绝不执行脚本）。
+ */
+export interface Custom3DProgramValidation {
+  /**
+   * 规范化后的合法作品载荷，校验失败时为空
+   */
+  program: Custom3DProgramSpec | null;
+
+  /**
+   * 包含具体字段路径与原因的错误列表
+   */
+  diagnostics: string[];
+}
+
+/**
+ * 基于版本的精确源码文本替换指令（旧片段必须在源码中唯一匹配）。
+ */
+export interface Custom3DProgramCodeEdit {
+  /**
+   * 待替换的原代码片段（必须在当前源码中唯一出现）
+   */
+  oldText: string;
+
+  /**
+   * 替换后的新代码片段
+   */
+  newText: string;
+}
+
+/**
+ * 对已有程序化 3D 作品执行版本化局部修改的入参。
+ */
+export interface Custom3DProgramPatchInput {
+  /**
+   * 期望修改的基础版本摘要（与当前 `program.digest` 不一致时拒绝写入）
+   */
+  baseRevision: string;
+
+  /**
+   * 按稳定参数 ID 局部更新参数值（与 `codeEdits` 互斥）
+   */
+  parameters?: Record<string, number | string | boolean>;
+
+  /**
+   * 按唯一文本片段局部替换源码（与 `parameters` 互斥）
+   */
+  codeEdits?: Custom3DProgramCodeEdit[];
+
+  /**
+   * 局部更新或移除受控纹理槽位（值为空字符串或 null 表示解绑）
+   */
+  textureSlots?: Record<string, string | null>;
+
+  /**
+   * 显式切换相机控制权模式
+   */
+  cameraControl?: Custom3DCameraControlMode;
+}
+
+/**
+ * 程序化 3D 试绘探针产出的客观执行与画面指标（不代替主观审美判定）。
+ */
+export interface Custom3DTrialDiagnostics {
+  /**
+   * 试绘结果状态
+   */
+  status: 'passed' | 'failed';
+
+  /**
+   * 实际参与试绘与回跳校验的时刻序列（秒）
+   */
+  sampledTimesSec: number[];
+
+  /**
+   * 确定性回跳对照最大通道像素差（0 表示逐像素一致）
+   */
+  backJumpMaxDiff: number;
+
+  /**
+   * 不同时刻帧间最大通道像素变化量
+   */
+  motionDelta: number;
+
+  /**
+   * 代表帧平均亮度（0~255）
+   */
+  meanLuma: number;
+
+  /**
+   * 代表帧非暗区像素占比（0~1）
+   */
+  nonDarkRatio: number;
+
+  /**
+   * 独立存储三角形总数
+   */
+  uniqueTriangles: number;
+
+  /**
+   * 单帧向 WebGL 提交的累计三角形数
+   */
+  submittedTriangles: number;
+
+  /**
+   * 单帧累计 Draw Calls 数
+   */
+  drawCalls: number;
+
+  /**
+   * 沙箱构建与可信 Three.js 装配总耗时（毫秒）
+   */
+  buildMs: number;
+
+  /**
+   * 试绘阶段单帧平均耗时（毫秒）
+   */
+  avgFrameMs: number;
+
+  /**
+   * 非阻断性客观观察提示（如单帧偏暗、静态镜头等，不自动判死刑）
+   */
+  notices: string[];
+
+  /**
+   * 失败时的阶段与诊断详情
+   */
+  error?: string;
+}

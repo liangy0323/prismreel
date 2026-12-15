@@ -13,7 +13,7 @@ PrismReel 通过独立 FFmpeg 子进程编码视频。PrismReel 源码采用 MIT
 
 ## 编码路径与兼容性
 
-视频输出为 H.264 MP4。启用硬件优先时，主进程在本机试编码后选择可用编码器，Windows 探测 NVENC、AMF、QSV 和 Media Foundation，macOS 探测 VideoToolbox。关闭硬件优先或探测不到可用硬件时选择 libx264。选择音轨后，制作台先按裁剪范围、播速和声场渲染 WAV，再由 FFmpeg 混入 AAC。无音轨工程可单独输出视频。离线 WAV 上限为 160 MiB，超过时会提示缩短片段。[编码器探测](../apps/main/src/core/ffmpeg-export-service.ts) · [导出参数](../apps/main/src/core/ffmpeg-args.ts) · [离线音频](../apps/renderer/src/engine/audio/offline-audio-renderer.ts)
+视频输出为 H.264 MP4。启用硬件优先时，主进程在本机试编码后选择可用编码器，Windows 探测 NVENC、AMF、QSV 和 Media Foundation，macOS 探测 VideoToolbox。关闭硬件优先或探测不到可用硬件时选择 libx264。音频导出在原始帧编码与 WebCodecs 混流两条路径共用统一的 48 kHz 采样率与 AAC 码率配置（`standard` 256k、`high` / `master` 320k）：原声且具备受控源文件时直接由 FFmpeg 裁剪、结构化淡化并编码 AAC，绕过中间 WAV 与所有 DSP 染色；启用开放声场或变速时由与实时同构的 `OfflineAudioContext` 渲染 48 kHz / 24-bit 立体声 PCM WAV（链尾含 4x 过采样 `-1.0 dBTP` 安全峰值保护）后混流，不再使用 FFmpeg 滤镜字符串近似替代；仅媒体元素可播且请求声场处理时明确提示限制。无音轨工程可单独输出视频。离线 WAV 上限为 160 MiB，超过时会提示缩短片段。[编码器探测](../apps/main/src/core/ffmpeg-export-service.ts) · [导出参数](../apps/main/src/core/ffmpeg-args.ts) · [离线音频](../apps/renderer/src/engine/audio/offline-audio-renderer.ts)
 
 默认子目录名为 `prismreel-download`。Windows 优先尝试可写的 `D:\prismreel-download`，再依次尝试系统视频、下载和桌面目录。macOS 优先使用系统下载目录，再尝试影片和桌面目录。也可以在应用中更改默认目录，或通过保存对话框选择单次输出路径。FFmpeg 写入目标同目录的临时 MP4，确认帧数与编码结果后改名交付。[平台目录解析](../apps/main/src/core/export-dir-resolver.ts) · [编码会话](../apps/main/src/core/export-session-runner.ts)
 

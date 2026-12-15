@@ -9,6 +9,7 @@ import type {
   MusicProjectPatch,
   MusicProjectRecord,
   MusicProjectSummary,
+  MusicStageParams,
   MusicTemplateSummary,
 } from '@prismreel/shared';
 
@@ -153,9 +154,35 @@ export class MusicProjectService {
     return this.requireProject(id);
   }
 
+  private assertTextureSlotsAllowed(
+    projectId: string,
+    stage: MusicStageParams | null,
+    extraMessages?: readonly MusicProjectMessage[]
+  ): void {
+    const slots = stage?.custom3dProgram?.textureSlots;
+    if (!slots || !Object.keys(slots).length) return;
+    const referenceAssets = new Set<string>();
+    const collect = (messages: readonly MusicProjectMessage[]) => {
+      for (const msg of messages) {
+        if (!msg.imageInputs) continue;
+        for (const item of msg.imageInputs) {
+          if (item.role === 'reference') referenceAssets.add(item.assetId);
+        }
+      }
+    };
+    collect(this.listMessages(projectId));
+    if (extraMessages?.length) collect(extraMessages);
+    for (const [slot, assetId] of Object.entries(slots)) {
+      if (referenceAssets.has(assetId)) {
+        throw new Error(`纹理槽位「${slot}」引用了仅作参考的图片（${assetId}），参考图禁止进入 3D 作品。`);
+      }
+    }
+  }
+
   saveProject(id: string, patch: MusicProjectPatch): MusicProjectRecord {
     const current = this.requireProject(id);
     const stage = patch.stage === undefined ? current.stage : patch.stage === null ? null : checkStage(patch.stage);
+    this.assertTextureSlotsAllowed(id, stage);
     const version = patch.activeVersionId === undefined ? current.activeVersionId : patch.activeVersionId;
     if (
       version !== null &&
@@ -228,6 +255,7 @@ export class MusicProjectService {
     this.transaction(() => {
       this.requireProject(input.projectId);
       const stage = checkStage(input.stage);
+      this.assertTextureSlotsAllowed(input.projectId, stage, input.messages);
       if (!this.writeMessages(input.projectId, input.messages)) return;
       this.saveProject(input.projectId, { stage, activeVersionId: input.activeVersionId });
     });

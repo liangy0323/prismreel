@@ -6,6 +6,7 @@ import { handleFinalSave, handleRendererRequest } from '@/ipc/renderer';
 import { cleanupProjectImageAssets, copyProjectAssets } from './asset-service';
 import { registerMusicAssetHandlers } from './asset-ipc';
 import { MusicProjectService } from './project-service';
+import { connectThreeSandboxToRenderer } from './three-sandbox-bridge';
 
 /**
  * 先恢复上次中断的文件清理，再受理本次运行期间的工作台请求。
@@ -41,5 +42,8 @@ export const registerMusicVisualHandlers = (): void => {
   register('MUSIC_TEMPLATE_SAVE', service.saveTemplate.bind(service));
   register('MUSIC_TEMPLATE_APPLY', service.applyTemplate.bind(service));
   register('MUSIC_TEMPLATE_DELETE', service.deleteTemplate.bind(service));
+  handleRendererRequest(IPC_CHANNELS.MUSIC_THREE_SANDBOX_CONNECT, (window) =>
+    connectThreeSandboxToRenderer(window.webContents)
+  );
   registerMusicAssetHandlers((id) => service.hasProject(id), ready);
 };

@@ -1,4 +1,10 @@
 import {
+  AUDIO_DSP_AMBIENCE_KINDS,
+  AUDIO_DSP_EQ_FILTER_TYPES,
+  AUDIO_DSP_LIMITS,
+  AUDIO_DSP_MODULATION_TARGETS,
+  AUDIO_DSP_SPATIAL_ALGORITHMS,
+  AUDIO_DSP_SPATIAL_MODES,
   MAX_LYRIC_SCALE,
   MIN_LYRIC_SCALE,
   MUSIC_AUDIO_FX_PRESET_IDS,
@@ -22,7 +28,7 @@ import {
 import type { ChatFunction, ToolStudio } from '@/types';
 
 import { isPlainRecord } from '../../modules/director-values';
-import { glslRules, rhythmInstruction, threeSceneRules } from './instructions';
+import { glslRules, rhythmInstruction, threeProgramRules, threeSceneRules } from './instructions';
 
 const number = (minimum = 0, maximum = 1) => ({ type: 'number', minimum, maximum });
 const choice = (values: readonly string[]) => ({ type: 'string', enum: values });
@@ -89,33 +95,38 @@ export const musicToolStudio: ToolStudio = {
   studioId: MUSIC_VISUAL_STUDIO_ID,
   displayName: '音乐视效',
   available: (name, { stage }) => {
-    if (name === 'patch_3d_camera') return isPlainRecord(stage) && stage.mode === 'custom-3d';
+    if (name === 'patch_3d_camera') {
+      if (!isPlainRecord(stage) || stage.mode !== 'custom-3d') return false;
+      const scene3d = isPlainRecord(stage.scene3d) ? stage.scene3d : undefined;
+      return scene3d?.cameraControl !== 'script';
+    }
     return true;
   },
   instructions: [
     '你是 PrismReel 音乐视效制作台的 AI 导演。先自然理解用户的真实意图，再调用合适工具修改舞台或直接回答问题。如果用户只是咨询、对比方案、聊天或明确要求先别改画面，直接文字答复，不要调用修改工具。',
     '制作台从底到顶由 4 层构成：',
-    '1) 主舞台层（四选一）：内置旗舰/经典舞台（set_builtin_stage）、单张图片底图与构图（set_backdrop_image，并可用 set_overlay_fx 叠加稀疏音乐光效）、自定义 2D WebGL2 着色器（set_custom_2d_shader）、自定义 3D 场景树（set_custom_3d_scene + patch_3d_camera）。',
+    '1) 主舞台层（四选一）：内置旗舰/经典舞台（set_builtin_stage）、单张图片底图与构图（set_backdrop_image，并可用 set_overlay_fx 叠加稀疏音乐光效）、自定义 2D WebGL2 着色器（set_custom_2d_shader）、开放程序化 3D 舞台（set_custom_3d_scene + patch_3d_camera，可在隔离沙箱内自由编写数学曲面、BufferGeometry、自定义顶点/片元 GLSL、物理材质、实例化网格与受控图片纹理）。',
     '2) 时间轴层（set_storyboard）：沿曲目时间轴按段落切换画面。每段可独立绑定受控图片与构图、切换内置舞台或延续主舞台，支持独立调色/节奏与段间转场，开启 loop: true 可按序列无缝循环至曲目或裁剪终点（适合多图轮播、前奏与副歌切景等）。空舞台也可直接用 set_storyboard 创建多图轮播。',
     '3) 前景 7 图层（set_foreground_visibility）：' +
       foregroundDesc +
       '，每项均可独立显隐。依据 stage.foreground 中的 enabled 与 visible 判断当前状态。',
-    '4) 制作台 4 大精调面板：声场（set_audio_fx）、封面（set_cover_overlay）、歌词（set_lyrics_style）、画面（set_aspect_ratio / set_palette / set_stage_params / set_post_fx）。',
-    '素材与指代原则：图片以受控 assetId 引用，你看不到像素，不要臆测画面内容；需要参考图片配色时调用 inspect_stage({ assetId }) 获取本地色板。role="reference"（用户手选仅供参考）的图片不可设为背景或分镜图；role="background" 与 role="auto" 按用户自然表达决定用途。多图顺序与跨轮追问（如“刚才那三张”“去掉第二张”）以 turnImages、projectImages 及历史用户消息附带的图片顺序清单为准。',
-    '若要在现有自定义 2D GLSL 或 3D 场景基础上局部修改，建议先调 inspect_stage 读取完整源码以保留未改细节；若新建或推倒重做，可直接提交完整源码。只调光效强弱或 3D 镜头时直接调用对应工具即可。',
+    '4) 制作台 4 大精调面板：开放声场（set_audio_fx）、封面（set_cover_overlay）、歌词（set_lyrics_style）、画面（set_aspect_ratio / set_palette / set_stage_params / set_post_fx）。',
+    '素材与指代原则：图片以受控 assetId 引用，你看不到像素，不要臆测画面内容；需要参考图片配色时调用 inspect_stage({ assetId }) 获取本地色板。role="reference"（用户手选仅供参考）的图片不可设为背景、分镜图或 3D 纹理槽；role="background" 与 role="auto" 按用户自然表达决定用途。多图顺序与跨轮追问以 turnImages、projectImages 及历史用户消息附带的图片顺序清单为准。',
+    '若要在现有自定义 2D GLSL 或程序化 3D 作品基础上局部修改，建议先调 inspect_stage 读取最新修订号、可调参数或指定行范围源码，再使用版本化 patch 精准修改以保留未改细节；若新建或推倒重做，可直接提交完整源码。只调宿主可控 3D 镜头时直接调用 patch_3d_camera。',
     '理解歌曲与背景资料：当 track.hasLyrics 为真且你需要把握歌曲情绪、关键词意象、叙事转折或副歌时间点时，可调用 inspect_stage({ parts: ["lyrics"] }) 读取工程内已同步的真实歌词。若当前工具列表包含 web_search，且你需要了解曲风、歌手/专辑视觉概念、MV 美学或特定艺术流派时，可先调用 web_search（查歌时传 scope: "music"）检索客观参考资料后再创作或回答；若未启用联网或未查到有效结果，请如实说明，不要臆造。',
     rhythmInstruction,
-    '工具返回草稿执行的真实结果或客观编译/校验错误；遇到错误请根据提示修正后重试，不要重复提交相同错误。最终回复请简明说明设计思路、改动或客观限制，不要虚构未执行的操作，也不要向用户请求“是否确认应用”。',
+    '工具返回草稿执行的真实结果、客观试绘指标或编译/校验错误；遇到错误请根据提示修正后重试，不要重复提交相同错误。最终回复请简明说明设计思路、改动或客观限制，不要虚构未执行的操作，也不要向用户请求“是否确认应用”。',
   ].join('\n'),
   tools: [
     tool(
       'inspect_stage',
-      '只读查询舞台完整源码、分镜详情或工程内已同步的真实歌词，或传入 assetId 从本地提取该图片的协调配色。',
+      '只读查询舞台完整源码（3D 源码支持按 lineStart/lineEnd 读区间）、开放声场配置、分镜详情或同步歌词，或传入 assetId 提取本地图片色板。',
       {
         parts: {
           type: 'array',
           items: choice([
             'assets',
+            'audio',
             'lyrics',
             'shader',
             'overlayShader',
@@ -126,6 +137,18 @@ export const musicToolStudio: ToolStudio = {
           ]),
         },
         assetId: assetIdProp,
+        lineStart: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 5000,
+          description: '读取 scene3d 程序源码时的起始行号（1 基，可选）。',
+        },
+        lineEnd: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 5000,
+          description: '读取 scene3d 程序源码时的结束行号（1 基，可选）。',
+        },
       }
     ),
     tool(
@@ -174,8 +197,71 @@ export const musicToolStudio: ToolStudio = {
     ),
     tool(
       'set_custom_3d_scene',
-      '创建或更新完整自定义 3D 场景树舞台。只调镜头请直接用 patch_3d_camera。',
+      '创建或版本化局部修改开放程序化 3D 舞台（支持自由编写数学曲面、BufferGeometry、自定义顶点/片元 GLSL、物理材质、实例化网格与受控纹理槽），同时兼容旧版声明式 JSON。三类模式互斥：(1) 传入 `code` 新建或重写程序化 3D 作品；(2) 传入 `baseRevision` + `patch` 对已有程序化作品做稳定参数微调或唯一文本片段替换；(3) 传入 `scene` 兼容旧版声明式场景树。',
       {
+        code: {
+          type: 'string',
+          maxLength: 48_000,
+          description: threeProgramRules,
+        },
+        seed: {
+          type: 'integer',
+          minimum: 0,
+          maximum: 2_147_483_647,
+          description: '作品固定确定性随机种子（默认 1）。',
+        },
+        parameters: {
+          type: 'object',
+          description:
+            '作品主动暴露的可调参数定义表，每项含 { type: "number"|"color"|"boolean", value, min?, max?, step?, label?, unit? }。',
+        },
+        textureSlots: {
+          type: 'object',
+          description: '受控用户图片纹理槽位映射（slotName -> assetId），严禁绑定 role="reference" 图片。',
+          additionalProperties: { type: 'string' },
+        },
+        cameraControl: {
+          ...choice(['host', 'script']),
+          description:
+            '相机控制权：host 允许 patch_3d_camera 覆盖，script 表示由脚本 update(frame) 自主控制镜头（默认 host）。',
+        },
+        baseRevision: {
+          type: 'string',
+          description:
+            '版本化局部修改时必须传入当前作品最新 revision（来自 stage.scene3d.revision 或 inspect_stage）。',
+        },
+        patch: {
+          type: 'object',
+          description: '对已有程序化 3D 作品的局部修改（parameters 与 codeEdits 互斥，保留未涉及的源码、纹理与镜头）。',
+          additionalProperties: false,
+          minProperties: 1,
+          properties: {
+            parameters: {
+              type: 'object',
+              description: '按稳定参数 ID 更新参数标量值，仅限作品已声明的参数键。',
+            },
+            codeEdits: {
+              type: 'array',
+              minItems: 1,
+              maxItems: 16,
+              description: '按唯一匹配旧片段精确替换源码。',
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['oldText', 'newText'],
+                properties: {
+                  oldText: { type: 'string', minLength: 1 },
+                  newText: { type: 'string' },
+                },
+              },
+            },
+            textureSlots: {
+              type: 'object',
+              description: '局部绑定、替换或解绑（传 null 或空串）受控纹理槽位。',
+            },
+            cameraControl: choice(['host', 'script']),
+          },
+        },
         scene: {
           type: 'object',
           description: threeSceneRules,
@@ -192,7 +278,8 @@ export const musicToolStudio: ToolStudio = {
           },
         },
       },
-      ['scene']
+      [],
+      1
     ),
     tool(
       'patch_3d_camera',
@@ -323,15 +410,202 @@ export const musicToolStudio: ToolStudio = {
     ),
     tool(
       'set_audio_fx',
-      '切换实际听到的空间声场及播放倍速（仅在用户要求调整声音时使用）。',
+      '调整空间声场、播放倍速与开放可组合音频 DSP 机架（仅在用户要求调整声音时使用）。支持一键载入起始配方（preset）、清空回原声（reset），或在当前展开配置上用 patch 局部增删改 EQ、3D/8D 空间化、物理混响、延迟、声场宽度/饱和、可选动态压缩、LFO 调制与程序化环境声层。执行顺序：先 reset 或 preset，再应用 playbackRate 与 patch；reset 与 preset 互斥。所有按秒描述的环绕/LFO 周期均按成片墙钟时间计，歌词与节拍随源时间对齐。',
       {
+        reset: { ...boolean, description: '是否重置为恒等原声真旁路（与 preset 互斥）。' },
         preset: {
           ...choice(MUSIC_AUDIO_FX_PRESET_IDS),
           description:
-            MUSIC_AUDIO_FX_PRESETS.map((p) => p.id + '=' + p.label).join('、') + '。切换后自动加载预设强度与倍速。',
+            MUSIC_AUDIO_FX_PRESETS.map((p) => p.id + '=' + p.label).join('、') +
+            '。载入对应起始配方，可同次叠加 patch 二次微调。',
         },
-        intensity: number(),
-        playbackRate: { ...number(0.78, 1), description: '慢放支持 0.78 至 0.94，原速为 1。不调速时省略。' },
+        intensity: { ...number(), description: '起始配方简易强度（0 到 1）。' },
+        playbackRate: {
+          ...number(AUDIO_DSP_LIMITS.minPlaybackRate, AUDIO_DSP_LIMITS.maxPlaybackRate),
+          description: '自由播放倍速（0.60 至 1.50，1 为原速，首版变速联动变调，不再限于单一预设）。',
+        },
+        patch: {
+          type: 'object',
+          additionalProperties: false,
+          minProperties: 1,
+          description:
+            '对当前展开声场机架的局部修改，未提及模块保持不变。集合项（eq/modulation/ambience）均按稳定 id 执行 add/update/remove/order 或 replace。',
+          properties: {
+            time: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                playbackRate: number(AUDIO_DSP_LIMITS.minPlaybackRate, AUDIO_DSP_LIMITS.maxPlaybackRate),
+              },
+            },
+            eq: {
+              type: 'object',
+              additionalProperties: false,
+              description: `参数均衡器（最多 ${AUDIO_DSP_LIMITS.maxEqBands} 段），按稳定 id 增删改。`,
+              properties: {
+                add: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: ['id', 'type', 'freqHz'],
+                    properties: {
+                      id: { type: 'string', minLength: 1, maxLength: 40 },
+                      type: choice(AUDIO_DSP_EQ_FILTER_TYPES),
+                      freqHz: number(AUDIO_DSP_LIMITS.minFreqHz, AUDIO_DSP_LIMITS.maxFreqHz),
+                      gainDb: number(AUDIO_DSP_LIMITS.minEqGainDb, AUDIO_DSP_LIMITS.maxEqGainDb),
+                      q: number(AUDIO_DSP_LIMITS.minEqQ, AUDIO_DSP_LIMITS.maxEqQ),
+                      enabled: boolean,
+                    },
+                  },
+                },
+                update: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: ['id'],
+                    properties: {
+                      id: { type: 'string', minLength: 1, maxLength: 40 },
+                      type: choice(AUDIO_DSP_EQ_FILTER_TYPES),
+                      freqHz: number(AUDIO_DSP_LIMITS.minFreqHz, AUDIO_DSP_LIMITS.maxFreqHz),
+                      gainDb: number(AUDIO_DSP_LIMITS.minEqGainDb, AUDIO_DSP_LIMITS.maxEqGainDb),
+                      q: number(AUDIO_DSP_LIMITS.minEqQ, AUDIO_DSP_LIMITS.maxEqQ),
+                      enabled: boolean,
+                    },
+                  },
+                },
+                remove: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 40 } },
+                order: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 40 } },
+                replace: { type: 'array', items: { type: 'object' } },
+              },
+            },
+            spatial: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                mode: choice(AUDIO_DSP_SPATIAL_MODES),
+                algorithm: choice(AUDIO_DSP_SPATIAL_ALGORITHMS),
+                periodSec: number(AUDIO_DSP_LIMITS.minSpatialPeriodSec, AUDIO_DSP_LIMITS.maxSpatialPeriodSec),
+                phaseRad: number(-6.2832, 6.2832),
+                azimuthDeg: number(-180, 180),
+                elevationDeg: number(-60, 60),
+                radiusX: number(0.3, 3),
+                radiusZ: number(0.3, 3),
+                spreadDeg: number(0, 90),
+                depth: number(0, 1),
+                dryBlend: number(0, 1),
+                subAnchorHz: number(0, 250),
+                rolloff: number(0, 1.2),
+              },
+            },
+            reverb: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                enabled: boolean,
+                wetMix: number(0, AUDIO_DSP_LIMITS.maxReverbWetMix),
+                dryGain: number(0, 1.2),
+                decaySec: number(AUDIO_DSP_LIMITS.minReverbDecaySec, AUDIO_DSP_LIMITS.maxReverbDecaySec),
+                preDelayMs: number(0, AUDIO_DSP_LIMITS.maxReverbPreDelayMs),
+                roomSize: number(0.1, 1),
+                earlyLevel: number(0, 1),
+                damping: number(0, 1),
+                lowCutHz: number(40, 800),
+                seed: number(1, 2_147_483_646),
+              },
+            },
+            delay: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                enabled: boolean,
+                mode: choice(['stereo', 'ping-pong']),
+                timeSec: number(AUDIO_DSP_LIMITS.minDelayTimeSec, AUDIO_DSP_LIMITS.maxDelayTimeSec),
+                feedback: number(0, AUDIO_DSP_LIMITS.maxDelayFeedback),
+                filterHz: number(400, 16_000),
+                wetMix: number(0, AUDIO_DSP_LIMITS.maxDelayWetMix),
+              },
+            },
+            color: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                stereoWidth: number(0, 2),
+                saturation: number(0, 1),
+                outputGainDb: number(AUDIO_DSP_LIMITS.minOutputGainDb, AUDIO_DSP_LIMITS.maxOutputGainDb),
+                autoMakeup: boolean,
+              },
+            },
+            dynamics: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                enabled: boolean,
+                thresholdDb: number(-36, -2),
+                ratio: number(1, 12),
+                attackMs: number(1, 100),
+                releaseMs: number(30, 500),
+              },
+            },
+            modulation: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                add: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: ['id', 'target', 'periodSec', 'depth'],
+                    properties: {
+                      id: { type: 'string', minLength: 1, maxLength: 40 },
+                      target: choice(AUDIO_DSP_MODULATION_TARGETS),
+                      targetId: { type: 'string', minLength: 1, maxLength: 40 },
+                      waveform: choice(['sine', 'triangle']),
+                      periodSec: number(0.15, 60),
+                      depth: number(0, 1),
+                      phaseRad: number(-6.2832, 6.2832),
+                      enabled: boolean,
+                    },
+                  },
+                },
+                update: { type: 'array', items: { type: 'object' } },
+                remove: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 40 } },
+                order: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 40 } },
+                replace: { type: 'array', items: { type: 'object' } },
+              },
+            },
+            ambience: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                add: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: ['id', 'kind', 'levelDb'],
+                    properties: {
+                      id: { type: 'string', minLength: 1, maxLength: 40 },
+                      kind: choice(AUDIO_DSP_AMBIENCE_KINDS),
+                      levelDb: number(AUDIO_DSP_LIMITS.minAmbienceLevelDb, AUDIO_DSP_LIMITS.maxAmbienceLevelDb),
+                      lowCutHz: number(20, 4_000),
+                      highCutHz: number(400, 20_000),
+                      stereoWidth: number(0, 1.5),
+                      seed: number(1, 2_147_483_646),
+                      enabled: boolean,
+                    },
+                  },
+                },
+                update: { type: 'array', items: { type: 'object' } },
+                remove: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 40 } },
+                order: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 40 } },
+                replace: { type: 'array', items: { type: 'object' } },
+              },
+            },
+          },
+        },
       },
       [],
       1

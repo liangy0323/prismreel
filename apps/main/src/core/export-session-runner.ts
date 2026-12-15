@@ -49,15 +49,31 @@ const isPathInsideDirectory = (targetPath: string, rootDir: string): boolean => 
 };
 
 /**
- * 校验导出音频滤镜白名单（仅允许已知安全的纯 DSP 滤镜，拦截文件读写与任意滤镜图注入）
+ * 校验预渲染 WAV 字节流头部是否为标准 PCM RIFF/WAVE（支持 16-bit 与 24-bit 立体声）。
  */
-const isAllowedAudioFilter = (value: unknown): value is string =>
-  typeof value === 'string' &&
-  (/^(?:aresample|asetrate)=\d{4,6}$/.test(value) ||
-    /^bass=g=\d{1,2}$/.test(value) ||
-    /^apulsator=hz=\d+(?:\.\d{1,4})?$/.test(value) ||
-    value === 'lowpass=f=1200' ||
-    value === 'aecho=0.9:0.8:80:0.2');
+const isValidRenderedWavBytes = (bytes: Uint8Array): boolean => {
+  if (bytes.byteLength <= 44) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const riff = String.fromCharCode(bytes[0]!, bytes[1]!, bytes[2]!, bytes[3]!);
+  const wave = String.fromCharCode(bytes[8]!, bytes[9]!, bytes[10]!, bytes[11]!);
+  const fmt = String.fromCharCode(bytes[12]!, bytes[13]!, bytes[14]!, bytes[15]!);
+  const data = String.fromCharCode(bytes[36]!, bytes[37]!, bytes[38]!, bytes[39]!);
+  if (riff !== 'RIFF' || wave !== 'WAVE' || fmt !== 'fmt ' || data !== 'data') return false;
+  const audioFormat = view.getUint16(20, true);
+  const channels = view.getUint16(22, true);
+  const sampleRate = view.getUint32(24, true);
+  const bitsPerSample = view.getUint16(34, true);
+  const dataSize = view.getUint32(40, true);
+  return (
+    audioFormat === 1 &&
+    (channels === 1 || channels === 2) &&
+    sampleRate >= 8_000 &&
+    sampleRate <= 192_000 &&
+    (bitsPerSample === 16 || bitsPerSample === 24) &&
+    dataSize > 0 &&
+    44 + dataSize <= bytes.byteLength
+  );
+};
 
 /**
  * 在同目录为本次导出任务生成唯一临时 MP4 路径（编码并校验成功后原子替换目标文件，失败或取消绝不误删既有成片）
@@ -167,9 +183,12 @@ const validateExportStartOptions = (
   if (candidate.audio && !['none', 'rendered-wav', 'source-file'].includes(candidate.audio.mode)) {
     return { ok: false, reason: '导出音轨模式无效。' };
   }
-  const audioFilters = candidate.audio?.audioFilters;
-  if (audioFilters !== undefined && (!Array.isArray(audioFilters) || !audioFilters.every(isAllowedAudioFilter))) {
-    return { ok: false, reason: '导出音频滤镜不受支持。' };
+  if (
+    candidate.audio &&
+    'audioFilters' in candidate.audio &&
+    (candidate.audio as Record<string, unknown>).audioFilters !== undefined
+  ) {
+    return { ok: false, reason: '导出音频滤镜不受支持，请改用统一离线音频管线。' };
   }
   return { ok: true, value: candidate as ExportStartOptions };
 };
@@ -541,6 +560,9 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
             `预渲染音频体积超出 ${limitMb} MB 上限，无法按离线 WAV 模式导出。请缩短裁剪区间或使用本地原音频直读混流。`
           );
         }
+        if (!isValidRenderedWavBytes(wavView)) {
+          return await abortPreparing('预渲染音频 WAV 头部或 PCM 格式无效，无法完成音画混流导出。');
+        }
 
         const tempAudioPath = join(tmpdir(), `prismreel-export-audio-${sessionId}.wav`);
         session.tempAudioPath = tempAudioPath;
@@ -671,7 +693,6 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
           clipDurationSec: options.audio?.clipDurationSec,
           fadeInSec: options.audio?.fadeInSec,
           fadeOutSec: options.audio?.fadeOutSec,
-          audioFilters: options.audio?.audioFilters,
         });
 
         const child = deps.spawnFfmpeg(ffmpegPath, ffmpegArgs);
@@ -848,13 +869,13 @@ export const createExportSessionManager = (deps: ExportSessionRuntimeDeps): Expo
           const muxArgs = buildFfmpegCompressedMuxArgs({
             videoInputPath: session.tempVideoPath!,
             outputPath: session.tempOutputPath!,
+            quality,
             audioMode,
             audioInputPath,
             trimStartSec: options.audio?.trimStartSec,
             clipDurationSec: options.audio?.clipDurationSec,
             fadeInSec: options.audio?.fadeInSec,
             fadeOutSec: options.audio?.fadeOutSec,
-            audioFilters: options.audio?.audioFilters,
           });
 
           const muxChild = deps.spawnFfmpeg(ffmpegPath, muxArgs);

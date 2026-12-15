@@ -16,6 +16,8 @@ export const MUSIC_PROJECT_CHANNELS = {
   MUSIC_TEMPLATE_SAVE: 'music:template-save',
   MUSIC_TEMPLATE_APPLY: 'music:template-apply',
   MUSIC_TEMPLATE_DELETE: 'music:template-delete',
+  MUSIC_THREE_SANDBOX_CONNECT: 'music:three-sandbox-connect',
+  MUSIC_THREE_SANDBOX_PORT: 'music:three-sandbox-port',
 } as const;
 
 /**

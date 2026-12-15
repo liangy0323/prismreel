@@ -12,6 +12,7 @@ catalog:
   '@commitlint/cli': 21.0.2
   '@commitlint/config-conventional': 21.0.2
   '@eslint/js': 10.0.1
+  '@jitl/quickjs-ng-wasmfile-release-sync': 0.32.0
   '@lucide/vue': ^1.88.0
   '@rsbuild/core': 2.3.3
   '@rsbuild/plugin-sass': 2.0.1
@@ -36,6 +37,7 @@ catalog:
   music-metadata: 13.2.2
   pinia: 4.1.0
   prettier: 3.8.3
+  quickjs-emscripten-core: 0.32.0
   sass: 1.108.2
   three: 0.187.0
   tsc-alias: 1.8.17

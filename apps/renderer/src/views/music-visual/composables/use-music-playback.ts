@@ -1,3 +1,4 @@
+import { resolveEffectiveAudioDsp } from '@prismreel/shared';
 import type { Ref } from 'vue';
 import { WebAudioMusicPlayer } from '@/engine/audio/web-audio-player';
 import { toast } from '@/composables';
@@ -42,12 +43,13 @@ export const useMusicPlayback = (
   let clockState = { playing: false, hasAudio: false, start: 0, end: previewDurationSec, enable8D: false };
   watchEffect(
     () => {
+      const dsp = resolveEffectiveAudioDsp(stageParams.value);
       clockState = {
         playing: isPlaying.value,
         hasAudio: hasLocalAudio.value,
         start: trim.value.startSec,
         end: trim.value.endSec,
-        enable8D: stageParams.value.audioFxPreset === '8d-orbit',
+        enable8D: dsp.spatial.mode !== 'off' && (dsp.spatial.mode === 'static' || dsp.spatial.depth > 0.001),
       };
     },
     { flush: 'sync' }
@@ -130,13 +132,15 @@ export const useMusicPlayback = (
     { deep: true }
   );
   watch(isMuted, (value) => player.setMuted(value));
-  watchEffect(() =>
+  watchEffect(() => {
+    const audioDsp = resolveEffectiveAudioDsp(stageParams.value);
     player.setAudioFx({
+      audioDsp,
       preset: stageParams.value.audioFxPreset,
       intensity: stageParams.value.audioFxIntensity,
-      playbackRate: stageParams.value.playbackRate,
-    })
-  );
+      playbackRate: audioDsp.time.playbackRate,
+    });
+  });
 
   return {
     player,

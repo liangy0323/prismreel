@@ -136,3 +136,77 @@ export const validateMusicFragment = (code: string): string | undefined => {
 
   return undefined;
 };
+
+const checkBoundedForLoops = (source: string, maxLoops: number, maxNestedIterations: number): string | undefined => {
+  const loops: Array<{ varName: string; iterations: number; bodyStart: number; bodyEnd: number }> = [];
+  for (const match of source.matchAll(/\bfor\s*\(/g)) {
+    const openParen = match.index + match[0].length - 1;
+    const closeParen = findBalancedClose(source, openParen, '(', ')');
+    if (closeParen < 0) return 'for 循环括号不匹配。';
+    const parsed = parseStrictForHeader(source.slice(openParen + 1, closeParen));
+    if (!parsed) {
+      return `for 需要固定非负整数起止（上限不超过 ${MAX_LOOP_BOUND}）与正整数递增步进。`;
+    }
+    const bodyRange = extractLoopBodyRange(source, closeParen + 1);
+    if (!bodyRange) return 'for 循环缺少合法循环体。';
+    const body = source.slice(bodyRange.start, bodyRange.end);
+    if (mutatesLoopVariable(body, parsed.varName)) {
+      return `for 循环体内禁止修改循环变量 ${parsed.varName}。`;
+    }
+    loops.push({ ...parsed, bodyStart: bodyRange.start, bodyEnd: bodyRange.end });
+  }
+
+  if (loops.length > maxLoops) {
+    return `单段着色器最多允许 ${maxLoops} 个固定上界 for 循环。`;
+  }
+
+  for (let i = 0; i < loops.length; i += 1) {
+    const current = loops[i]!;
+    let nestedProduct = Math.max(1, current.iterations);
+    for (let j = 0; j < loops.length; j += 1) {
+      if (i === j) continue;
+      const outer = loops[j]!;
+      if (outer.bodyStart <= current.bodyStart && current.bodyEnd <= outer.bodyEnd) {
+        nestedProduct *= Math.max(1, outer.iterations);
+      }
+    }
+    if (nestedProduct > maxNestedIterations) {
+      return `嵌套 for 循环总迭代次数超过上限 ${maxNestedIterations}。`;
+    }
+  }
+  return undefined;
+};
+
+/**
+ * 校验程序化 3D `ShaderMaterial` 自定义顶点与片元着色器：
+ * - 允许 Three.js GLSL ES 1.00 / 3.00 语法及受控 `sampler2D` 采样器；
+ * - 严格拦截 `#extension / #include / #define`、`while / do` 不定长循环及超限嵌套循环，防止 GPU 卡死或越界扩展。
+ */
+export const validateCustom3DGlsl = (code: string, stage: 'vertex' | 'fragment'): string | undefined => {
+  if (typeof code !== 'string' || !code.trim()) {
+    return `${stage === 'vertex' ? '顶点' : '片元'}着色器源码不能为空。`;
+  }
+  if (code.length > 24_000) {
+    return `${stage === 'vertex' ? '顶点' : '片元'}着色器超过 24,000 字符上限。`;
+  }
+  const source = code.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+  if (!/\bvoid\s+main\s*\(/.test(source)) {
+    return `${stage === 'vertex' ? '顶点' : '片元'}着色器必须包含 void main()。`;
+  }
+  if (stage === 'vertex' && !/\bgl_Position\b/.test(source)) {
+    return '顶点着色器必须写入 gl_Position。';
+  }
+  if (stage === 'fragment' && !/\b(?:gl_FragColor|out\s+vec4)\b/.test(source)) {
+    return '片元着色器必须输出颜色（gl_FragColor 或 out vec4）。';
+  }
+  if (/#\s*(?:extension|include|define|undef|pragma)\b/.test(source)) {
+    return '自定义 3D 着色器禁止使用预处理宏、扩展或包含指令。';
+  }
+  if (/\b(?:while|do)\b/.test(source)) {
+    return '自定义 3D 着色器禁止使用 while / do 不定长循环。';
+  }
+  if (/\b(?:sampler3D|samplerCube|sampler2DArray|isampler\w*|usampler\w*)\b/.test(source)) {
+    return '自定义 3D 着色器仅允许使用受控 sampler2D 纹理采样器。';
+  }
+  return checkBoundedForLoops(source, 6, 384);
+};

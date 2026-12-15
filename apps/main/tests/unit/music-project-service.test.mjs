@@ -4,7 +4,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { it } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS } = require('@prismreel/shared');
+const {
+  DEFAULT_MUSIC_BACKGROUND_IMAGE_PARAMS,
+  createAudioDspForRecipe,
+  applyAudioDspPatch,
+  validateCustom3DProgram,
+} = require('@prismreel/shared');
 const { MusicProjectService } = require('../../dist/studios/music-visual/project-service.js');
 const { migrateMusicVisualSchema } = require('../../dist/studios/music-visual/schema.js');
 
@@ -301,4 +306,132 @@ it('灵感说明随工程一次持久化，可清空且不产生任何导演版�
   );
   assert.throws(() => service.createProject({ ...input, id: 'rejected-note' }), /reject note/);
   assert.equal(service.getProject('rejected-note'), null);
+});
+
+it('开放声场 audioDsp 随工程与模板完整持久化，并严格拦截未知版本、越界与失效引用', async (t) => {
+  const { service } = setup(t);
+  const customDsp = applyAudioDspPatch(createAudioDspForRecipe('off'), {
+    patch: {
+      time: { playbackRate: 1.15 },
+      spatial: { mode: 'orbit', algorithm: 'hrtf-dual', periodSec: 10, depth: 0.85 },
+      eq: { add: [{ id: 'presence', type: 'peaking', freqHz: 3200, gainDb: 2.5, q: 1.1 }] },
+      ambience: { add: [{ id: 'rain', kind: 'rain-window', levelDb: -24 }] },
+      modulation: { add: [{ id: 'lfo1', target: 'eq.freq', targetId: 'presence', periodSec: 4, depth: 0.2 }] },
+    },
+  });
+
+  const project = service.createProject({
+    title: '开放声场测试',
+    aspectRatio: '16:9',
+    stage: { ...stage, audioFxPreset: '8d-orbit', playbackRate: 1.15, audioDsp: customDsp },
+  });
+  assert.equal(project.stage.audioDsp.time.playbackRate, 1.15);
+  assert.equal(project.stage.audioDsp.spatial.periodSec, 10);
+  assert.equal(project.stage.audioDsp.eq[0].id, 'presence');
+  assert.equal(project.stage.audioDsp.ambience[0].id, 'rain');
+
+  const tpl = await service.saveTemplate(project.id, '开放声场模板');
+  const cloned = await service.applyTemplate(tpl.id);
+  assert.deepEqual(cloned.stage.audioDsp, project.stage.audioDsp);
+
+  // 拦截未知版本、反馈发散、失效调制引用
+  assert.throws(
+    () =>
+      service.saveProject(project.id, {
+        stage: { ...project.stage, audioDsp: { ...customDsp, version: 2 } },
+      }),
+    /开放声场/
+  );
+  assert.throws(
+    () =>
+      service.saveProject(project.id, {
+        stage: {
+          ...project.stage,
+          audioDsp: { ...customDsp, delay: { ...customDsp.delay, enabled: true, feedback: 0.99 } },
+        },
+      }),
+    /开放声场/
+  );
+  assert.throws(
+    () =>
+      service.saveProject(project.id, {
+        stage: {
+          ...project.stage,
+          audioDsp: {
+            ...customDsp,
+            modulation: [
+              { id: 'bad', target: 'eq.freq', targetId: 'missing', waveform: 'sine', periodSec: 4, depth: 0.2, phaseRad: 0 },
+            ],
+          },
+        },
+      }),
+    /开放声场/
+  );
+});
+
+it('程序化 3D 作品与旧版 JSON 互斥持久化，拦截未知版本并严禁参考图进入纹理槽位', async (t) => {
+  const { service } = setup(t);
+  const program = validateCustom3DProgram({
+    formatVersion: 1,
+    runtimeVersion: 'quickjs-three-v1',
+    code: 'function build(api){ const g = api.createSphereGeometry({}); const m = api.createStandardMaterial({}); api.addMesh({ geometry: g, material: m }); return {}; }',
+    seed: 101,
+    parameters: { radius: { type: 'number', value: 1.2, min: 0.5, max: 3 } },
+    textureSlots: { cover: 'img-cover-ok' },
+    cameraControl: 'host',
+  }).program;
+
+  const project = service.createProject({
+    title: '程序化 3D 测试',
+    aspectRatio: '16:9',
+    stage: { ...stage, shaderId: 'custom-3d', custom3dProgram: program },
+  });
+  assert.equal(project.stage.custom3dProgram.digest, program.digest);
+
+  // 模板复制完整保留程序化 3D 载荷
+  const tpl = await service.saveTemplate(project.id, '程序化 3D 模板');
+  const cloned = await service.applyTemplate(tpl.id);
+  assert.deepEqual(cloned.stage.custom3dProgram, project.stage.custom3dProgram);
+
+  // 拦截 custom3dProgram 与 custom3dScene 同时存在
+  assert.throws(
+    () =>
+      service.saveProject(project.id, {
+        stage: {
+          ...project.stage,
+          custom3dScene: { nodes: [{ kind: 'box', geometry: { size: [1, 1, 1] } }] },
+        },
+      }),
+    /互斥/
+  );
+
+  // 拦截未知 formatVersion
+  assert.throws(
+    () =>
+      service.saveProject(project.id, {
+        stage: {
+          ...project.stage,
+          custom3dProgram: { ...program, formatVersion: 99 },
+        },
+      }),
+    /程序化 3D/
+  );
+
+  // 写入一条带 reference 角色图片的用户消息后，严禁将其绑定到 textureSlots
+  service.appendMessages(project.id, [
+    {
+      id: 'u-ref',
+      role: 'user',
+      content: '参考这张色调做 3D',
+      imageInputs: [{ assetId: 'img-ref-only', role: 'reference' }],
+    },
+  ]);
+  const badRefProgram = validateCustom3DProgram({
+    ...program,
+    textureSlots: { cover: 'img-ref-only' },
+  }).program;
+  assert.throws(
+    () => service.saveProject(project.id, { stage: { ...project.stage, custom3dProgram: badRefProgram } }),
+    /参考图禁止进入 3D 作品/
+  );
 });

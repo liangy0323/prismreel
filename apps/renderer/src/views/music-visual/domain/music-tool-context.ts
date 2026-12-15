@@ -1,3 +1,4 @@
+import { isIdentityAudioDsp, resolveEffectiveAudioDsp, summarizeActiveAudioModules } from '@prismreel/shared';
 import type { AgentChatHistoryTurn, MusicVisualBackgroundImage, ThemePalette } from '@prismreel/shared';
 
 import { extractCoverPaletteFromImage } from '@/engine/cover/cover-palette';
@@ -99,13 +100,38 @@ export const describeToolStage = (stage: MusicStageParams, lines?: number): Reco
   const image = stage.shaderId === 'image-backdrop' ? stage.backgroundImage : undefined;
   const opacity = image?.overlayOpacity ?? 0;
   const hasOverlayShader = Boolean(stage.customFragmentShader && (image || stage.storyboard?.imageAssets?.length));
+  const audioDsp = resolveEffectiveAudioDsp(stage);
+  const activeAudioModules = summarizeActiveAudioModules(audioDsp);
   return {
     mode: stage.shaderId,
     hasCustom2dShader: stage.shaderId === 'custom' && Boolean(stage.customFragmentShader),
     storyboard: describeStoryboardSummary(stage.storyboard),
+    audio: {
+      recipe: audioDsp.recipe,
+      customized: Boolean(audioDsp.customized),
+      isIdentityBypass: isIdentityAudioDsp({ spec: audioDsp }),
+      playbackRate: audioDsp.time.playbackRate,
+      activeModules: activeAudioModules,
+    },
     scene3d:
       stage.shaderId === 'custom-3d'
-        ? { nodes: stage.custom3dScene?.nodes.length ?? 0, camera: stage.custom3dScene?.camera }
+        ? stage.custom3dProgram
+          ? {
+              format: 'program',
+              runtimeVersion: stage.custom3dProgram.runtimeVersion,
+              revision: stage.custom3dProgram.digest,
+              codeLines: stage.custom3dProgram.code.split('\n').length,
+              parameters: stage.custom3dProgram.parameters,
+              textureSlots: stage.custom3dProgram.textureSlots,
+              cameraControl: stage.custom3dProgram.cameraControl,
+              camera: stage.camera3dPatch,
+            }
+          : {
+              format: 'legacy-json',
+              nodes: stage.custom3dScene?.nodes.length ?? 0,
+              cameraControl: 'host',
+              camera: stage.custom3dScene?.camera,
+            }
         : undefined,
     foreground: describeForeground(stage, lines),
     controls: stageControls(stage),

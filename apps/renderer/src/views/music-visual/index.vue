@@ -76,8 +76,8 @@
       @upload-custom-cover="handleUploadCustomCover"
       @apply-cover-palette="handleApplyCoverPalette"
       @select-fx-preset="handleSelectFxPreset"
-      @update-fx-intensity="stageParams = { ...stageParams, audioFxIntensity: $event }"
-      @update-playback-rate="stageParams = { ...stageParams, playbackRate: $event }"
+      @update-fx-intensity="handleUpdateFxIntensity"
+      @update-playback-rate="handleUpdatePlaybackRate"
       @auto-match-lyrics="handleAutoMatchLyrics"
     />
 
@@ -260,9 +260,7 @@
         :current-time-sec="currentTimeSec"
         :duration-sec="audioDurationSec"
         :audio-name="displayAudioName"
-        :effective-rate="
-          hasLocalAudio ? resolveEffectivePlaybackRate(stageParams.audioFxPreset, stageParams.playbackRate) : 1
-        "
+        :effective-rate="hasLocalAudio ? effectiveAudioDsp.time.playbackRate : 1"
         :trim="trim"
         :waveform-peaks="waveformPeaks"
         :waveform-status="waveformStatus"
@@ -289,9 +287,9 @@
 </template>
 
 <script setup lang="ts">
+import { isIdentityAudioDsp, resolveAudioTiming, resolveEffectiveAudioDsp } from '@prismreel/shared';
 import { useMusicPersistence } from './composables/use-music-persistence';
 import { createDefaultStageParams } from '@/data/music-inspirations';
-import { resolveEffectivePlaybackRate, resolveExportedClipDurationSec } from '@/engine/audio/audio-fx-graph';
 import { persistentStage, useExportTasksStore, useMusicProjects } from '@/stores';
 import { createSilentAudioFrame } from '@/engine/audio/silent-frame';
 import { resolveEffectiveClipBounds } from '@/engine/audio/clip-bounds';
@@ -493,9 +491,13 @@ const audioSubtitle = computed(() => {
 
 const isTrimActive = computed(() => trim.value.startSec > 0.15 || trim.value.endSec < audioDurationSec.value - 0.15);
 
+const effectiveAudioDsp = computed(() => resolveEffectiveAudioDsp(stageParams.value));
+
 const activeFxStageLabel = computed(() => {
-  if (stageParams.value.audioFxPreset === 'off') return '';
-  return AUDIO_FX_PRESETS.find((item) => item.id === stageParams.value.audioFxPreset)?.label ?? '';
+  const dsp = effectiveAudioDsp.value;
+  if (isIdentityAudioDsp({ spec: dsp })) return '';
+  if (dsp.customized) return '自定义组合声场';
+  return AUDIO_FX_PRESETS.find((item) => item.id === dsp.recipe)?.label ?? '';
 });
 
 const safeAreaBtnLabel = computed(() => {
@@ -526,12 +528,11 @@ const popoverMeta = computed(() => {
 const exportAudioSummary = computed<ExportDialogAudioSummary | undefined>(() => {
   if (!hasLocalAudio.value || !audioDurationSec.value) return undefined;
   const { trimStartSec, trimEndSec } = resolveEffectiveClipBounds(audioDurationSec.value, trim.value);
-  const clipLen = resolveExportedClipDurationSec(
+  const clipLen = resolveAudioTiming(
     trimStartSec,
     trimEndSec,
-    stageParams.value.audioFxPreset,
-    stageParams.value.playbackRate
-  );
+    effectiveAudioDsp.value.time.playbackRate
+  ).outputDurationSec;
   const fxNote = activeFxStageLabel.value ? ` · ${activeFxStageLabel.value}` : '';
   const fadeDesc = [
     trim.value.fadeInSec ? '淡入 ' + trim.value.fadeInSec + 's' : '',
@@ -543,7 +544,7 @@ const exportAudioSummary = computed<ExportDialogAudioSummary | undefined>(() => 
     trackTitle: audioName.value,
     durationSec: clipLen,
     rangeLabel: `${formatTimecode(trimStartSec)} — ${formatTimecode(trimEndSec)}（成片 ${clipLen.toFixed(1)}s）`,
-    summaryLabel: `${audioName.value}（AAC 192kbps${fxNote}${fadeDesc ? ' · ' + fadeDesc : ''}）`,
+    summaryLabel: `${audioName.value}（48kHz AAC${fxNote}${fadeDesc ? ' · ' + fadeDesc : ''}）`,
   };
 });
 
@@ -578,6 +579,14 @@ const togglePopover = (target: 'safe-area' | 'trim'): void => {
 /* ==================== 智能封面与手动调整事件处理器 ==================== */
 const handleSelectFxPreset = (preset: MusicAudioFxPreset): void => {
   stageParams.value = reduceStage(stageParams.value, changeAudioFx(stageParams.value, { audioFxPreset: preset }));
+};
+
+const handleUpdateFxIntensity = (audioFxIntensity: number): void => {
+  stageParams.value = reduceStage(stageParams.value, changeAudioFx(stageParams.value, { audioFxIntensity }));
+};
+
+const handleUpdatePlaybackRate = (playbackRate: number): void => {
+  stageParams.value = reduceStage(stageParams.value, changeAudioFx(stageParams.value, { playbackRate }));
 };
 
 const handleSelectPostFxPreset = (preset: MusicPostFxPreset): void => {

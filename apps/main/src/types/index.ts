@@ -10,3 +10,4 @@ export * from './modules/store';
 export * from './modules/update';
 export * from './modules/web-search';
 export * from './modules/music-assets';
+export * from './modules/three-sandbox';

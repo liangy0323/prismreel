@@ -1,3 +1,4 @@
+export * from './modules/audio-dsp';
 export * from './modules/director';
 export * from './modules/electron';
 export * from './modules/model';
@@ -6,6 +7,7 @@ export * from './modules/theme';
 export * from './modules/update';
 export * from './modules/web-search';
 export * from './modules/scene';
+export * from './modules/three-sandbox';
 export * from './modules/music-visual';
 export * from './modules/music-project';
 export * from './modules/music-assets';

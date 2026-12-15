@@ -3,6 +3,7 @@ import {
   MUSIC_FOREGROUND_LAYERS,
   MUSIC_VISUAL_FLAGSHIPS,
   MUSIC_VISUAL_FLAGSHIP_SHADER_IDS,
+  resolveEffectiveAudioDsp,
 } from '@prismreel/shared';
 import type { MusicForegroundLayer, MusicTransitionStyle, MusicVisualStoryboard } from '@prismreel/shared';
 
@@ -42,8 +43,10 @@ const available = (stage: MusicStageParams, key: MusicForegroundLayer, lines?: n
       return !!stage.cover.dataUrl;
     case 'lyrics':
       return lines !== 0;
-    case 'spatialRail':
-      return stage.audioFxPreset === '8d-orbit';
+    case 'spatialRail': {
+      const dsp = resolveEffectiveAudioDsp(stage);
+      return dsp.spatial.mode !== 'off' && (dsp.spatial.mode === 'static' || dsp.spatial.depth > 0.001);
+    }
     case 'watermark':
       return !!stage.channelWatermark?.trim();
     case 'spectrum':
@@ -126,6 +129,7 @@ export const stageControls = (stage: MusicStageParams): Record<string, unknown> 
   audioFxPreset: stage.audioFxPreset,
   audioFxIntensity: stage.audioFxIntensity,
   playbackRate: stage.playbackRate,
+  audioDsp: stage.audioDsp,
   lyricStyle: stage.lyricStyle,
   lyricScale: stage.lyricScale,
   lyricOffsetSec: stage.lyricOffsetSec,
@@ -138,7 +142,12 @@ export const stageControls = (stage: MusicStageParams): Record<string, unknown> 
     style: stage.cover.style,
   },
   postFx: stage.postFx,
-  camera: stage.shaderId === 'custom-3d' ? stage.custom3dScene?.camera : undefined,
+  camera:
+    stage.shaderId === 'custom-3d'
+      ? stage.custom3dProgram
+        ? stage.camera3dPatch
+        : stage.custom3dScene?.camera
+      : undefined,
 });
 
 /**
@@ -236,6 +245,9 @@ export const changedStageFields = (before: MusicStageParams, after: MusicStagePa
     const { camera: _nextCamera, ...nextScene } = after.custom3dScene ?? {};
     if (JSON.stringify(oldScene) !== JSON.stringify(nextScene)) fields.push('custom3dScene');
   }
+  if (after.shaderId === 'custom-3d' && before.custom3dProgram?.digest !== after.custom3dProgram?.digest) {
+    fields.push('custom3dProgram');
+  }
   if (before.customFragmentShader !== after.customFragmentShader) fields.push('customFragmentShader');
   const a = before.shaderId === 'image-backdrop' ? before.backgroundImage : undefined;
   const b = after.shaderId === 'image-backdrop' ? after.backgroundImage : undefined;
@@ -285,6 +297,7 @@ export const describeControlChanges = (fields: string[], after: MusicStageParams
     audioFxPreset: '声场',
     audioFxIntensity: '声场强度',
     playbackRate: '播放速度',
+    audioDsp: '声场参数',
     lyricStyle: '歌词样式',
     lyricScale: '歌词大小',
     lyricOffsetSec: '歌词偏移',
@@ -293,6 +306,7 @@ export const describeControlChanges = (fields: string[], after: MusicStageParams
     postFx: '画面后期',
     camera: '三维镜头',
     custom3dScene: '三维场景',
+    custom3dProgram: '程序化三维场景',
   };
   const changed = fields.map((key) => groups[key]).filter(Boolean);
   if (changed.length) results.push('已调整' + changed.join('、') + '。');

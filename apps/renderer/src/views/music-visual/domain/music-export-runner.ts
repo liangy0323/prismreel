@@ -1,14 +1,18 @@
-import type { ExportAudioOptions } from '@prismreel/shared';
-
 import {
-  computeAudioFxDspParameters,
-  resolveAudioFxState,
-  resolveExportedClipDurationSec,
-} from '@/engine/audio/audio-fx-graph';
+  isIdentityAudioDsp,
+  outputTimeToSourceTime,
+  resolveAudioExportPlan,
+  resolveAudioTiming,
+  resolveEffectiveAudioDsp,
+} from '@prismreel/shared';
+import type { AudioDspSpec, AudioExportPlan, ExportAudioOptions } from '@prismreel/shared';
+
+import { computeAudioFxDspParameters, resolveAudioFxState } from '@/engine/audio/audio-fx-graph';
 import { resolveEffectiveClipBounds } from '@/engine/audio/clip-bounds';
 import { renderOfflineMusicAudioWav } from '@/engine/audio/offline-audio-renderer';
 import { sampleAnalyzedAudioFrame } from '@/engine/audio/pcm-analyzer';
 import { createSilentAudioFrame } from '@/engine/audio/silent-frame';
+import { evaluateSpatialTrajectory } from '@/engine/audio/spatial-trajectory';
 import { ExportCanceledError, runMp4Export } from '@/engine/export/mp4-session';
 import { OffscreenMusicCompositor } from '@/engine/export/offscreen-compositor';
 import {
@@ -30,9 +34,11 @@ import type {
 import { decodeImageUrl, getElectronApi, toIpcPayload } from '@/utils';
 
 import { createSceneImages } from './scene-images';
+import { ensureThreeSandboxConnected, resolveProgramSlotImages } from './three-sandbox-bridge';
 import { toVisualScene } from './scene-reducer';
 
-const NON_RETRYABLE_ERROR_PATTERN = /ENOSPC|EACCES|EPERM|磁盘|空间不足|权限|未经过|系统保存对话框|上限/i;
+const NON_RETRYABLE_ERROR_PATTERN =
+  /ENOSPC|EACCES|EPERM|磁盘|空间不足|权限|未经过|系统保存对话框|上限|声场|封装|音频来源|MiB/i;
 
 /**
  * 为单次后台导出任务创建独立图片缓存，任务结束或取消后自行释放全部 Blob URL，
@@ -93,13 +99,52 @@ const createIsolatedImageResolver = (
   return { resolve, dispose };
 };
 
+const evaluateSnapshotAudioPlan = (
+  snapshot: ExportSnapshot,
+  noAudioDurationSec = 10
+): {
+  plan: AudioExportPlan;
+  trim: { startSec: number; endSec: number; fadeInSec: number; fadeOutSec: number };
+  audioDsp: AudioDspSpec;
+  fx: ReturnType<typeof resolveAudioFxState>;
+  durationSec: number;
+} => {
+  const stage = snapshot.stage;
+  const bounds = resolveEffectiveClipBounds(
+    snapshot.audio?.duration ?? snapshot.track?.durationSec ?? noAudioDurationSec,
+    snapshot.trim
+  );
+  const trim = snapshot.hasAudio
+    ? { ...snapshot.trim, startSec: bounds.trimStartSec, endSec: bounds.trimEndSec }
+    : { startSec: 0, endSec: noAudioDurationSec, fadeInSec: 0, fadeOutSec: 0 };
+  const audioDsp = snapshot.hasAudio
+    ? resolveEffectiveAudioDsp(stage)
+    : resolveEffectiveAudioDsp({ audioFxPreset: 'off', audioFxIntensity: 0, playbackRate: 1 });
+  const fx = resolveAudioFxState({
+    audioDsp,
+    preset: snapshot.hasAudio ? stage.audioFxPreset : 'off',
+    intensity: stage.audioFxIntensity,
+    playbackRate: audioDsp.time.playbackRate,
+  });
+  const durationSec = resolveAudioTiming(trim.startSec, trim.endSec, audioDsp.time.playbackRate).outputDurationSec;
+  const isIdentity = isIdentityAudioDsp({ spec: audioDsp });
+  const plan = resolveAudioExportPlan({
+    hasAudio: snapshot.hasAudio,
+    hasDecodedBuffer: Boolean(snapshot.audio),
+    hasSourceAsset: Boolean(snapshot.sourceAsset),
+    isIdentity,
+    outputDurationSec: durationSec,
+  });
+  return { plan, trim, audioDsp, fx, durationSec };
+};
+
 /**
  * 在入队前同步校验导出快照是否完备，避免无效任务进入后台排队。
  */
 export const validateMusicExportSnapshot = (snapshot: ExportSnapshot): string | null => {
   if (!snapshot.stage.shaderId) return '请先生成画面或手动选择舞台。';
-  if (snapshot.hasAudio && !snapshot.audio && !snapshot.sourceAsset)
-    return '当前音频尚未解码，无法制作包含所选音轨的 MP4。';
+  const { plan } = evaluateSnapshotAudioPlan(snapshot);
+  if (plan.kind === 'blocked') return plan.reason;
   return null;
 };
 
@@ -150,19 +195,19 @@ export const startMusicExportTask = (
   const scene = toVisualScene(stage);
   const evaluateScene = createStoryboardEvaluator(scene);
   const dims = resolveExportDimensions(scene.aspectRatio, options.resolution);
-  const bounds = resolveEffectiveClipBounds(
-    snapshot.audio?.duration ?? snapshot.track?.durationSec ?? options.noAudioDurationSec,
-    snapshot.trim
-  );
-  const trim = snapshot.hasAudio
-    ? { ...snapshot.trim, startSec: bounds.trimStartSec, endSec: bounds.trimEndSec }
-    : { startSec: 0, endSec: options.noAudioDurationSec, fadeInSec: 0, fadeOutSec: 0 };
-  const fx = resolveAudioFxState({
-    preset: snapshot.hasAudio ? stage.audioFxPreset : 'off',
-    intensity: stage.audioFxIntensity,
-    playbackRate: stage.playbackRate,
-  });
-  const durationSec = resolveExportedClipDurationSec(trim.startSec, trim.endSec, fx.preset, fx.playbackRate);
+  const {
+    plan: audioPlan,
+    trim,
+    audioDsp,
+    fx,
+    durationSec,
+  } = evaluateSnapshotAudioPlan(snapshot, options.noAudioDurationSec);
+  if (audioPlan.kind === 'blocked') {
+    return {
+      promise: Promise.reject(new Error(audioPlan.reason)),
+      cancel: async () => {},
+    };
+  }
   const dsp = computeAudioFxDspParameters(fx);
 
   const outerAbort = new AbortController();
@@ -171,18 +216,14 @@ export const startMusicExportTask = (
 
   const prepareAudioPayload = async (signal: AbortSignal): Promise<ExportAudioOptions> => {
     if (cachedAudioOptions) return cachedAudioOptions;
-    if (!snapshot.audio) {
-      if (!snapshot.hasAudio || !snapshot.sourceAsset) {
-        cachedAudioOptions = { mode: 'none' };
-        return cachedAudioOptions;
+    if (audioPlan.kind === 'none') {
+      cachedAudioOptions = { mode: 'none' };
+      return cachedAudioOptions;
+    }
+    if (audioPlan.kind === 'source-file') {
+      if (!snapshot.sourceAsset) {
+        throw new Error('缺少受控原音频引用，无法按原声直读模式导出。');
       }
-      const audioFilters: string[] = [];
-      if (fx.playbackRate !== 1)
-        audioFilters.push('aresample=44100', 'asetrate=' + Math.round(44100 * fx.playbackRate), 'aresample=44100');
-      if (fx.preset === 'bass-boost') audioFilters.push('bass=g=' + Math.round(fx.intensity * 10));
-      if (fx.preset === '8d-orbit') audioFilters.push('apulsator=hz=' + fx.panSpeedHz.toFixed(3));
-      if (fx.preset === 'muffled-room') audioFilters.push('lowpass=f=1200');
-      if (fx.preset === 'concert-hall' || fx.preset === 'slowed-reverb') audioFilters.push('aecho=0.9:0.8:80:0.2');
       cachedAudioOptions = {
         mode: 'source-file',
         sourceAsset: snapshot.sourceAsset,
@@ -190,17 +231,20 @@ export const startMusicExportTask = (
         clipDurationSec: trim.endSec - trim.startSec,
         fadeInSec: trim.fadeInSec,
         fadeOutSec: trim.fadeOutSec,
-        audioFilters,
       };
       return cachedAudioOptions;
+    }
+    if (!snapshot.audio) {
+      throw new Error('当前音频缺少离线 PCM 缓冲，无法渲染自定义声场。');
     }
     const wavBytes = await renderOfflineMusicAudioWav(
       {
         sourceBuffer: snapshot.audio,
         trim,
+        audioDsp,
         fxPreset: fx.preset,
         fxIntensity: fx.intensity,
-        playbackRate: fx.playbackRate,
+        playbackRate: audioDsp.time.playbackRate,
       },
       signal
     );
@@ -234,13 +278,22 @@ export const startMusicExportTask = (
       const renderer = compositor;
 
       const prepareAll = async (signal: AbortSignal): Promise<ExportAudioOptions> => {
+        ensureThreeSandboxConnected();
         // 预热分镜中引用的全部受控图片，确保多图轮播及转场切段逐帧合成零黑帧、零 I/O 抖动。
         if (scene.storyboard?.enabled && scene.storyboard.imageAssets?.length) {
           await Promise.all(scene.storyboard.imageAssets.map((item) => isolatedAssets.resolve(item.assetId)));
           signal.throwIfAborted();
         }
         const { activeScene, transition } = evaluateScene(trim.startSec);
-        await renderer.prepareScene(activeScene, transition);
+        const [slotImages, fromSlotImages] = await Promise.all([
+          activeScene.shaderId === 'custom-3d'
+            ? resolveProgramSlotImages(activeScene.custom3dProgram, isolatedAssets.resolve)
+            : undefined,
+          transition?.fromScene.shaderId === 'custom-3d'
+            ? resolveProgramSlotImages(transition.fromScene.custom3dProgram, isolatedAssets.resolve)
+            : undefined,
+        ]);
+        await renderer.prepareScene(activeScene, transition, slotImages, fromSlotImages);
         if (!images.matches(activeScene, transition)) await images.prepare(activeScene, transition);
         images.bind(overlay, transition);
 
@@ -259,23 +312,37 @@ export const startMusicExportTask = (
         return prepareAudioPayload(signal);
       };
 
+      const spatialActive =
+        audioDsp.spatial.mode !== 'off' && (audioDsp.spatial.mode === 'static' || audioDsp.spatial.depth > 0.001);
       const sampleAtElapsed = async (elapsed: number) => {
-        const t = Math.min(trim.endSec, trim.startSec + elapsed * fx.playbackRate);
+        const t = Math.min(trim.endSec, outputTimeToSourceTime(elapsed, trim.startSec, audioDsp.time.playbackRate));
         const sampleOptions = {
           trim,
           spatialPanDepth: dsp.spatialPanDepth,
-          enable8D: overlay.enable8D || fx.preset === '8d-orbit',
-          panSpeedHz: fx.panSpeedHz,
+          enable8D: spatialActive,
+          panSpeedHz: 1 / Math.max(1.25, audioDsp.spatial.periodSec),
         };
         const audio = snapshot.track
           ? sampleAnalyzedAudioFrame(snapshot.track, t, sampleOptions)
           : createSilentAudioFrame(trim.endSec, trim);
+        if (spatialActive) {
+          audio.pan = evaluateSpatialTrajectory(audioDsp.spatial, elapsed).panScalar;
+        }
         audio.bass = Math.min(1, audio.bass * dsp.visualBassBoost);
         audio.beat = Math.min(1, audio.beat * (1 + (dsp.visualBassBoost - 1) * 0.75));
         const { activeScene, transition } = evaluateScene(t);
-        await renderer.prepareScene(activeScene, transition);
+        const [slotImages, fromSlotImages] = await Promise.all([
+          activeScene.shaderId === 'custom-3d'
+            ? resolveProgramSlotImages(activeScene.custom3dProgram, isolatedAssets.resolve)
+            : undefined,
+          transition?.fromScene.shaderId === 'custom-3d'
+            ? resolveProgramSlotImages(transition.fromScene.custom3dProgram, isolatedAssets.resolve)
+            : undefined,
+        ]);
+        await renderer.prepareScene(activeScene, transition, slotImages, fromSlotImages);
         if (!images.matches(activeScene, transition)) await images.prepare(activeScene, transition);
         images.bind(overlay, transition);
+        await renderer.prepareFrame(t, audio, activeScene, dims, transition);
         return { t, audio, activeScene, transition };
       };
 

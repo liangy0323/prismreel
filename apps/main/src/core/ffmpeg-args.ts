@@ -1,5 +1,7 @@
 import { extname } from 'node:path';
+import { EXPORT_AUDIO_CHANNELS, EXPORT_AUDIO_SAMPLE_RATE, resolveExportAudioBitrate } from '@prismreel/shared';
 import type {
+  ExportAudioSourceMode,
   ExportPixelFormat,
   ExportQualityPreset,
   ExportVideoEncoderInfo,
@@ -248,6 +250,90 @@ export const buildVideoEncoderArgs = (
 };
 
 /**
+ * 向 FFmpeg 参数数组追加统一的音频输入项（source-file 按源时间裁剪，rendered-wav 直接读入预渲染 WAV）。
+ */
+const appendAudioInputArgs = (
+  args: string[],
+  input: {
+    audioMode: ExportAudioSourceMode;
+    audioInputPath?: string;
+    trimStartSec?: number;
+    clipDurationSec?: number;
+  }
+): boolean => {
+  const hasAudio = input.audioMode !== 'none' && Boolean(input.audioInputPath);
+  if (!hasAudio || !input.audioInputPath) return false;
+  if (input.audioMode === 'source-file') {
+    const trimStart = Math.max(0, input.trimStartSec ?? 0);
+    if (trimStart > 0.01) {
+      args.push('-ss', trimStart.toFixed(3));
+    }
+    const clipDuration = Math.max(0, input.clipDurationSec ?? 0);
+    if (clipDuration > 0.1) {
+      args.push('-t', clipDuration.toFixed(3));
+    }
+  }
+  args.push('-i', input.audioInputPath);
+  return true;
+};
+
+/**
+ * 向 FFmpeg 参数数组追加统一的音频编码与淡化参数（Raw 原始帧与 WebCodecs 混流双路径共享）。
+ *
+ * - `source-file`：仅由结构化淡入淡出参数构造 `afade`，按输出时长对齐，不接受任意外部滤镜字符串；
+ * - `rendered-wav`：已由统一离线音频引擎完成裁剪、DSP 与淡化，不再重复叠加滤镜；
+ * - 两条路径统一输出 48 kHz 立体声 AAC（standard 256k，high/master 320k）。
+ */
+const appendAudioOutputArgs = (
+  args: string[],
+  hasAudio: boolean,
+  input: {
+    audioMode: ExportAudioSourceMode;
+    quality?: ExportQualityPreset;
+    clipDurationSec?: number;
+    fadeInSec?: number;
+    fadeOutSec?: number;
+  },
+  appendShortest: boolean
+): void => {
+  if (!hasAudio) {
+    args.push('-an');
+    return;
+  }
+  if (input.audioMode === 'source-file') {
+    const filters: string[] = [];
+    const effectiveClipLen = Math.max(0.5, input.clipDurationSec ?? 0);
+    const maxFade = effectiveClipLen * 0.35;
+    const fadeIn = Math.min(maxFade, Math.max(0, input.fadeInSec ?? 0));
+    const fadeOut = Math.min(maxFade, Math.max(0, input.fadeOutSec ?? 0));
+    if (fadeIn > 0.05) {
+      filters.push(`afade=t=in:st=0:d=${fadeIn.toFixed(3)}`);
+    }
+    if (fadeOut > 0.05 && effectiveClipLen > fadeOut) {
+      const fadeOutStart = Math.max(0, effectiveClipLen - fadeOut);
+      filters.push(`afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOut.toFixed(3)}`);
+    }
+    if (filters.length > 0) {
+      args.push('-af', filters.join(','));
+    }
+  }
+
+  args.push(
+    '-c:a',
+    'aac',
+    '-b:a',
+    resolveExportAudioBitrate(input.quality),
+    '-ar',
+    String(EXPORT_AUDIO_SAMPLE_RATE),
+    '-ac',
+    String(EXPORT_AUDIO_CHANNELS)
+  );
+  if (appendShortest) {
+    args.push('-shortest');
+  }
+};
+
+/**
  * 构造确定性 FFmpeg 子进程参数数组（支持 yuv420p / rgba 原始流 + GPU 硬件编码 / CPU x264 → 全平台兼容 MP4）
  *
  * @param input FFmpeg 导出参数配置
@@ -276,21 +362,7 @@ export const buildFfmpegExportArgs = (input: BuildFfmpegExportArgsInput): string
     'pipe:0',
   ];
 
-  const hasAudio = input.audioMode !== 'none' && Boolean(input.audioInputPath);
-  if (hasAudio && input.audioInputPath) {
-    if (input.audioMode === 'source-file') {
-      const trimStart = Math.max(0, input.trimStartSec ?? 0);
-      if (trimStart > 0.01) {
-        args.push('-ss', trimStart.toFixed(3));
-      }
-      const clipDuration = Math.max(0, input.clipDurationSec ?? 0);
-      if (clipDuration > 0.1) {
-        args.push('-t', clipDuration.toFixed(3));
-      }
-    }
-
-    args.push('-i', input.audioInputPath);
-  }
+  const hasAudio = appendAudioInputArgs(args, input);
 
   if (pixelFormat === 'rgba') args.push('-vf', 'scale=out_color_matrix=bt709:out_range=tv');
   args.push('-map', '0:v:0');
@@ -313,29 +385,7 @@ export const buildFfmpegExportArgs = (input: BuildFfmpegExportArgsInput): string
     '+faststart'
   );
 
-  if (hasAudio) {
-    const filters = input.audioFilters?.map((filter) => filter.trim()).filter(Boolean) ?? [];
-    if (input.audioMode === 'source-file') {
-      const effectiveClipLen = Math.max(0.5, input.clipDurationSec ?? 0);
-      const maxFade = effectiveClipLen * 0.35;
-      const fadeIn = Math.min(maxFade, Math.max(0, input.fadeInSec ?? 0));
-      const fadeOut = Math.min(maxFade, Math.max(0, input.fadeOutSec ?? 0));
-      if (fadeIn > 0.05) {
-        filters.push(`afade=t=in:st=0:d=${fadeIn.toFixed(3)}`);
-      }
-      if (fadeOut > 0.05 && effectiveClipLen > fadeOut) {
-        const fadeOutStart = Math.max(0, effectiveClipLen - fadeOut);
-        filters.push(`afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOut.toFixed(3)}`);
-      }
-    }
-    if (filters.length > 0) {
-      args.push('-af', filters.join(','));
-    }
-
-    args.push('-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-ac', '2', '-shortest');
-  } else {
-    args.push('-an');
-  }
+  appendAudioOutputArgs(args, hasAudio, input, true);
 
   args.push(input.outputPath);
   return args;
@@ -350,20 +400,7 @@ export const buildFfmpegExportArgs = (input: BuildFfmpegExportArgsInput): string
 export const buildFfmpegCompressedMuxArgs = (input: BuildFfmpegCompressedMuxArgsInput): string[] => {
   const args: string[] = ['-y', '-hide_banner', '-loglevel', 'error', '-i', input.videoInputPath];
 
-  const hasAudio = input.audioMode !== 'none' && Boolean(input.audioInputPath);
-  if (hasAudio && input.audioInputPath) {
-    if (input.audioMode === 'source-file') {
-      const trimStart = Math.max(0, input.trimStartSec ?? 0);
-      if (trimStart > 0.01) {
-        args.push('-ss', trimStart.toFixed(3));
-      }
-      const clipDuration = Math.max(0, input.clipDurationSec ?? 0);
-      if (clipDuration > 0.1) {
-        args.push('-t', clipDuration.toFixed(3));
-      }
-    }
-    args.push('-i', input.audioInputPath);
-  }
+  const hasAudio = appendAudioInputArgs(args, input);
 
   args.push('-map', '0:v:0');
   if (hasAudio) {
@@ -372,28 +409,7 @@ export const buildFfmpegCompressedMuxArgs = (input: BuildFfmpegCompressedMuxArgs
 
   args.push('-c:v', 'copy', '-movflags', '+faststart');
 
-  if (hasAudio) {
-    const filters = input.audioFilters?.map((filter) => filter.trim()).filter(Boolean) ?? [];
-    if (input.audioMode === 'source-file') {
-      const effectiveClipLen = Math.max(0.5, input.clipDurationSec ?? 0);
-      const maxFade = effectiveClipLen * 0.35;
-      const fadeIn = Math.min(maxFade, Math.max(0, input.fadeInSec ?? 0));
-      const fadeOut = Math.min(maxFade, Math.max(0, input.fadeOutSec ?? 0));
-      if (fadeIn > 0.05) {
-        filters.push(`afade=t=in:st=0:d=${fadeIn.toFixed(3)}`);
-      }
-      if (fadeOut > 0.05 && effectiveClipLen > fadeOut) {
-        const fadeOutStart = Math.max(0, effectiveClipLen - fadeOut);
-        filters.push(`afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOut.toFixed(3)}`);
-      }
-    }
-    if (filters.length > 0) {
-      args.push('-af', filters.join(','));
-    }
-    args.push('-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-ac', '2');
-  } else {
-    args.push('-an');
-  }
+  appendAudioOutputArgs(args, hasAudio, input, false);
 
   args.push(input.outputPath);
   return args;

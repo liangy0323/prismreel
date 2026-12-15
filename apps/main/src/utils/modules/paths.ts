@@ -44,6 +44,13 @@ export const getAgentWorkerPath = (): string => {
 };
 
 /**
+ * 返回程序化 3D QuickJS-NG 沙箱 UtilityProcess 的入口路径。
+ */
+export const getThreeSandboxWorkerPath = (): string => {
+  return path.join(mainDistDirectory, 'studios/music-visual/three-sandbox-worker.js');
+};
+
+/**
  * 拼接当前应用的用户数据路径，供主进程定位本地文件。
  *
  * @param segments 追加到 userData 目录下的相对路径片段。

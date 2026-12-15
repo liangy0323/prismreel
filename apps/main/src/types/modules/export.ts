@@ -80,11 +80,6 @@ export interface BuildFfmpegExportArgsInput {
    * 仅 audioMode 为 source-file 时生效的淡出时长（秒）
    */
   fadeOutSec?: number;
-
-  /**
-   * 主进程允许的 FFmpeg 音频滤镜，按顺序应用，每项描述一个滤镜。
-   */
-  audioFilters?: string[];
 }
 
 /**
@@ -100,6 +95,11 @@ export interface BuildFfmpegCompressedMuxArgsInput {
    * 最终临时成片 MP4 绝对路径
    */
   outputPath: string;
+
+  /**
+   * 导出画质档位（用于同步匹配 AAC 音频码率：standard 256k，high/master 320k）
+   */
+  quality?: ExportQualityPreset;
 
   /**
    * 音频混流模式
@@ -130,11 +130,6 @@ export interface BuildFfmpegCompressedMuxArgsInput {
    * 仅 audioMode 为 source-file 时生效的淡出时长（秒）
    */
   fadeOutSec?: number;
-
-  /**
-   * 主进程允许的 FFmpeg 音频滤镜
-   */
-  audioFilters?: string[];
 }
 
 /**

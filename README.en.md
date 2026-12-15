@@ -29,7 +29,7 @@ A music video for an independent release can start with a single chorus and its 
 
 - **Local production.** Audio analysis, stage rendering, project storage and MP4 encoding run on your computer. Desktop builds include FFmpeg and SQLite. Exports carry no application watermark.
 - **A shared clock.** The pure TypeScript `renderAt(t)` engine evaluates WebGL2 shaders, on-demand Three.js stages and HiDPI Canvas 2D lyrics at the same timestamp, including when you scrub.
-- **Optional AI direction.** Bring your own model key (BYOK) or connect local Ollama. The director streams replies from a separate process and edits the project through validated tools, GLSL or declarative 3D scenes.
+- **Optional AI direction.** Bring your own model key (BYOK) or connect local Ollama. The director streams replies from a separate process and edits the project through validated tools, GLSL, isolated programmatic 3D code, or legacy declarative 3D scenes.
 - **Local HD export.** The GPU packs YUV420p frames. Bundled FFmpeg probes the available hardware encoders and can fall back to software encoding.
 
 ## Download & Install (Releases)
@@ -85,7 +85,7 @@ Fine Tune also offers eight genre-oriented WebGL2 shaders. Silk Aurora appears i
 
 Import MP3, WAV, FLAC, M4A, AAC or OGG. A Web Worker samples 32 logarithmic frequency bands at 30 Hz and estimates band energy, BPM and beat times. Keep the full track, trim a waveform range, or select a high-energy 15- or 30-second clip and set the fades.
 
-Choose **Original, 8D Orbit, Concert Hall, Lo-Fi Vinyl, Slowed + Reverb, Muffled Room / Car, or Bass Boost**. Playback and export use the same effect settings. Slowed + Reverb defaults to 0.86× speed, with lyrics and exported duration following the track.
+Start from **Original, 8D Orbit, Concert Hall, Lo-Fi Vinyl, Slowed + Reverb, Muffled Room / Car, or Bass Boost**, or compose modular EQ, spatialization, reverb, delay, color, modulation, ambience and independent 0.60×–1.50× playback speed. Original mode uses true bypass without coloration; processed playback and 48 kHz / 24-bit offline export share the same Web Audio DSP graph, with lyrics, storyboard and duration following speed changes.
 
 ### 3. Post-processing, cover art and synced lyrics
 
@@ -97,11 +97,11 @@ Choose **Original, 8D Orbit, Concert Hall, Lo-Fi Vinyl, Slowed + Reverb, Muffled
 
 Choose DeepSeek, Qwen, Kimi, GLM, MiniMax, Gemini through its OpenAI-compatible endpoint, OpenAI Chat Completions or Responses, Anthropic Messages, a compatible gateway, or keyless local Ollama. Reply text and reasoning summaries supplied by the model appear separately. A remote provider receives your prompt, conversation history and scene context. A local Ollama endpoint can keep the directing session on your computer.
 
-Try “Keep the portrait frame and palette, then build up the glow from verse to chorus.” The storyboard uses audio energy to identify intros, verses, pre-choruses, choruses, bridges and outros. Transitions include crossfades, beat flashes and zoom cuts. The director can edit section parameters, write GLSL or describe a new 3D scene. The host validates actions, compiles shaders or test-renders geometry, and allows up to two targeted repairs. Edits you make while the model is generating are preserved when its changes are merged. Accepted changes and version snapshots are committed in one SQLite transaction. Restore an earlier version, or save a personal template and start another project with its own asset copies.
+Try “Keep the portrait frame and palette, then build up the glow from verse to chorus.” The storyboard uses audio energy to identify intros, verses, pre-choruses, choruses, bridges and outros. Transitions include crossfades, beat flashes and zoom cuts. The director can edit section parameters and modular audio DSP, write GLSL, author programmatic 3D scripts executed in an isolated QuickJS-NG process, or maintain legacy declarative 3D scenes. The host validates actions, compiles shaders or trial-renders geometry with seek-determinism checks, and allows up to two targeted repairs. Edits you make while the model is generating are preserved when its changes are merged. Accepted changes and version snapshots are committed in one SQLite transaction. Restore an earlier version, or save a personal template and start another project with its own asset copies.
 
 ### 5. Local, watermark-free HD MP4 export
 
-Choose 720p or 1080p, 30 or 60 fps, and Standard, High or Master quality. The MP4 contains H.264/YUV420p video, faststart metadata and, when a track is present, 44.1 kHz stereo AAC. Windows probes NVENC, AMF, QSV and MediaFoundation. macOS probes VideoToolbox. Software encoding uses libx264. Progress and remaining time are shown, and you can cancel an export.
+Choose 720p or 1080p, 30 or 60 fps, and Standard, High or Master quality. The MP4 contains H.264/YUV420p video, faststart metadata and, when a track is present, 48 kHz stereo AAC (256 kbps for Standard, 320 kbps for High/Master). Windows probes NVENC, AMF, QSV and MediaFoundation. macOS probes VideoToolbox. Software encoding uses libx264. Progress and remaining time are shown, and you can cancel an export.
 
 Change the export folder in Settings. Windows first tries `D:\prismreel-download` if writable, then the `prismreel-download` subfolder under Videos, Downloads or Desktop. macOS prefers that subfolder under Downloads. Automation can set `PRISMREEL_EXPORT_DIR` to isolate its output.
 

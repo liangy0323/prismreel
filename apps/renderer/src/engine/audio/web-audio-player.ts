@@ -1,3 +1,4 @@
+import { sourceTimeToOutputTime } from '@prismreel/shared';
 import type { AudioTrimRange } from '@prismreel/shared';
 
 import type { AnalyzedAudioTrack, AudioFxState, EngineAudioFrame, UpdateAudioFxInput } from '@/types';
@@ -5,12 +6,14 @@ import type { AnalyzedAudioTrack, AudioFxState, EngineAudioFrame, UpdateAudioFxI
 import { analyzeAudioBufferInWorker, disposeAudioAnalysisWorker } from './audio-analyzer-client';
 import {
   AudioFxProcessorChain,
+  audioFxStateToDspSpec,
   buildSpatialImpulseBuffer,
   computeAudioFxDspParameters,
   resolveAudioFxState,
 } from './audio-fx-graph';
 import { AUDIO_ANALYSIS_FPS, AUDIO_SPECTRUM_BANDS, sampleAnalyzedAudioFrame } from './pcm-analyzer';
 import { resolveEffectiveClipBounds } from './clip-bounds';
+import { evaluateSpatialTrajectory } from './spatial-trajectory';
 
 /**
  * 生成确定性立体声厅堂脉冲响应（IR），兼容既有引用并委托给共享多声场脉冲生成器
@@ -75,44 +78,59 @@ export class WebAudioMusicPlayer {
   private modulation?: ReturnType<typeof setInterval>;
   private playRevision = 0;
   /**
-   * 在音频时钟上预排两秒的声像与淡入淡出，后台或空画面不依赖绘制帧。
+   * 在音频时钟上预排两秒的空间轨迹、LFO 调制与首尾淡入淡出（按成片墙钟时间 `outputTimeSec` 求值）。
    */
   private scheduleEffects(): void {
     clearInterval(this.modulation);
     const ctx = this.audioCtx,
-      pan = this.fxChain?.pannerNode.pan,
+      fxChain = this.fxChain,
       fade = this.fadeGain?.gain;
-    if (!ctx || !pan || !fade || !this.analyzedTrack || !this.isPlayingState) return;
+    if (!ctx || !fxChain || !fade || !this.analyzedTrack || !this.isPlayingState) return;
     const bounds = resolveEffectiveClipBounds(this.analyzedTrack.durationSec, this.trim);
-    const rate = this.fxState.playbackRate,
-      span = Math.max(0.001, bounds.trimEndSec - bounds.trimStartSec);
-    const fi = Math.min(this.trim.fadeInSec, (span / rate) * 0.35),
-      fo = Math.min(this.trim.fadeOutSec, (span / rate) * 0.35);
-    const depth = computeAudioFxDspParameters(this.fxState).spatialPanDepth;
+    const spec = audioFxStateToDspSpec(this.fxState);
+    const rate = spec.time.playbackRate;
+    const span = Math.max(0.001, bounds.trimEndSec - bounds.trimStartSec);
+    const outputDuration = span / rate;
+    const fi = Math.min(this.trim.fadeInSec, outputDuration * 0.35),
+      fo = Math.min(this.trim.fadeOutSec, outputDuration * 0.35);
+    const hasSpatialOrMod =
+      (spec.spatial.mode !== 'off' && (spec.spatial.mode === 'static' || spec.spatial.depth > 0.001)) ||
+      spec.modulation.some((m) => m.enabled !== false && m.depth > 0.001);
+
     const tick = () => {
-      const now = ctx.currentTime,
-        offset = this.getCurrentTime() - bounds.trimStartSec;
-      pan.cancelScheduledValues(now);
+      const now = ctx.currentTime;
+      const sourceOffset = Math.max(0, this.getCurrentTime() - bounds.trimStartSec);
+      const currentOutputSec = sourceOffset / rate;
       fade.cancelScheduledValues(now);
+      const windowSec = 2;
       for (let i = 0; i <= 120; i++) {
-        const dt = i / 60,
-          t = (offset + rate * dt) % span;
+        const dt = i / 60;
+        const outT = (currentOutputSec + dt) % outputDuration;
         const gain = Math.max(
           0.001,
-          Math.min(1, fi > 0.05 ? t / rate / fi : 1, fo > 0.05 ? (span - t) / rate / fo : 1)
+          Math.min(1, fi > 0.05 ? outT / fi : 1, fo > 0.05 ? (outputDuration - outT) / fo : 1)
         );
-        const p = Math.sin((bounds.trimStartSec + t) * Math.PI * 2 * this.fxState.panSpeedHz) * depth;
         if (i === 0) {
-          pan.setValueAtTime(p, now);
           fade.setValueAtTime(gain, now);
         } else {
-          pan.linearRampToValueAtTime(p, now + dt);
           fade.linearRampToValueAtTime(gain, now + dt);
         }
       }
+      if (hasSpatialOrMod) {
+        // 以成片墙钟时间连续调度空间轨迹与 LFO，片段回环时与离线首遍相位口径一致。
+        const remaining = Math.max(0.05, outputDuration - currentOutputSec);
+        fxChain.scheduleDynamicAutomation(spec, currentOutputSec, Math.min(windowSec, remaining), now, 1 / 30);
+      }
     };
     tick();
-    if (depth || fi || fo) this.modulation = setInterval(tick, 750);
+    if (hasSpatialOrMod || fi || fo) this.modulation = setInterval(tick, 750);
+  }
+
+  /**
+   * 返回当前实时 `AudioContext` 实际设备采样率（Hz，未初始化时为 null）
+   */
+  public get sampleRate(): number | null {
+    return this.audioCtx?.sampleRate ?? null;
   }
 
   /**
@@ -275,6 +293,7 @@ export class WebAudioMusicPlayer {
    */
   public setAudioFx(input: UpdateAudioFxInput): void {
     const nextState = resolveAudioFxState({
+      audioDsp: input.audioDsp,
       preset:
         input.preset ?? (input.enable8D !== undefined ? (input.enable8D ? '8d-orbit' : 'off') : this.fxState.preset),
       intensity: input.intensity ?? this.fxState.intensity,
@@ -286,7 +305,7 @@ export class WebAudioMusicPlayer {
     const ctx = this.audioCtx;
     const rateChanged = Math.abs(nextState.playbackRate - this.fxState.playbackRate) > 0.0005;
 
-    // 播放中变更倍速（如切换 Slowed + Reverb 或拖动倍速滑块）前先锚定当前曲目时刻，避免播放头跳变。
+    // 播放中变更倍速前先锚定当前曲目源时刻，避免播放头跳变。
     if (rateChanged && this.isPlayingState && ctx && !this.fallbackMediaEl) {
       const currentSongSec = this.getCurrentTime();
       this.startedContextAt = ctx.currentTime;
@@ -307,12 +326,19 @@ export class WebAudioMusicPlayer {
     }
 
     if (this.fxChain) {
-      const dsp = this.fxChain.applyState(nextState, true);
+      const spec = audioFxStateToDspSpec(nextState);
+      this.fxChain.applyDspSpec(spec, true);
       this.scheduleEffects();
-      if (this.isPlayingState && dsp.vinylNoiseGain > 0.001) {
-        this.fxChain.ensureVinylNoiseRunning(ctx?.currentTime ?? 0);
+      if (this.isPlayingState && spec.ambience.some((a) => a.enabled !== false)) {
+        const bounds = this.analyzedTrack
+          ? resolveEffectiveClipBounds(this.analyzedTrack.durationSec, this.trim)
+          : null;
+        const outputSec = bounds
+          ? sourceTimeToOutputTime(this.getCurrentTime(), bounds.trimStartSec, spec.time.playbackRate)
+          : 0;
+        this.fxChain.syncAmbienceLayers(spec, ctx?.currentTime ?? 0, outputSec);
       } else {
-        this.fxChain.stopVinylNoise();
+        this.fxChain.stopAmbience();
       }
     }
   }
@@ -365,12 +391,14 @@ export class WebAudioMusicPlayer {
     }
     this.applyMasterGain();
 
-    const dsp = this.fxChain ? this.fxChain.applyState(this.fxState, false) : computeAudioFxDspParameters(this.fxState);
+    const spec = audioFxStateToDspSpec(this.fxState);
     if (this.fxChain) {
-      if (dsp.vinylNoiseGain > 0.001) {
-        this.fxChain.ensureVinylNoiseRunning(ctx.currentTime);
+      this.fxChain.applyDspSpec(spec, false);
+      if (spec.ambience.some((a) => a.enabled !== false)) {
+        const outputOffset = sourceTimeToOutputTime(startSec, bounds.trimStartSec, spec.time.playbackRate);
+        this.fxChain.syncAmbienceLayers(spec, ctx.currentTime, outputOffset);
       } else {
-        this.fxChain.stopVinylNoise();
+        this.fxChain.stopAmbience();
       }
     }
 
@@ -483,15 +511,21 @@ export class WebAudioMusicPlayer {
       return null;
     }
 
-    const is8D = this.fxState.preset === '8d-orbit';
+    const spec = audioFxStateToDspSpec(this.fxState);
     const dspParams = computeAudioFxDspParameters(this.fxState);
+    const spatialActive = spec.spatial.mode !== 'off' && (spec.spatial.mode === 'static' || spec.spatial.depth > 0.001);
+    const bounds = resolveEffectiveClipBounds(track.durationSec, this.trim);
+    const outputTimeSec = sourceTimeToOutputTime(timeSec, bounds.trimStartSec, spec.time.playbackRate);
     const analyzedFrame = sampleAnalyzedAudioFrame(track, timeSec, {
-      enable8D: is8D,
+      enable8D: spatialActive,
       spatialPanDepth: dspParams.spatialPanDepth,
-      panSpeedHz: this.fxState.panSpeedHz,
+      panSpeedHz: 1 / Math.max(1.25, spec.spatial.periodSec),
       trim: this.trim,
       animated,
     });
+    if (spatialActive) {
+      analyzedFrame.pan = evaluateSpatialTrajectory(spec.spatial, outputTimeSec).panScalar;
+    }
 
     const bassBoost = dspParams.visualBassBoost;
     const applyVisualFx = (frame: EngineAudioFrame): EngineAudioFrame => {

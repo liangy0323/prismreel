@@ -31,17 +31,17 @@ PrismReel AI 导演采用**全协议统一的单轨原生 Tool Calling 闭环**�
 
 音乐工坊向模型声明 16 个扁平正交的原子工具，彻底移除 `framingRequest` 原话背诵、`replaceCurrentImage` 互卡锁与强制前置 `inspect_stage` 拦截：
 
-- **观察与取色**：`inspect_stage`（按需读取完整 GLSL/3D 源码、分镜详情，或按 `assetId` 提取本地配色）。
-- **主舞台层**：`set_builtin_stage`（切换内置旗舰/经典舞台）、`set_backdrop_image`（合并绑定与构图、支持相对 `scaleBy` 与绝对 `zoom`）、`set_overlay_fx`（在图片底图或图片分镜上叠加稀疏音乐光效）、`set_custom_2d_shader`（自定义 2D GLSL ES 3.00）、`set_custom_3d_scene`（自定义 3D 场景树，含完整节点动效与粒子运动支持）、`patch_3d_camera`（仅在 `custom-3d` 舞台开放）。
+- **观察与取色**：`inspect_stage`（按需读取完整 GLSL/3D 源码（3D 程序源码支持 `lineStart/lineEnd` 区间读取）、开放声场配置、分镜详情或同步歌词，或按 `assetId` 提取本地配色）。
+- **主舞台层**：`set_builtin_stage`（切换内置旗舰/经典舞台）、`set_backdrop_image`（合并绑定与构图、支持相对 `scaleBy` 与绝对 `zoom`）、`set_overlay_fx`（在图片底图或图片分镜上叠加稀疏音乐光效）、`set_custom_2d_shader`（自定义 2D GLSL ES 3.00）、`set_custom_3d_scene`（开放程序化 3D 沙箱脚本 `code` 与版本化局部修改 `baseRevision + patch`，支持任意 `BufferGeometry`、自定义顶点/片元 GLSL、物理材质、实例化网格与受控纹理槽，同时兼容旧版声明式 JSON `scene`）、`patch_3d_camera`（在 `custom-3d` 舞台且相机控制权为 `host` 时开放）。
 - **时间轴层（`set_storyboard`）**：支持最多 32 段分镜，每段可独立指定受控图片与构图（`visual.type="image"`）、内置舞台（`visual.type="builtin"`）或延续主舞台（`visual.type="inherit"`），并支持顶层 `loop: true` 按周期无缝循环至曲目/裁剪终点（含首帧直出与跨周期末段→首段平滑转场）。空舞台也可一步直接用 `set_storyboard` 创建多图轮播。
-- **前景与精调面板**：`set_foreground_visibility`（独立控制 7 项成片前景）、`set_aspect_ratio`、`set_palette`、`set_stage_params`、`set_post_fx`、`set_audio_fx`、`set_lyrics_style`、`set_cover_overlay`。
+- **前景与精调面板**：`set_foreground_visibility`（独立控制 7 项成片前景）、`set_aspect_ratio`、`set_palette`、`set_stage_params`、`set_post_fx`、`set_audio_fx`（开放可组合声场 DSP：支持独立 EQ、四路空间化轨迹/算法、参数化混响、立体声/乒乓延迟、M/S 宽度与饱和、可选创作压缩、LFO 调制、程序化环境声层与 0.60~1.50x 倍速）、`set_lyrics_style`、`set_cover_overlay`。
 
 实时预览、时间轴拖拽、分镜条高亮与离线逐帧导出共用确定性求值函数 [storyboard-engine.ts](../apps/renderer/src/engine/storyboard/storyboard-engine.ts)，离线导出在准备阶段预解码分镜全部受控图片，保证零黑帧。[导出管线](../apps/renderer/src/views/music-visual/domain/music-export-runner.ts)
 
 ## 客观硬底线与诚实提交
 
-- **安全与素材底线**：仅接受当前工程受控 `assetId`，拒绝路径、外链与跨工程 ID；用户手选 `role="reference"`（仅供参考）的图片禁止绑为底图或分镜图，仅允许取色。
-- **编译与试绘底线**：GLSL 经过静态安全检查与 WebGL2 离线编译；3D 场景经过 `sanitizeCustom3DScene` 校验与真实试绘；单步并行调用中某项校验失败仅返回该项错误，绝不连坐跳过其余合法调用；模型在同一 Tool Loop 内按诊断细节直接自愈。
+- **安全与素材底线**：仅接受当前工程受控 `assetId`，拒绝路径、外链与跨工程 ID；用户手选 `role="reference"`（仅供参考）的图片禁止绑为底图、分镜图或 3D 纹理槽，仅允许取色。
+- **隔离沙箱与试绘底线**：2D GLSL 经过静态安全检查与 WebGL2 离线编译；开放程序化 3D 脚本在独立 `UtilityProcess` 内的 QuickJS-NG WASM 沙箱执行（硬堆上限 64 MiB、调用栈 512 KiB、构建超时 2.5s、单帧超时 80ms），经顶点/片元 GLSL 静态校验、三角形与 Draw Calls 预算校验及三帧 + 回跳（`0.5s → 2.5s → 0.5s`）确定性试绘探针后方可写入草稿；主工作台保持原样严格 CSP（`script-src 'self'`）；旧版声明式 3D JSON 保留完整兼容。单步并行调用中某项校验失败仅返回该项错误，绝不连坐跳过其余合法调用。
 - **预算与诚实提交**：每轮上限 8 步、20 次工具调用；**触顶（`BUDGET_EXCEEDED`）、断连或用户取消一律丢弃未完成草稿、保留上一版舞台，绝不提交半成品假版本**。
 - **并发手调合并与真实回执**：提交前经 [draft-merge.ts](../apps/renderer/src/views/music-visual/domain/draft-merge.ts) 做三方字段合并，并在单次 SQLite 事务中原子写入版本快照与消息；回执如实输出实际生效的图层与分镜素材序列/循环周期。[执行器](../apps/renderer/src/views/music-visual/domain/music-tool-executor.ts) · [回合收尾](../apps/renderer/src/views/music-visual/domain/music-tool-turn.ts)
 
@@ -50,4 +50,5 @@ PrismReel AI 导演采用**全协议统一的单轨原生 Tool Calling 闭环**�
 构建 `shared`、`preload` 与 `main` 后可运行：
 
 - `node apps/main/tests/smoke/director-session-audit.mjs`（可选 `--controls` / `--foreground` / `--inspiration` / `--piano` / `--live`）
+- `node apps/main/tests/smoke/music-audio-audit.mjs` 与 `node apps/main/tests/smoke/three-sandbox-audit.mjs`
 - `pnpm package --dir` 后运行 `node scripts/verify-packaged-ffmpeg.mjs` 与 `node apps/main/tests/smoke/packaged-app.mjs`。

@@ -66,6 +66,7 @@ export const useMusicDirector = ({
         value.shaderId !== previous.shaderId ||
         value.backgroundImage?.assetId !== previous.backgroundImage?.assetId ||
         value.custom3dScene?.nodes !== previous.custom3dScene?.nodes ||
+        value.custom3dProgram?.digest !== previous.custom3dProgram?.digest ||
         (value.shaderId === 'custom' && value.customFragmentShader !== previous.customFragmentShader)
       ) {
         stageInstanceId = crypto.randomUUID();
